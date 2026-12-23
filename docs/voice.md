@@ -14,6 +14,18 @@ The reader is someone who has no interest in technology. They stand in the kitch
 5. **Be honest about limits.** Say what is missing and what to do about it. No promise TARS can't keep.
 6. **Same thing, same word.** See the word list. A second word for the same thing makes people look for a difference.
 
+## Why TARS
+
+Many people already have a home that works. They ask: why should I do this at all? Every first contact (assistant, store
+page, README) answers it in this order, and shows it with their own home where possible:
+
+1. **All in one place.** Light, devices, the day and messages, instead of many automations and apps.
+2. **Change it yourself.** Move a time instead of rebuilding an automation.
+3. **Much is ready.** What takes others weeks comes along.
+4. **What you have stays.** Nobody has to start over, and nothing is replaced without a yes.
+
+Never talk down what people have built. It is "today", not "the old way".
+
 ## Tone by moment
 
 | Moment | Tone | Example |

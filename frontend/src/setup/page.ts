@@ -11,6 +11,8 @@ import type { Place, Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
 import { bridgeArt, artStyle, featureArt, lookArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
 import "../ui/day";
+import "../ui/gather";
+import type { Loose, Row } from "../ui/gather";
 import type { TarsDay } from "../ui/day";
 import { ROOM_ICONS, icon, roomIcon, type IconName } from "../ui/icons";
 import { style } from "../ui/style";
@@ -163,6 +165,22 @@ export class TarsPage extends LitElement {
     const pick = (l: Lang) => this.store.change((s) => (s.language = l));
     return html`${this.head(this.inSettings ? this.t("settings.language") : this.s.language === "de" ? "Hallo. Hello." : "Hello. Hallo.", this.t("language.lead"))}
       <div class="stack">${(["de", "en"] as const).map((l) => html`<button class="big" role="radio" aria-checked=${this.s.language === l} lang=${l} @click=${() => pick(l)}><b>${l === "de" ? "Deutsch" : "English"}</b><i>${icon("check")}</i></button>`)}</div>`;
+  }
+  /** Why it is worth it, shown with what this home already has. */
+  private why() {
+    const t = this.t, s = this.s, inv = this.inv, plan = s.house.plan.work, quiet = inv.learned.find((l) => l.what === "quiet");
+    const by = (what: string) => inv.found.find((f) => canDecide(f) && f.match && (f.match.by === "phase" ? f.match.phase : f.match.by) === what);
+    const parts: { row: Row; now?: Loose }[] = ([["wake", "waking", clock(plan.waking)], ["motion", "motion", t("ask.minutes", s.options.motion.minutes)], ["night", "night", clock(plan.night)]] as const).filter(([what]) => what !== "motion" || !missing("motion", inv)).map(([what, i, value]) => {
+      const f = by(what);
+      return { row: { icon: i, name: t(`why.row.${what}`), value }, now: f && { icon: f.icon as IconName, name: f.name, place: t(f.from === "hue" ? "why.from.hue" : "why.from.ha") } };
+    });
+    parts.push({ row: { icon: "bell", name: t("why.row.quiet"), value: clock(s.messages.quiet.from) }, now: quiet && { icon: "bell", name: quiet.from, place: t("why.from.ha") } });
+    const sorted = [...parts.filter((p) => p.now), ...parts.filter((p) => !p.now)], there = inv.found.length > 0;
+    const good = (i: IconName, k: "see" | "change" | "ready") => html`<div class="card good"><span class="disc on">${icon(i)}</span><span class="t"><b>${t(`why.${k}`)}</b><small>${t(`why.${k}.sub`)}</small></span></div>`;
+    return html`${this.head(t("why.title"), t(there ? "why.lead" : "why.lead.new"))}
+      <tars-gather .loose=${sorted.flatMap((p) => p.now ?? [])} .rows=${sorted.map((p) => p.row)} .words=${{ today: t("why.today"), with: t("why.with"), fresh: t("why.fresh") }}></tars-gather>
+      <div class="goods">${good("dashboard", "see")}${good("edit", "change")}${good("check", "ready")}</div>
+      ${there ? html`<p class="hint calm">${icon("guard")}<span>${t("why.stays")}</span></p>` : nothing}`;
   }
   private way() {
     const card = (way: "self" | "ai", art: TemplateResult) => html`<button class="pic tap" @click=${() => this.go({ way, page: way === "ai" ? "ai" : "hue" })}><span class="im">${art}</span><span class="tx"><b>${this.t(`way.${way}`)}</b><small>${this.t(`way.${way}.sub`)}</small></span></button>`;
@@ -578,7 +596,7 @@ export class TarsPage extends LitElement {
     const t = this.t, s = this.s, now = outcome(this.inv, s, f), out = f.verdict === "other", ids = [...new Set([...f.lamps, ...(s.others[f.id]?.lamps ?? [])])], c = cover(this.inv, s, f);
     const state = now === "waiting" ? t("others.waiting") : now === "keep" ? t(out ? "others.kept.outside" : "others.kept") : t(out ? "others.replaced.outside" : this.inSettings ? "others.replaced.now" : "others.replaced");
     return html`<section class="card fd ${now}"><div class="fh"><span class="disc ${now === "replace" ? "on" : ""}">${icon(f.icon as IconName)}</span><span class="t"><h2>${this.called(f)}</h2><small>${t(`others.from.${f.from}`)}${f.runs === undefined ? "" : `, ${f.runs ? t("others.runs", f.runs) : t("others.runs.0")}`}</small></span></div>
-      <dl><div><dt>${t("others.now")}</dt><dd>${f.does}${f.also ? html` ${t("others.also", listed(f.also, s.language))}.` : nothing}<small>${this.lampList(ids)}</small></dd></div><div><dt>${t("others.then")}</dt><dd class=${["none", "skipped"].includes(c) ? "no" : ""}>${this.instead(f)}</dd></div></dl>
+      <dl><div><dt>${t("others.now")}</dt><dd>${f.does}${f.also ? html` ${t("others.also", listed(f.also, s.language))}.` : nothing}<small>${this.lampList(ids)}</small></dd></div><div><dt>${t("others.then")}</dt><dd class=${["none", "skipped"].includes(c) ? "no" : ""}>${this.instead(f)}${f.match && (c === "yes" || c === "off") ? html`<small class="plus">${t(`others.plus.${f.match.by}`)}</small>` : nothing}</dd></div></dl>
       <div class="fe">${f.verdict === "unsure" ? html`<button class="btn small" @click=${() => { this._about = f.id; this.open("look"); }}>${icon("bulb", 20)}${t("others.look")}</button>`
         : this.segment(this.called(f), [["keep", t(out ? "others.outside.keep" : "others.keep")], ["replace", t(out ? "others.outside.done" : c === "none" || c === "skipped" ? "others.switchoff" : "others.replace")]], s.others[f.id]?.do ?? "keep", (v) => this.decide(f, v === "replace"))}
         <p class="state">${icon(now === "replace" ? "check" : now === "waiting" ? "alert" : "guard", 18)}<span>${state}${now === "replace" && f.returns ? ` ${t("others.returns")}` : ""}${now === "replace" ? rivals(this.inv, s, f).map((x) => html` <b>${t("others.rival", this.lampList(x.lamps), this.called(x.by))}</b>`) : nothing}</span></p></div></section>`;
@@ -635,7 +653,7 @@ export class TarsPage extends LitElement {
   private content() {
     const p = this.page;
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
-    return { language: () => this.language(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), others: () => this.others(), overview: () => this.overview(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
+    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), others: () => this.others(), overview: () => this.overview(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
   private sheetBody() {
     return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), samba: () => this.sambaSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
@@ -708,8 +726,9 @@ export class TarsPage extends LitElement {
     .who { display: grid; gap: 10px; } .who b { font-weight: 500; font-size: 17px; } .quiet { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; } .quiet .lab { margin-bottom: 6px; } .quiet .time input, .quiet .time b { font-size: 26px; width: 88px; }
     label .note { display: block; margin-top: 8px; }
     .taken { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 15px; line-height: 1.3; color: var(--warm); } .taken svg { flex: none; } .q .taken { margin-top: 0; color: var(--warm); font-size: 15px; } .quiet .taken { grid-column: 1 / -1; }
-    .fds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; } .fd { display: flex; flex-direction: column; gap: 16px; padding: 18px; } .fh { display: flex; gap: 14px; align-items: center; } .fh h2 { font-size: 19px; font-weight: 500; letter-spacing: -.015em; line-height: 1.22; } .fh small { font-size: 14px; color: var(--dim); }
-    .fd dl { display: grid; gap: 12px; margin: 0; } .fd dl > div { display: grid; align-items: baseline; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; line-height: 1.4; } .fd dt { color: var(--dim); font-size: 15px; } .fd dd { margin: 0; text-wrap: pretty; } .fd dd small { display: block; margin-top: 3px; font-size: 14px; color: var(--dim); } .fd dd.no { color: var(--dim); } .fe { margin-top: auto; display: grid; gap: 10px; } .fe .btn { width: 100%; min-height: 52px; } .state { display: flex; gap: 8px; min-height: 40px; font-size: 14px; line-height: 1.4; color: var(--dim); } .state b { font-weight: 500; color: var(--text); } .state svg { flex: none; margin-top: 1px; } .replace .state svg { color: var(--green); } .waiting .state svg { color: var(--amber); }
+    .goods { display: grid; gap: 10px; } .good { display: flex; gap: 14px; align-items: center; padding: 14px 16px; } .good .t { line-height: 1.35; } .good b { display: block; font-weight: 500; font-size: 17px; } .good small { font-size: 15px; color: var(--dim); text-wrap: pretty; }
+    .fds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; } .fd { display: flex; flex-direction: column; gap: 16px; padding: 18px; } .fh { display: flex; gap: 14px; align-items: center; } .fh h2 { font-size: 19px; font-weight: 500; letter-spacing: -.015em; line-height: 1.22; } .fh small { font-size: 14px; color: var(--dim); }
+    .fd dl { display: grid; gap: 12px; margin: 0; } .fd dl > div { display: grid; align-items: baseline; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; line-height: 1.4; } .fd dt { color: var(--dim); font-size: 15px; } .fd dd { margin: 0; text-wrap: pretty; } .fd dd small { display: block; margin-top: 3px; font-size: 14px; color: var(--dim); } .fd dd.no { color: var(--dim); } .fd dd .plus { color: var(--warm); } .fe { margin-top: auto; display: grid; gap: 10px; } .fe .btn { width: 100%; min-height: 52px; } .state { display: flex; gap: 8px; min-height: 40px; font-size: 14px; line-height: 1.4; color: var(--dim); } .state b { font-weight: 500; color: var(--text); } .state svg { flex: none; margin-top: 1px; } .replace .state svg { color: var(--green); } .waiting .state svg { color: var(--amber); }
     .gone { display: grid; gap: 10px; } .gone li { display: flex; gap: 10px; line-height: 1.4; } .gone svg { flex: none; margin-top: 1px; color: var(--red); } .pickroom { display: grid; gap: 16px; max-height: 38dvh; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
     .scrim { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, .55); opacity: 0; pointer-events: none; transition: opacity .42s var(--out); } .scrim.on { opacity: 1; pointer-events: auto; }
     .sheet { position: fixed; z-index: 11; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; background: var(--sheet); border-radius: 32px; box-shadow: 0 -20px 60px rgba(0, 0, 0, .5), var(--edge); padding: 20px 20px 24px; transform: translateY(calc(100% + 60px)); visibility: hidden; transition: transform .5s var(--out), visibility 0s .5s; } .sheet.on { transform: none; visibility: visible; transition: transform .5s var(--out), visibility 0s; }
@@ -722,6 +741,8 @@ export class TarsPage extends LitElement {
       .sheet.room { width: 840px; } .sheet.room .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; } .sheet.room > div > .btn, .sheet.device > div > .btn { justify-self: end; width: auto; min-width: 200px; }
       .sheet.move, .sheet.merge { width: 720px; } .sheet.move > div > .stack, .sheet.merge > div > .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
     }
+    @container (min-width: 620px) { .goods { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .good { flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px 18px 18px; } }
+    @container (min-width: 1000px) { .good { flex-direction: row; gap: 14px; } }
     @container (min-width: 660px) { .top .seg { flex: 0 1 300px; } }
     @container (min-width: 560px) { .moments b { display: block; } .moments button { font-size: 14.5px; } }
     @container (min-width: 760px) {
@@ -730,7 +751,8 @@ export class TarsPage extends LitElement {
       .way .pics { gap: 18px; } .way .tx { padding: 20px 24px 24px; } .way .pic b { font-size: 22px; letter-spacing: -.02em; } .way .pic small { font-size: 16px; }
       .pics:not(.two) { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); }
       .when { padding: 26px 32px 6px; } .q h2 { font-size: 28px; } .q p { font-size: 17px; } .moments { padding: 14px 24px 0; gap: 8px; } .moments button { padding: 13px 4px 12px; font-size: 15px; } .below { padding: 18px 32px 26px; }
-      .sum, .rest { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
+      .fds:has(> :only-child) dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+      .sum, .rest:not(:has(> :only-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
       .look { justify-items: center; text-align: center; } .look .art { max-width: 620px; }
       .done { justify-items: center; text-align: center; gap: 30px; } .done .shot { width: min(720px, 100%); } .done .lead { margin: 0 auto; }
       /* a question with its picture beside it */

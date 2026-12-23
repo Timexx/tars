@@ -5,13 +5,13 @@ import type { Place } from "./store";
 export const ASKS = ["motion", "wake", "timer", "climate", "simulation", "guard", "guests"] as const satisfies readonly Feature[];
 export type Ask = (typeof ASKS)[number];
 export type PageId =
-  | "language" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "others" | "overview" | "done";
+  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "others" | "overview" | "done";
 
 export const CHAPTERS = ["start", "home", "rules", "features", "finish"] as const;
 export type Chapter = (typeof CHAPTERS)[number];
 
 export function chapter(page: PageId): Chapter {
-  if (page === "language" || page === "way" || page === "ai") return "start";
+  if (page === "language" || page === "why" || page === "way" || page === "ai") return "start";
   if (page === "rooms" || page === "devices" || page === "hue") return "home";
   if (page === "house" || page === "messages") return "rules";
   if (page === "features" || page.startsWith("ask:")) return "features";
@@ -22,7 +22,8 @@ export function chapter(page: PageId): Chapter {
 export function flow(s: Settings, place: Place, found = false): PageId[] {
   const asks = FEATURES.filter((f): f is Ask => s.features[f] && (ASKS as readonly string[]).includes(f));
   return [
-    "language", "way",
+    // first why it is worth it, then how
+    "language", "why", "way",
     ...(place.way === "ai" ? (["ai"] as const) : []),
     // Hue comes first and in every home: its lamps and rooms are then there when the rooms are sorted
     "hue", "rooms", "devices",
