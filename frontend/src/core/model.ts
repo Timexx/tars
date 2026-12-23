@@ -71,6 +71,8 @@ export interface Settings {
     plan: { work: DayPlan; free: DayPlan };
     /** days off have times of their own. Until then they are the same as on workdays. */
     freeOwn: boolean;
+    /** times of the day this home does without. The one before simply goes on. */
+    skip: { work: Phase[]; free: Phase[] };
     modes: { holiday: boolean; away: boolean; guests: boolean; party: boolean };
     /** how long something set by hand wins over the automatic */
     hold: "hour" | "night" | "morning";
@@ -79,7 +81,8 @@ export interface Settings {
   features: Record<Feature, boolean>;
   options: {
     motion: { rooms: string[]; minutes: number };
-    wake: { room?: string; at: number; lamps: string[] };
+    /** the time is that of "waking", on every kind of day that has it */
+    wake: { room?: string; lamps: string[] };
     timer: { devices: string[] };
     climate: { rooms: string[]; from: number; to: number };
     simulation: { lamps: string[] };
@@ -140,6 +143,12 @@ export const knownRooms = (inv: Inventory): Inventory["areas"] =>
 /** Fits most people: surveys see most of them get up between 6 and 8 and go to bed around 11 on workdays. */
 const DAY: DayPlan = { early: 330, waking: 390, active: 420, day: 510, evening: 1080, winddown: 1290, night: 1380 };
 
+/** Which time of the day it is. Before the first one of the day, the last one still goes on. */
+export function phaseAt(plan: DayPlan, minute: number, skip: Phase[] = []): Phase {
+  const used = PHASES.filter((p) => !skip.includes(p));
+  return used.filter((p) => minute >= plan[p]).at(-1) ?? used.at(-1) ?? "night";
+}
+
 /** The first proposal: everything that is already known, nothing invented. */
 export function suggest(inv: Inventory, language: Lang): Settings {
   const devices: Record<string, Placed> = {};
@@ -173,6 +182,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       freeDays: [5, 6],
       plan: { work: { ...DAY }, free: { ...DAY } },
       freeOwn: false,
+      skip: { work: [], free: [] },
       modes: { holiday: true, away: true, guests: false, party: false },
       hold: "night",
     },
@@ -186,7 +196,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
     },
     options: {
       motion: { rooms: [...new Set(sensors.map((d) => devices[d.id].room!))], minutes: 3 },
-      wake: { room: bedroom?.id, at: DAY.waking, lamps: lampsIn(bedroom?.id).map((d) => d.id) },
+      wake: { room: bedroom?.id, lamps: lampsIn(bedroom?.id).map((d) => d.id) },
       timer: { devices: inv.devices.filter((d) => d.kind === "plug" && !devices[d.id].lamp && devices[d.id].room).map((d) => d.id) },
       climate: { rooms: [...new Set(has("air").map((d) => devices[d.id].room!))], from: 40, to: 60 },
       simulation: { lamps: inv.devices.filter((d) => d.kind === "light" && /sofa|bed|pot/.test(list.find((r) => r.id === devices[d.id].room)?.icon ?? "")).slice(0, 6).map((d) => d.id) },

@@ -6,7 +6,7 @@ import {
   mdiLightbulbOnOutline, mdiLightbulbOutline, mdiMinus, mdiMotionSensor, mdiPencilOutline, mdiPlus, mdiPotSteamOutline, mdiPowerSocketDe, mdiRadiator, mdiRobotVacuum,
   mdiRouterWireless, mdiShieldHomeOutline, mdiShower, mdiSilverwareForkKnife, mdiSofa, mdiStairs, mdiStoreOutline, mdiTelevision, mdiThermometerWater, mdiTranslate,
   mdiTrashCanOutline, mdiUndo, mdiViewGridOutline, mdiWashingMachine, mdiWeatherNight, mdiWindowClosedVariant, mdiWindowShutter, mdiCallMerge, mdiCogOutline, mdiPuzzleOutline,
-  mdiFlashOutline, mdiFolderNetworkOutline, mdiViewDashboardOutline, mdiMenu, mdiCursorDefault,
+  mdiFlashOutline, mdiFolderNetworkOutline, mdiViewDashboardOutline, mdiMenu, mdiCursorDefault, mdiAlarm, mdiCoffeeOutline, mdiPlay, mdiSofaOutline, mdiWeatherSunny, mdiWeatherSunsetUp, mdiBedOutline,
 } from "@mdi/js";
 
 const P = {
@@ -17,7 +17,8 @@ const P = {
   edit: mdiPencilOutline, plus: mdiPlus, plug: mdiPowerSocketDe, vacuum: mdiRobotVacuum, bridge: mdiRouterWireless, guard: mdiShieldHomeOutline, media: mdiTelevision,
   air: mdiThermometerWater, language: mdiTranslate, trash: mdiTrashCanOutline, undo: mdiUndo, grid: mdiViewGridOutline, night: mdiWeatherNight, contact: mdiWindowClosedVariant,
   cover: mdiWindowShutter, merge: mdiCallMerge, cog: mdiCogOutline, addon: mdiPuzzleOutline, flash: mdiFlashOutline, folder: mdiFolderNetworkOutline, store: mdiStoreOutline,
-  dashboard: mdiViewDashboardOutline, menu: mdiMenu, cursor: mdiCursorDefault,
+  dashboard: mdiViewDashboardOutline, menu: mdiMenu, cursor: mdiCursorDefault, play: mdiPlay,
+  early: mdiWeatherSunsetUp, waking: mdiAlarm, active: mdiCoffeeOutline, day: mdiWeatherSunny, evening: mdiPotSteamOutline, winddown: mdiSofaOutline, sleep: mdiBedOutline,
 };
 export type IconName = keyof typeof P;
 

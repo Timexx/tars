@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { inventory } from "../../preview/homes";
 import { flow } from "./flow";
 import { minuteAt, xOf } from "./ribbon";
-import { DAY_START, PHASES, adopt, devicesIn, homeless, limits, movePhase, replay, suggest, type DayPlan, type Move, type Phase } from "./model";
+import { DAY_START, PHASES, adopt, devicesIn, homeless, limits, movePhase, phaseAt, replay, suggest, type DayPlan, type Move, type Phase } from "./model";
 
 describe("Hue is a step of its own in every home", () => {
   for (const home of ["house", "flat", "empty"] as const)
@@ -67,6 +67,14 @@ describe("the times of the day", () => {
       for (let i = 0; i < 200; i++) at = replay(work, [to(p, at - 15)])[p];
       expect(at).toBe(limits(p)[0]);
     }
+  });
+  it("lets the time before go on where one is left out", () => {
+    expect(phaseAt(work, work.active)).toBe("active");
+    expect(phaseAt(work, work.active, ["active"])).toBe("waking");
+    expect(phaseAt(work, work.early, ["early"])).toBe("night");
+    expect(phaseAt(work, work.night + 60, ["night"])).toBe("winddown");
+    expect(phaseAt(work, DAY_START, ["night"])).toBe("winddown");
+    expect(phaseAt(work, DAY_START, ["night", "winddown"])).toBe("evening");
   });
   it("draws every minute where it is found again", () => {
     for (let m = DAY_START; m <= DAY_START + 1440; m += 5) expect(minuteAt(xOf(m))).toBeCloseTo(m, 6);

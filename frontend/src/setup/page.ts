@@ -2,15 +2,16 @@
 // they only put a different frame around them.
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import {
-  FEATURES, LEVELS, PHASES, adopt, clock, devicesIn, homeless, isLamp, knownRooms, limits, missing, nameOf, replay, suggest,
+  FEATURES, LEVELS, PHASES, adopt, clock, devicesIn, homeless, isLamp, knownRooms, limits, missing, nameOf, phaseAt, replay, suggest,
   type DayPlan, type Device, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
 } from "../core/model";
 import type { Ask, PageId } from "../core/flow";
 import { Follow } from "../core/follow";
-import { minuteAt, xOf } from "../core/ribbon";
 import type { Place, Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
 import { bridgeArt, artStyle, featureArt, lookArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
+import "../ui/day";
+import type { TarsDay } from "../ui/day";
 import { ROOM_ICONS, icon, roomIcon, type IconName } from "../ui/icons";
 import { style } from "../ui/style";
 
@@ -68,8 +69,9 @@ export class TarsPage extends LitElement {
   private static canDrag = false;
   private _timers: Record<string, number> = {};
   private _pairing?: ReturnType<Actions["pairBridge"]>;
-  /** the phase that is being looked at or moved */
-  private _look: Phase = "evening";
+  /** the time that is being looked at or moved, and the one that is passing by while the day plays */
+  private _look: Phase = "waking";
+  private _pass?: Phase;
 
   private get s() { return this.store.s; }
   private get inv(): Inventory { return this.store.inv; }
@@ -435,8 +437,8 @@ export class TarsPage extends LitElement {
 
   /** What was moved while this page is open, so that neighbours find their way back */
   private _moves: Partial<Record<"work" | "free", { start: DayPlan; moves: Move[] }>> = {};
-  private setPhase(p: Phase, to: number) {
-    const key = this._free ? "free" : "work", now = this.s.house.plan[key], same = (x: DayPlan) => PHASES.every((k) => x[k] === now[k]);
+  private setPhase(p: Phase, to: number, key: "work" | "free" = this._free ? "free" : "work") {
+    const now = this.s.house.plan[key], same = (x: DayPlan) => PHASES.every((k) => x[k] === now[k]);
     let m = this._moves[key];
     if (!m || !same(replay(m.start, m.moves))) m = { start: now, moves: [] }; // changed elsewhere in between
     m = { start: m.start, moves: [...m.moves.filter((x) => x.phase !== p), { phase: p, to }] };
@@ -449,42 +451,37 @@ export class TarsPage extends LitElement {
       if (key === "free") s.house.freeOwn = true; else if (!s.house.freeOwn) s.house.plan.free = { ...next };
     }); else this.requestUpdate();
   }
-  /** Takes the time bar nearest to the pointer, so bars that stand close together can be told apart. */
-  private slide(e: PointerEvent) {
-    if (e.button) return;
-    const bar = e.currentTarget as HTMLElement, line = bar.getBoundingClientRect(), plan = this.s.house.plan[this._free ? "free" : "work"];
-    const off = (p: Phase) => e.clientX - (line.left + xOf(plan[p]) * line.width);
-    const p = [...PHASES].sort((a, b) => Math.abs(off(a)) - Math.abs(off(b)))[0], grip = off(p);
-    if (Math.abs(grip) > 30) return;
-    e.preventDefault();
-    bar.setPointerCapture(e.pointerId);
-    bar.querySelector<HTMLElement>(`[data-phase="${p}"]`)?.focus({ preventScroll: true });
-    this._look = p; this.requestUpdate();
-    // beyond the edge the time stays at the edge, it never comes in again on the other side
-    const move = (m: PointerEvent) => this.setPhase(p, minuteAt((m.clientX - grip - line.left) / line.width));
-    const end = () => { bar.removeEventListener("pointermove", move); bar.removeEventListener("pointerup", end); bar.removeEventListener("pointercancel", end); };
-    bar.addEventListener("pointermove", move); bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
-  }
   /** Workdays go back to the suggestion, days off to the times of the workday. */
   private resetPlan() {
     const free = this._free, plan = suggest(this.inv, this.s.language).house.plan.work;
     delete this._moves[free ? "free" : "work"];
-    this.store.change(({ house: h }) => { if (free) h.freeOwn = false; else h.plan.work = plan; if (!h.freeOwn) h.plan.free = { ...h.plan.work }; }, this.t(free ? "house.followdone" : "house.resetdone"));
+    this.store.change(({ house: h }) => {
+      if (free) h.freeOwn = false; else { h.plan.work = plan; h.skip.work = []; }
+      if (!h.freeOwn) { h.plan.free = { ...h.plan.work }; h.skip.free = [...h.skip.work]; }
+    }, this.t(free ? "house.followdone" : "house.resetdone"));
+  }
+  /** Leaves one time of the day out, or takes it in again. At least two stay, otherwise there is no day. */
+  private skipPhase(p: Phase, key: "work" | "free" = this._free ? "free" : "work") {
+    const off = this.s.house.skip[key].includes(p);
+    if (!off && this.s.house.skip[key].length >= PHASES.length - 2) return;
+    this.store.change(({ house: h }) => {
+      h.skip[key] = off ? h.skip[key].filter((x) => x !== p) : [...h.skip[key], p];
+      if (key === "free") h.freeOwn = true; else if (!h.freeOwn) h.skip.free = [...h.skip.work];
+    }, this.t(off ? "house.back" : "house.skipped", this.t(`phase.${p}`)));
   }
   private house() {
-    const t = this.t, h = this.s.house, plan = h.plan[this._free ? "free" : "work"], at = (m: number) => xOf(m) * 100;
-    const stops = PHASES.map((p, i) => `${PHASE_COLOR[p]} ${at(plan[p]) + 1}% ${at(plan[PHASES[i + 1]] ?? 9999) - 1}%`).join(",");
-    const first = suggest(this.inv, this.s.language).house.plan.work, moved = this._free ? h.freeOwn : PHASES.some((p) => plan[p] !== first[p]);
-    const now = this._look;
+    const t = this.t, h = this.s.house, key = this._free ? "free" : "work", plan = h.plan[key], skip = h.skip[key];
+    const first = suggest(this.inv, this.s.language).house.plan.work, moved = this._free ? h.freeOwn : skip.length > 0 || PHASES.some((p) => plan[p] !== first[p]);
+    const now = this._pass ?? this._look, out = skip.includes(now), name = (p: Phase) => t(`phase.${p}`), next = PHASES.filter((p) => !skip.includes(p)).find((p) => plan[p] > plan[now]) ?? PHASES.find((p) => !skip.includes(p))!, show = (p: Phase) => { this._look = p; this._pass = undefined; this.requestUpdate(); };
     const mode = (m: keyof typeof h.modes, i: IconName) => this.toggle({ on: h.modes[m], title: t(`mode.${m}`), sub: t(`mode.${m}.sub`), icon: icon(i), flip: () => this.store.change((s) => (s.house.modes[m] = !s.house.modes[m])) });
-    return html`${this.head(t("house.title"), t("house.lead"))}
-      ${this.segment(t("house.title"), [["work", t("house.work")], ["free", t("house.free")]], this._free ? "free" : "work", (v) => (this._free = v === "free"))}
+    return html`<div class="top">${this.head(t("house.title"), t("house.lead"))}
+      ${this.segment(t("house.title"), [["work", t("house.work")], ["free", t("house.free")]], this._free ? "free" : "work", (v) => (this._free = v === "free"))}</div>
       ${this._free && !h.freeOwn ? html`<p class="hint calm">${icon("check")}<span>${t("house.same")}</span></p>` : nothing}
-      <section class="card day"><div class="ribbon" @pointerdown=${(e: PointerEvent) => this.slide(e)} style="background:linear-gradient(90deg,${PHASE_COLOR.night} ${at(plan.early) - 1}%,${stops})">
-          ${PHASES.map((p) => html`<button class="knob ${now === p ? "now" : ""}" role="slider" data-phase=${p} style="left:${at(plan[p])}%" aria-label=${t(`phase.${p}`)} aria-valuemin=${limits(p)[0]} aria-valuemax=${limits(p)[1]} aria-valuenow=${plan[p]} aria-valuetext=${clock(plan[p])}
-            @focus=${() => { this._look = p; this.requestUpdate(); }} @keydown=${(e: KeyboardEvent) => { const d = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageUp: 30, PageDown: -30 }[e.key]; if (d) { e.preventDefault(); this.setPhase(p, plan[p] + d); } }}></button>`)}</div>
-        <div class="phases">${PHASES.map((p) => html`<div class="ph ${now === p ? "now" : ""}" @click=${() => { this._look = p; this.requestUpdate(); }}><i style="background:${PHASE_COLOR[p]}"></i><span class="t"><b>${t(`phase.${p}`)}</b><small>${t(`phase.${p}.sub`)}</small></span>${this.time(plan[p], (v) => this.setPhase(p, v), t(`phase.${p}`), limits(p))}</div>`)}</div>
-        ${moved ? html`<div class="below"><button class="btn small" @click=${() => this.resetPlan()}>${icon("undo", 20)}${t(this._free ? "house.follow" : "house.reset")}</button></div>` : nothing}</section>
+      <section class="card day"><tars-day .plan=${plan} .skip=${skip} .look=${this._look} .label=${t(`phase.${this._look}`)} @move=${(e: CustomEvent<number>) => this.setPhase(this._look, e.detail)} @pass=${(e: CustomEvent<Phase | undefined>) => { this._pass = e.detail; this.requestUpdate(); }}></tars-day>
+        <div class="when"><div class="q" aria-live="polite">${out ? html`<h2>${t("house.without", name(now))}</h2><p>${t("house.goeson", name(phaseAt(plan, plan[now], skip)), clock(plan[next]), name(next))}</p>` : html`<h2>${t(`phase.${now}.ask`)}</h2><p>${t(`phase.${now}.sub`)}</p>`}</div>
+          <div class="set">${out ? html`<button class="btn" @click=${() => { show(now); this.skipPhase(now); }}>${icon("plus")}${t("house.takein")}</button>` : html`${this.time(plan[now], (v) => { show(now); this.setPhase(now, v); }, name(now), limits(now))}<button class="leave" ?disabled=${skip.length >= PHASES.length - 2} @click=${() => { show(now); this.skipPhase(now); }}>${t("house.leaveout")}</button>`}</div></div>
+        <div class="moments" role="radiogroup" aria-label=${t("house.title")}>${PHASES.map((p) => html`<button role="radio" class=${skip.includes(p) ? "out" : ""} aria-checked=${now === p} aria-label="${name(p)}, ${skip.includes(p) ? t("house.off") : clock(plan[p])}" style="--c:${PHASE_COLOR[p]}" @click=${() => show(p)}>${icon(p === "night" ? "sleep" : p, 24)}<b>${name(p)}</b><span class="num">${skip.includes(p) ? t("house.off") : clock(plan[p])}</span></button>`)}</div>
+        <div class="below"><button class="btn small" @click=${() => this.renderRoot.querySelector<TarsDay>("tars-day")!.play()}>${icon("play", 20)}${t("house.play")}</button>${moved ? html`<button class="btn small" @click=${() => this.resetPlan()}>${icon("undo", 20)}${t(this._free ? "house.follow" : "house.reset")}</button>` : html`<span class="note">${t("house.suggested")}</span>`}</div></section>
       ${this._free ? html`<section><h2 class="lab">${t("house.freedays")}</h2><div class="chips days">${[0, 1, 2, 3, 4, 5, 6].map((d) => this.pick(t(`day.${d}` as Key), h.freeDays.includes(d), () => this.store.change((s) => { s.house.freeDays = h.freeDays.includes(d) ? h.freeDays.filter((x) => x !== d) : [...h.freeDays, d].sort(); })))}</div></section>` : nothing}
       <div class="cols"><section><h2 class="lab">${t("house.modes")}</h2><div class="stack">${mode("holiday", "home")}${mode("away", "guard")}${mode("guests", "person")}${mode("party", "flash")}</div></section>
       <section><h2 class="lab">${t("house.hold")}</h2>${this.segment(t("house.hold"), [["hour", t("house.hold.hour")], ["night", t("house.hold.night")], ["morning", t("house.hold.morning")]], h.hold, (v) => this.store.change((s) => (s.house.hold = v)))}</section></div>`;
@@ -520,7 +517,7 @@ export class TarsPage extends LitElement {
     if (f === "motion") return html`${title}${pic}${this.optionRooms(o.motion.rooms, withKind("motion", "presence"), (x) => x.options.motion.rooms)}
       <section><h2 class="lab">${t("ask.motion.time")}</h2>${this.segment(t("ask.motion.time"), [1, 3, 5, 10].map((n) => [n, t("ask.minutes", n)] as [number, string]), o.motion.minutes, (v) => this.store.change((x) => (x.options.motion.minutes = v)))}</section>`;
     if (f === "wake") return html`${title}${pic}<div class="chips" role="radiogroup">${s.rooms.filter((r) => lampsOf(r.id).length).map((r) => this.pick(r.name, o.wake.room === r.id, () => this.store.change((x) => { x.options.wake.room = r.id; x.options.wake.lamps = lampsOf(r.id).map((d) => d.id); }), roomIcon(r.icon, 20)))}</div>
-      <section class="card quiet one"><div><span class="lab">${t("ask.wake.at")}</span>${this.time(o.wake.at, (v) => this.store.change((x) => (x.options.wake.at = ((v % 1440) + 1440) % 1440)), t("ask.wake.at"))}</div></section>
+      <section><h2 class="lab">${t("ask.wake.at")}</h2><div class="stack">${(["work", "free"] as const).map((key) => { const on = !s.house.skip[key].includes("waking"), day = t(`house.${key}`); return html`<div class="card wk"><button class="r ${on ? "on" : ""}" role="switch" aria-checked=${on} @click=${() => this.skipPhase("waking", key)}><span class="t"><b>${day}</b><small>${on ? t("ask.wake.on") : t("ask.wake.off")}</small></span><span class="sw"></span></button>${on ? this.time(s.house.plan[key].waking, (v) => this.setPhase("waking", v, key), day, limits("waking")) : nothing}</div>`; })}</div></section>
       ${o.wake.room ? html`<section><h2 class="lab">${t("ask.wake.lamps")}</h2>${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}</section>` : nothing}`;
     if (f === "timer") return html`${title}${pic}${chips(this.inv.devices.filter((d) => ["plug", "media"].includes(d.kind) && !s.devices[d.id]?.lamp && !s.devices[d.id]?.hidden && s.devices[d.id]?.room), o.timer.devices, (id) => this.store.change((x) => this.flip(x.options.timer.devices, id)))}`;
     if (f === "climate") {
@@ -553,7 +550,7 @@ export class TarsPage extends LitElement {
       ${this.inv.automations.map((a) => { const d = this.inv.devices.find((x) => x.id === a.lamp); return d ? html`<section class="card clash"><h2>${icon("alert")}<span>${t("overview.overlap", nameOf(s, d), this.roomName(s.devices[d.id]?.room))}</span></h2><p class="note">${t("overview.overlap.sub", a.name)}</p>
         ${this.segment(a.name, [["leave", t("overview.overlap.leave")], ["mine", t("overview.overlap.mine")]], s.overlaps[a.id], (v) => this.store.change((x) => (x.overlaps[a.id] = v)))}</section>` : nothing; })}
       <div class="stack sum">${line("rooms", "home", t("overview.rooms", s.rooms.length, placed), rest ? t("overview.homeless", rest) : undefined)}
-        ${line("house", "clock", t("overview.day", clock(plan.evening), clock(plan.night)))}
+        ${line("house", "clock", s.house.skip.work.some((p) => p === "evening" || p === "night") ? t("overview.day.n", PHASES.length - s.house.skip.work.length) : t("overview.day", clock(plan.evening), clock(plan.night)))}
         ${line("messages", "bell", people.length ? t("overview.people", listed(people, s.language)) : t("overview.nobody"))}
         ${line("features", "grid", on.length ? t("overview.features", on.length) : t("overview.features.0"), on.length ? listed(on.map((f) => t(`feature.${f}`)), s.language) : undefined)}</div>
       ${this.toggle({ on: s.backup, title: t("overview.backup"), sub: t("overview.backup.sub"), icon: icon("undo"), flip: () => this.store.change((x) => (x.backup = !x.backup)) })}`;
@@ -631,14 +628,15 @@ export class TarsPage extends LitElement {
     .shot { padding: 0; overflow: hidden; } .shot > .art { display: block; height: auto; aspect-ratio: 320 / 96; } .shot > div:last-child:not(.half) { padding: 16px 18px 18px; display: grid; gap: 8px; } .shot h2, .clash h2 { font-size: 19px; font-weight: 500; letter-spacing: -.015em; line-height: 1.25; } .shot .btn { margin-top: 6px; } .shot.only > .art { aspect-ratio: 160 / 62; }
     figure { margin: 0; position: relative; } figure .art { display: block; height: auto; } figcaption { position: absolute; left: 12px; bottom: 8px; font-size: 14px; color: #ffe6c7; }
     .bridgebtn { display: block; width: 100%; } .bridgebtn .art { display: block; height: auto; }
-    .day { display: grid; gap: 16px; padding: 20px 16px 16px; } .ribbon { position: relative; height: 46px; border-radius: 23px; margin: 0 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
-    .knob { position: absolute; top: -5px; width: 44px; height: 56px; margin-left: -22px; touch-action: none; cursor: ew-resize; } .knob::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; width: 10px; border-radius: 5px; background: var(--text); box-shadow: 0 2px 10px rgba(0, 0, 0, .55), 0 0 0 3px var(--card); transition: transform .24s var(--spring); } .knob:active::before, .knob.now::before { transform: scaleX(1.5); } .knob:focus-visible { outline: none; } .knob:focus-visible::before { outline: 2px solid var(--text); outline-offset: 4px; }
-    .below { display: flex; flex-wrap: wrap; gap: 8px; } .knob.now { z-index: 1; }
-    .phases { display: grid; } .ph { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .ph:first-child { border: 0; } .ph > i { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); } .ph .t { flex: 1; line-height: 1.3; } .ph b { display: block; font-weight: 500; } .ph small { display: block; font-size: 14px; color: var(--dim); text-wrap: pretty; } .ph.now b { color: var(--warm); }
-    .ph { cursor: default; } .time { display: flex; align-items: center; gap: 4px; flex: none; } .time input, .time b { width: 68px; text-align: center; font: inherit; font-size: 20px; font-weight: 450; letter-spacing: -.02em; color: inherit; background: none; border: 0; border-radius: 10px; padding: 6px 0; } .time .round { background: var(--row-hi); }
+    .top { display: flex; flex-wrap: wrap; align-items: end; gap: 18px 32px; } .top header { flex: 1 1 340px; max-width: none; } .top .seg { flex: 1 1 300px; }
+    .day { padding: 0; overflow: hidden; } .when { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; padding: 20px 20px 4px; } .q { flex: 1 1 260px; min-height: 86px; display: grid; gap: 6px; align-content: center; } .q h2 { font-size: 23px; font-weight: 450; letter-spacing: -.025em; line-height: 1.18; text-wrap: balance; } .q p { color: var(--dim); line-height: 1.4; text-wrap: pretty; } .set { display: grid; justify-items: center; gap: 4px; } .leave { min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 15px; color: var(--dim); } .leave:hover:not(:disabled) { color: var(--text); background: var(--row-hi); } .leave:disabled { opacity: .4; } .when .time { margin-left: -4px; } .when .time input { font-size: 34px; width: 112px; letter-spacing: -.04em; } .when .time .round { width: 52px; height: 52px; }
+    .moments { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 12px 12px 0; } .moments button { display: grid; justify-items: center; gap: 5px; padding: 11px 2px 9px; border-radius: 16px; font-size: clamp(11.5px, 3.7cqw, 14px); line-height: 1.2; color: var(--dim); position: relative; transition: background-color .3s, color .3s; } .moments button::before { content: ""; position: absolute; left: 22%; right: 22%; bottom: 3px; height: 3px; border-radius: 2px; background: var(--c); opacity: .75; } .moments b { font-weight: 450; display: none; } .moments .out > * { opacity: .45; } .moments .out::before { opacity: 0 !important; } .moments [aria-checked="true"] { background: var(--row-hi); color: var(--text); } .moments [aria-checked="true"]::before { opacity: 1; }
+    .below { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 20px 20px; }
+    .time { display: flex; align-items: center; gap: 4px; flex: none; } .time input, .time b { width: 68px; text-align: center; font: inherit; font-size: 20px; font-weight: 450; letter-spacing: -.02em; color: inherit; background: none; border: 0; border-radius: 10px; padding: 6px 0; } .time .round { background: var(--row-hi); }
     .days .chip { flex: 1 1 44px; justify-content: center; padding: 0 6px; }
     .levels { display: grid; gap: 2px; border-radius: 22px; overflow: hidden; box-shadow: var(--edge); } .levels li { display: flex; gap: 14px; align-items: center; padding: 13px 16px; background: var(--card); } .levels .t { line-height: 1.35; } .levels b { font-weight: 500; } .levels small { display: block; font-size: 14.5px; color: var(--dim); text-wrap: pretty; }
     .danger .disc { background: #ff6b54; color: #2a0b05; } .urgent .disc { background: #ffb547; color: #2c1a02; } .normal .disc { background: var(--warm-bg); color: var(--warm); } .levels .danger { background: #43271f; } .levels .urgent { background: #3f3220; }
+    .wk { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 18px; } .wk .r { flex: 1 1 240px; background: none; } .wk .time { padding: 4px 12px 8px; }
     .who { display: grid; gap: 10px; } .who b { font-weight: 500; font-size: 17px; } .quiet { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; } .quiet .lab { margin-bottom: 6px; } .quiet .time input, .quiet .time b { font-size: 26px; width: 88px; }
     label .note { display: block; margin-top: 8px; }
     .clash { display: grid; gap: 10px; background: var(--amber-bg); } .clash h2 { display: flex; gap: 10px; } .clash h2 svg { color: var(--amber); }
@@ -653,13 +651,14 @@ export class TarsPage extends LitElement {
       .sheet.room { width: 840px; } .sheet.room .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; } .sheet.room > div > .btn, .sheet.device > div > .btn { justify-self: end; width: auto; min-width: 200px; }
       .sheet.move, .sheet.merge { width: 720px; } .sheet.move > div > .stack, .sheet.merge > div > .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
     }
+    @container (min-width: 660px) { .top .seg { flex: 0 1 300px; } }
+    @container (min-width: 560px) { .moments b { display: block; } .moments button { font-size: 14.5px; } }
     @container (min-width: 760px) {
       .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
       .language .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .language .big { min-height: 150px; padding: 0 32px; } .language .big b { font-size: 34px; }
       .way .pics { gap: 18px; } .way .tx { padding: 20px 24px 24px; } .way .pic b { font-size: 22px; letter-spacing: -.02em; } .way .pic small { font-size: 16px; }
       .pics:not(.two) { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); }
-      .day { padding: 28px 28px 22px; gap: 24px; } .day .ribbon { height: 64px; border-radius: 32px; margin: 0; } .day .knob { height: 74px; } .day .below { justify-content: center; }
-      .ph { gap: 16px; padding: 14px 0; } .ph small { font-size: 15.5px; }
+      .when { padding: 26px 32px 6px; } .q h2 { font-size: 28px; } .q p { font-size: 17px; } .moments { padding: 14px 24px 0; gap: 8px; } .moments button { padding: 13px 4px 12px; font-size: 15px; } .below { padding: 18px 32px 26px; }
       .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
       .look { justify-items: center; text-align: center; } .look .art { max-width: 620px; }
       .done { justify-items: center; text-align: center; gap: 30px; } .done .shot { width: min(720px, 100%); } .done .lead { margin: 0 auto; }
@@ -667,8 +666,7 @@ export class TarsPage extends LitElement {
       .ask { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 36px; } .ask > * { grid-column: 2; } .ask > header { grid-column: 1 / -1; } .ask > .shot.only { grid-column: 1; grid-row: 2 / span 12; align-self: start; } .ask > .shot.only .art { aspect-ratio: 160 / 118; }
       .ai .half { gap: 14px; } .ai > .stack:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
-    @container (min-width: 1000px) { .phases { grid-auto-flow: column; grid-template: repeat(4, auto) / repeat(2, minmax(0, 1fr)); column-gap: 48px; } .ph:nth-child(5) { border: 0; } }
-    @media (max-width: 420px) { .ph { flex-wrap: wrap; } .ph .t { flex: 1 1 calc(100% - 40px); } .ph .time { margin-left: 24px; } .half:not(.tight) { grid-template-columns: 1fr; } .sheet .half { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 420px) { .half:not(.tight) { grid-template-columns: 1fr; } .sheet .half { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   `];
 }
 if (!customElements.get("tars-page")) customElements.define("tars-page", TarsPage);
