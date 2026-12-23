@@ -1,0 +1,122 @@
+# How TARS is built
+
+TARS is one integration, `custom_components/tars`, with one panel in the sidebar. Six layers answer one question each.
+Everything TARS does by itself goes through them, and everybody can build on them with their own automations.
+
+```
+Settings (what the person decided)          Inventory (what Home Assistant has)
+        │                                            │
+        ▼                                            ▼
+ 1 Day phase     What time is it for this home?      sensor.tars_day_phase
+   and light curve: how bright, how warm?          sensor.tars_light_level, sensor.tars_light_warmth
+ 2 House mode    What is going on here?              sensor.tars_house_mode, switch.tars_*
+ 3 Hold          Who is in charge?                   tars.hold, tars.release
+ 4 Automatic     What happens in a room, and why?    asks 1 to 3 before it switches anything
+ 5 Messages      How urgent is it, who has to know?  tars.notify
+ 6 Status        What matters now? One sentence.     sensor.tars_status
+```
+
+A layer only knows the ones above it. None talks to a device except layer 4 (lamps and devices) and layer 5 (phones).
+
+## Fixed names
+
+These never change, so your own automations keep working:
+
+| Name | States |
+|---|---|
+| `sensor.tars_day_phase` | `early`, `waking`, `active`, `day`, `evening`, `winddown`, `night`. Attributes: `next`, `next_at`, `day_off` |
+| `sensor.tars_light_level`, `sensor.tars_light_warmth` | percent and kelvin the light should have now. `unknown` while `away` |
+| `sensor.tars_house_mode` | `normal`, `holiday`, `away`. Attributes: `guests`, `party`, `since` |
+| `sensor.tars_status` | one sentence in the language of TARS. Attributes: `kind`, `items` |
+| `switch.tars_holiday`, `switch.tars_away`, `switch.tars_guests`, `switch.tars_party` | on, off |
+| `tars.hold` | `room` (one or several), `until`: `hour`, `night`, `morning` or a time. Without it, what is set applies |
+| `tars.release` | `room`, or everything |
+| `tars.notify` | `level`: `danger`, `urgent`, `normal`, `quiet`; `message`, `title`, `people`, `tag` |
+
+## 1 Day phase
+
+- Times are wall-clock times of the home. A day begins at 03:00, everything before belongs to the evening before.
+- There are two plans, workday and day off. **Morning** (`early` to `day`) follows the day itself. **Evening** (`evening`
+  to `night`) follows the next one: whoever can sleep in on Saturday has a free evening on Friday, and Sunday evening is
+  a workday evening.
+- With `holiday` on, every day is a day off.
+- A phase that is left out does not exist, the one before goes on. At least two always stay.
+- The clock going forward or back must neither skip a phase nor run it twice.
+
+### The light curve
+
+Every phase has a brightness (`level`, 1 to 100 %) and a warmth (`kelvin`). Between them the light glides, nothing jumps.
+`layers/curve.py` and `frontend/src/core/curve.ts` calculate the same, `tests/shared/curve.json` holds both to it.
+
+- `used` are the phases that are not left out. Before the first one of the day, the last one still goes on.
+- At the beginning of a phase the light glides from the goal of the phase before to its own. Minutes: `early` 15,
+  `active` 10, `day` 45, `evening` 60, `winddown` 30, `night` 15, but never longer than half the phase. `waking` glides
+  over its whole length, at most 45 minutes.
+- Brightness glides evenly in percent, warmth evenly in mired (1,000,000 / kelvin). Results are rounded half up, to
+  whole percent and to 10 kelvin.
+
+The mode changes the curve, not only the times:
+
+| Mode | Light |
+|---|---|
+| `holiday` | the times of a day off, every day |
+| `guests` | `active` at most 60 %, `night` at least 10 %, so visitors find their way and nobody is dazzled |
+| `party` | `winddown`, `night` and `early` have the goal of `evening`, until the party ends |
+| `away` | no light by itself. Only "Looks lived in" and the guard switch lamps |
+
+`away` comes first, then `party`, then `guests`.
+
+## 2 House mode
+
+`away` comes before `holiday`, `holiday` before `normal`. Guests and party are independent of it. A mode that is switched
+off in the settings has no switch. All of it survives a restart.
+
+## 3 Hold
+
+What people set by hand wins over the automatic, room by room, until it ends: after an hour, when `night` begins, or when
+the first phase of the morning begins. `away` and `danger` ignore a hold. A hold survives a restart and ends on time even
+if Home Assistant was off at that moment.
+
+## 4 Automatic
+
+The only way in which TARS switches something by itself: `async_switch(lamps, on, data, reason)`. Before that it checks:
+
+1. TARS has been started, and the person finished setting it up
+2. the lamp is in a room, not hidden and not kept by another automation (see [takeover.md](takeover.md))
+3. no hold in this room
+
+It remembers for each lamp what it did last and why, so the interface can answer "Why is this light on?".
+
+## 5 Messages
+
+| Level | Phone | Quiet hours |
+|---|---|---|
+| `danger` | loud, even when muted | ignored |
+| `urgent` | with sound, breaks through focus where the phone allows it | ignored |
+| `normal` | with sound | silent |
+| `quiet` | none, only in TARS | |
+
+Each person decides which levels reach them. `danger` always goes to somebody: if nobody chose it, to everybody with a
+phone. A message with the same `tag` replaces the one before. If a phone can't be reached, the others still get it, and
+TARS shows what went wrong.
+
+## 6 Status
+
+The first that applies: danger, devices that must not fail, urgent messages, a hold, a mode, lights that are on, all quiet.
+
+## Settings
+
+- One document for assistant, settings page and AI, described in `settings.py` and `frontend/src/core/model.ts`. A test
+  keeps both the same.
+- Every change is checked, saved in Home Assistant at once and gets a number (`revision`). Whoever saves names the
+  revision they started from. If it is no longer the current one, nothing is overwritten.
+- The last 20 states stay available for undo.
+- Rooms in TARS are its own. Areas in Home Assistant are read, never changed.
+
+## Safety
+
+- Every command of the panel requires an administrator. The check is on the server, not in the interface.
+- Files of the interface can be loaded without signing in, as with every integration. They never contain anything about
+  the home. That only comes over the signed-in connection.
+- An AI can propose settings. Only a person can accept them, start TARS or replace an automation.
+- Names, messages and settings are never written to the log.

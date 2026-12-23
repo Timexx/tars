@@ -1,17 +1,18 @@
 // <tars-day>: a small home under the sky. The sun carries the time, people drag it and see at once what the light does.
 import { LitElement, css, html, svg, type PropertyValues, type TemplateResult } from "lit";
-import { DAY_START, PHASES, clock, limits, phaseAt, type DayPlan, type Phase } from "../core/model";
+import { CURVE, DAY_START, PHASES, clock, limits, phaseAt, type Curve, type DayPlan, type Phase } from "../core/model";
 import { minuteAt, xOf } from "../core/ribbon";
+import { tone } from "./curve";
 
-/** What the lamps do: brightness by the bed, in the kitchen, in the living room and on the floor at night, and their colour. `at` is where life happens. */
-const LIGHT: Record<Phase, { bed: number; kitchen: number; living: number; path: number; tone: string; at: number }> = {
-  early: { bed: 0, kitchen: 0.34, living: 0, path: 0.25, tone: "#ff9a50", at: 0.5 },
-  waking: { bed: 0.85, kitchen: 0, living: 0, path: 0, tone: "#ffb070", at: 0.17 },
-  active: { bed: 0.3, kitchen: 1, living: 0.35, path: 0, tone: "#ffdca6", at: 0.5 },
-  day: { bed: 0, kitchen: 0, living: 0, path: 0, tone: "#ffdca6", at: 0.5 },
-  evening: { bed: 0, kitchen: 0.95, living: 0.75, path: 0, tone: "#ffb765", at: 0.6 },
-  winddown: { bed: 0, kitchen: 0, living: 0.55, path: 0, tone: "#ff9450", at: 0.82 },
-  night: { bed: 0, kitchen: 0, living: 0, path: 0.8, tone: "#ff8440", at: 0.17 },
+/** Which lamps are on: by the bed, in the kitchen, in the living room and on the floor at night. How bright and how warm comes from the curve. `at` is where life happens. */
+const LIGHT: Record<Phase, { bed: number; kitchen: number; living: number; path: number; at: number }> = {
+  early: { bed: 0, kitchen: 0.34, living: 0, path: 0.25, at: 0.5 },
+  waking: { bed: 0.85, kitchen: 0, living: 0, path: 0, at: 0.17 },
+  active: { bed: 0.3, kitchen: 1, living: 0.35, path: 0, at: 0.5 },
+  day: { bed: 0, kitchen: 0, living: 0, path: 0, at: 0.5 },
+  evening: { bed: 0, kitchen: 0.95, living: 0.75, path: 0, at: 0.6 },
+  winddown: { bed: 0, kitchen: 0, living: 0.55, path: 0, at: 0.82 },
+  night: { bed: 0, kitchen: 0, living: 0, path: 0.8, at: 0.17 },
 };
 /** [minute, sky above, sky at the horizon] */
 const SKY: [number, string, string][] = [
@@ -45,9 +46,11 @@ const window_ = (x: number, y: number, w: number, h: number) => svg`<rect class=
 const room = (name: string, x: number, w: number, cx: number, cy: number, r: number) => svg`<radialGradient id="g-${name}" gradientUnits="userSpaceOnUse" cx=${cx} cy=${cy} r=${r}><stop class="hot" offset="0"/><stop class="hot" offset=".45" stop-opacity=".62"/><stop class="hot" offset="1" stop-opacity=".12"/></radialGradient><rect class="lamp ${name}" x=${x} y="24" width=${w} height="246" fill="url(#g-${name})"/>`;
 
 export class TarsDay extends LitElement {
-  static properties = { plan: { attribute: false }, skip: { attribute: false }, look: { type: String }, label: { type: String }, _minute: { state: true }, _playing: { state: true }, _hint: { state: true } };
+  static properties = { plan: { attribute: false }, skip: { attribute: false }, curve: { attribute: false }, look: { type: String }, label: { type: String }, _minute: { state: true }, _playing: { state: true }, _hint: { state: true } };
   plan!: DayPlan;
   skip: Phase[] = [];
+  /** how bright and how warm it is at each time */
+  curve: Curve = CURVE;
   look: Phase = "waking";
   label = "";
   private _minute = -1;
@@ -119,9 +122,9 @@ export class TarsDay extends LitElement {
     if (d && !this.skip.includes(this.look)) { e.preventDefault(); this.move(this.plan[this.look] + d); }
   }
   render() {
-    const m = this._minute, now = this.now, l = LIGHT[now], [high, low] = sky(m), sun = daylight(m), [x, y] = place(m), night = 1 - ramp(m, 345, 400) * (1 - ramp(m, 1185, 1240)), [from, to] = limits(this.look);
+    const m = this._minute, now = this.now, l = LIGHT[now], glow = this.curve[now], dim = (v: number) => Math.min(1, v * Math.min(1.5, 0.2 + (0.8 * glow.level) / CURVE[now].level)).toFixed(3), [high, low] = sky(m), sun = daylight(m), [x, y] = place(m), night = 1 - ramp(m, 345, 400) * (1 - ramp(m, 1185, 1240)), [from, to] = limits(this.look);
     const way = Array.from({ length: 41 }, (_, i) => { const [a, b] = place(minuteAt(i / 40)); return `${(a * 100).toFixed(1)},${(b * 100).toFixed(1)}`; }).join(" ");
-    return html`<div class="scene ${now} ${this._playing ? "playing" : ""}" style="--high:${high};--low:${low};--sun:${sun};--night:${night};--tone:${l.tone};--bed:${l.bed};--kitchen:${l.kitchen};--living:${l.living};--path:${l.path};--f:${l.at}">
+    return html`<div class="scene ${now} ${this._playing ? "playing" : ""}" style="--high:${high};--low:${low};--sun:${sun};--night:${night};--tone:${tone(glow.kelvin)};--bed:${dim(l.bed)};--kitchen:${dim(l.kitchen)};--living:${dim(l.living)};--path:${dim(l.path)};--f:${l.at}">
       <div class="stars">${[[6, 30], [14, 62], [23, 18], [35, 44], [47, 14], [58, 50], [69, 22], [78, 58], [88, 28], [95, 60]].map(([a, b]) => html`<i style="left:${a}%;top:${b}%"></i>`)}</div>
       <div class="way"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points=${way}/></svg>
         ${PHASES.filter((p) => !this.skip.includes(p)).map((p) => { const [a, b] = place(this.plan[p]); return html`<i class="dot ${p === now ? "on" : ""}" style="left:${a * 100}%;top:${b * 100}%"></i>`; })}

@@ -18,3 +18,5 @@ SQLAlchemy==2.1.9
 
 # Tests
 pytest>=9,<10
+pytest-asyncio==1.4.0
+freezegun>=1.5,<2

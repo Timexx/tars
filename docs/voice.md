@@ -69,6 +69,8 @@ Never talk down what people have built. It is "today", not "the old way".
 | away | verreist | absence mode, vacation mode |
 | by hand | von Hand | manual override |
 | light choreography | Licht-Choreo | sequence, transition |
+| secure guest access | gesicherter Gästezugang | guest remote |
+| light through the day | Tageskurve | circadian lighting, adaptive lighting |
 | backup | Sicherung | snapshot |
 | automation | Automation | rule, routine, trigger |
 

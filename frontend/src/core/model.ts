@@ -70,6 +70,10 @@ export type Phase = (typeof PHASES)[number];
 /** Minutes after midnight at which a phase begins. Night may lie after midnight and is then above 1440. */
 export type DayPlan = Record<Phase, number>;
 
+/** brightness in percent, warmth in kelvin */
+export interface Glow { level: number; kelvin: number }
+export type Curve = Record<Phase, Glow>;
+
 export const FEATURES = ["motion", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound"] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -113,6 +117,8 @@ export interface Settings {
     plan: { work: DayPlan; free: DayPlan };
     /** days off have times of their own. Until then they are the same as on workdays. */
     freeOwn: boolean;
+    /** how bright and how warm the light is at each time, see curve.ts */
+    curve: Curve;
     /** times of the day this home does without. The one before simply goes on. */
     skip: { work: Phase[]; free: Phase[] };
     modes: { holiday: boolean; away: boolean; guests: boolean; party: boolean };
@@ -185,6 +191,12 @@ export const knownRooms = (inv: Inventory): Inventory["areas"] =>
 /** Fits most people: surveys see most of them get up between 6 and 8 and go to bed around 11 on workdays. */
 const DAY: DayPlan = { early: 330, waking: 390, active: 420, day: 510, evening: 1080, winddown: 1290, night: 1380 };
 
+/** Warm all day. Many people find cold light unpleasant at home, in the morning most of all. */
+export const CURVE: Curve = {
+  early: { level: 15, kelvin: 2000 }, waking: { level: 60, kelvin: 2200 }, active: { level: 100, kelvin: 3000 }, day: { level: 100, kelvin: 3500 },
+  evening: { level: 70, kelvin: 2700 }, winddown: { level: 35, kelvin: 2200 }, night: { level: 5, kelvin: 2000 },
+};
+
 /** Which time of the day it is. Before the first one of the day, the last one still goes on. */
 export function phaseAt(plan: DayPlan, minute: number, skip: Phase[] = []): Phase {
   const used = PHASES.filter((p) => !skip.includes(p));
@@ -229,6 +241,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       freeDays: [5, 6],
       plan: { work: plan, free: { ...plan } },
       freeOwn: false,
+      curve: structuredClone(CURVE),
       skip: { work: [], free: times.filter((l) => l.phase === "waking" && l.days === "work").map((l) => l.phase) },
       modes: { holiday: true, away: true, guests: false, party: false },
       hold: "night",

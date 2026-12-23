@@ -2,18 +2,22 @@
 // they only put a different frame around them.
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import {
-  FEATURES, LEVELS, PHASES, adopt, canDecide, clock, cover, devicesIn, homeless, isLamp, keep, knownRooms, limits, missing, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
+  FEATURES, LEVELS, CURVE, PHASES, adopt, canDecide, clock, cover, devicesIn, homeless, isLamp, keep, knownRooms, limits, missing, movePhase, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
   type DayPlan, type Device, type Found, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
 } from "../core/model";
+import type { Mode } from "../core/curve";
 import type { Ask, PageId } from "../core/flow";
 import { Follow } from "../core/follow";
 import type { Place, Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
 import { bridgeArt, artStyle, featureArt, lookArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
+import "../ui/curve";
+import { tone } from "../ui/curve";
 import "../ui/day";
 import "../ui/gather";
 import type { Loose, Row } from "../ui/gather";
 import type { TarsDay } from "../ui/day";
+import "../ui/slide";
 import { ROOM_ICONS, icon, roomIcon, type IconName } from "../ui/icons";
 import { style } from "../ui/style";
 
@@ -32,6 +36,8 @@ export interface Actions {
 }
 
 type Sheet = "" | "room" | "new" | "merge" | "move" | "device" | "group" | "samba" | "sure" | "look";
+/** An example of a day off, for people who have no times of their own for it yet. */
+const later = (plan: DayPlan): DayPlan => ([["night", 60], ["winddown", 60], ["evening", 30], ["day", 90], ["active", 90], ["waking", 90], ["early", 60]] as [Phase, number][]).reduce((p, [phase, by]) => movePhase(p, { phase, to: p[phase] + by }), plan);
 const ROOM_TYPES: [Key, string][] = [
   ["type.living", "mdi:sofa"], ["type.kitchen", "mdi:pot-steam-outline"], ["type.dining", "mdi:silverware-fork-knife"], ["type.bedroom", "mdi:bed"],
   ["type.child", "mdi:baby-face-outline"], ["type.study", "mdi:desk"], ["type.bath", "mdi:shower"], ["type.hall", "mdi:door"],
@@ -76,6 +82,8 @@ export class TarsPage extends LitElement {
   /** the time that is being looked at or moved, and the one that is passing by while the day plays */
   private _look: Phase = "waking";
   private _pass?: Phase;
+  /** the mode whose light is shown */
+  private _mode: Mode = "normal";
 
   private get s() { return this.store.s; }
   private get inv(): Inventory { return this.store.inv; }
@@ -179,8 +187,16 @@ export class TarsPage extends LitElement {
     const good = (i: IconName, k: "see" | "change" | "ready") => html`<div class="card good"><span class="disc on">${icon(i)}</span><span class="t"><b>${t(`why.${k}`)}</b><small>${t(`why.${k}.sub`)}</small></span></div>`;
     return html`${this.head(t("why.title"), t(there ? "why.lead" : "why.lead.new"))}
       <tars-gather .loose=${sorted.flatMap((p) => p.now ?? [])} .rows=${sorted.map((p) => p.row)} .words=${{ today: t("why.today"), with: t("why.with"), fresh: t("why.fresh") }}></tars-gather>
+      ${this.curveCard(this._mode === "holiday" ? later(plan) : plan, s.house.skip.work, true)}
       <div class="goods">${good("dashboard", "see")}${good("edit", "change")}${good("check", "ready")}</div>
       ${there ? html`<p class="hint calm">${icon("guard")}<span>${t("why.stays")}</span></p>` : nothing}`;
+  }
+  /** The light through the day, and what holiday, guests, a party or being away make of it. */
+  private curveCard(plan: DayPlan, skip: Phase[], tabs = false) {
+    const t = this.t, m = this._mode, name = (x: Mode) => (x === "normal" ? t("house.work") : t(`mode.${x}`)), show = (x: Mode) => { this._mode = x; this.requestUpdate(); };
+    return html`<section class="card cv"><div class="cvh"><h2>${t("curve.title")}</h2><p>${tabs || m === "normal" ? nothing : html`<b>${name(m)}: </b>`}${t(`curve.${m}`)}</p></div>
+      ${tabs ? html`<div class="chips" role="radiogroup" aria-label=${t("curve.title")}>${(["normal", "holiday", "guests", "party", "away"] as const).map((x) => html`<button class="chip" role="radio" aria-checked=${m === x} aria-pressed=${m === x} @click=${() => show(x)}>${name(x)}</button>`)}</div>` : nothing}
+      <tars-curve .plan=${plan} .skip=${skip} .curve=${this.s.house.curve} .mode=${m} .label=${`${name(m)}: ${t(`curve.${m}`)}`}></tars-curve></section>`;
   }
   private way() {
     const card = (way: "self" | "ai", art: TemplateResult) => html`<button class="pic tap" @click=${() => this.go({ way, page: way === "ai" ? "ai" : "hue" })}><span class="im">${art}</span><span class="tx"><b>${this.t(`way.${way}`)}</b><small>${this.t(`way.${way}.sub`)}</small></span></button>`;
@@ -478,7 +494,7 @@ export class TarsPage extends LitElement {
     const free = this._free, fresh = suggest(this.inv, this.s.language).house;
     delete this._moves[free ? "free" : "work"];
     this.store.change(({ house: h }) => {
-      if (free) h.freeOwn = false; else { h.plan.work = fresh.plan.work; h.skip.work = fresh.skip.work; }
+      if (free) h.freeOwn = false; else { h.plan.work = fresh.plan.work; h.skip.work = fresh.skip.work; h.curve = fresh.curve; }
       if (!h.freeOwn) { h.plan.free = { ...h.plan.work }; h.skip.free = free ? [...h.skip.work] : fresh.skip.free; }
     }, this.t(free ? "house.followdone" : "house.resetdone"));
   }
@@ -492,23 +508,31 @@ export class TarsPage extends LitElement {
       if (key === "free") h.freeOwn = true;
     }, this.t(off ? "house.back" : "house.skipped", this.t(`phase.${p}`)));
   }
+  /** How bright and how warm one time of the day is. In words, nobody has to know kelvin. */
+  private glow(p: Phase, off: boolean) {
+    const t = this.t, { level, kelvin } = this.s.house.curve[p], word = t(`warmth.${([2100, 2400, 2900, 3600, 4500].findIndex((k) => kelvin <= k) + 1 || 6) as 1 | 2 | 3 | 4 | 5 | 6}`), show = () => { this._look = p; this._pass = undefined; };
+    const set = (key: "level" | "kelvin") => (e: CustomEvent<number>) => { show(); this.store.change((s) => (s.house.curve[p][key] = e.detail)); };
+    return html`<div class="glow"><div><span class="lab"><span>${t("house.level")}</span><b class="num">${level} %</b></span><tars-slide .value=${level} .min=${5} .max=${100} .step=${5} .off=${off} .label=${t("house.level")} .text=${`${level} %`} .track=${`linear-gradient(90deg, #2b2520, ${tone(kelvin)})`} @slide=${set("level")}></tars-slide></div>
+      <div><span class="lab"><span>${t("house.warmth")}</span><b>${word}</b></span><tars-slide .value=${kelvin} .min=${2000} .max=${5000} .step=${100} .off=${off} .label=${t("house.warmth")} .text=${word} .track=${`linear-gradient(90deg, ${[2000, 2500, 3000, 3500, 4200, 5000].map(tone).join(", ")})`} @slide=${set("kelvin")}></tars-slide></div></div>`;
+  }
   private house() {
     const t = this.t, h = this.s.house, key = this._free ? "free" : "work", plan = h.plan[key], skip = h.skip[key];
-    const first = suggest(this.inv, this.s.language).house.plan.work, moved = this._free ? h.freeOwn : skip.length > 0 || PHASES.some((p) => plan[p] !== first[p]);
+    const first = suggest(this.inv, this.s.language).house.plan.work, moved = this._free ? h.freeOwn : skip.length > 0 || PHASES.some((p) => plan[p] !== first[p] || h.curve[p].level !== CURVE[p].level || h.curve[p].kelvin !== CURVE[p].kelvin);
     const times = this.inv.learned.filter((l) => l.what === "time"), only = h.skip.free.filter((p) => !h.skip.work.includes(p));
     const now = this._pass ?? this._look, out = skip.includes(now), name = (p: Phase) => t(`phase.${p}`), next = PHASES.filter((p) => !skip.includes(p)).find((p) => plan[p] > plan[now]) ?? PHASES.find((p) => !skip.includes(p))!, show = (p: Phase) => { this._look = p; this._pass = undefined; this.requestUpdate(); };
-    const mode = (m: keyof typeof h.modes, i: IconName) => this.toggle({ on: h.modes[m], title: t(`mode.${m}`), sub: t(`mode.${m}.sub`), icon: icon(i), flip: () => this.store.change((s) => (s.house.modes[m] = !s.house.modes[m])) });
+    const mode = (m: keyof typeof h.modes, i: IconName) => this.toggle({ on: h.modes[m], title: t(`mode.${m}`), sub: t(`mode.${m}.sub`), icon: icon(i), flip: () => { this._mode = h.modes[m] ? "normal" : m; this.store.change((s) => (s.house.modes[m] = !s.house.modes[m])); } });
     return html`<div class="top">${this.head(t("house.title"), t("house.lead"))}
       ${this.segment(t("house.title"), [["work", t("house.work")], ["free", t("house.free")]], this._free ? "free" : "work", (v) => (this._free = v === "free"))}</div>
       ${this._free && !h.freeOwn ? html`<p class="hint calm">${icon("check")}<span>${only.length ? t("house.same.but", listed(only.map((p) => t(`phase.${p}`)), this.s.language)) : t("house.same")}</span></p>` : nothing}
-      <section class="card day"><tars-day .plan=${plan} .skip=${skip} .look=${this._look} .label=${t(`phase.${this._look}`)} @move=${(e: CustomEvent<number>) => this.setPhase(this._look, e.detail)} @pass=${(e: CustomEvent<Phase | undefined>) => { this._pass = e.detail; this.requestUpdate(); }}></tars-day>
+      <section class="card day"><tars-day .plan=${plan} .skip=${skip} .curve=${h.curve} .look=${this._look} .label=${t(`phase.${this._look}`)} @move=${(e: CustomEvent<number>) => this.setPhase(this._look, e.detail)} @pass=${(e: CustomEvent<Phase | undefined>) => { this._pass = e.detail; this.requestUpdate(); }}></tars-day>
         <div class="when"><div class="q" aria-live="polite">${out ? html`<h2>${t("house.without", name(now))}</h2><p>${t("house.goeson", name(phaseAt(plan, plan[now], skip)), clock(plan[next]), name(next))}</p>` : html`<h2>${t(`phase.${now}.ask`)}</h2><p>${t(`phase.${now}.sub`)}</p>${this.taken(times.find((l) => l.phase === now && l.at === plan[now])?.from)}`}</div>
           <div class="set">${out ? html`<button class="btn" @click=${() => { show(now); this.skipPhase(now); }}>${icon("plus")}${t("house.takein")}</button>` : html`${this.time(plan[now], (v) => { show(now); this.setPhase(now, v); }, name(now), limits(now))}<button class="leave" ?disabled=${skip.length >= PHASES.length - 2} @click=${() => { show(now); this.skipPhase(now); }}>${t("house.leaveout")}</button>`}</div></div>
+        ${this.glow(now, out)}
         <div class="moments" role="radiogroup" aria-label=${t("house.title")}>${PHASES.map((p) => html`<button role="radio" class=${skip.includes(p) ? "out" : ""} aria-checked=${now === p} aria-label="${name(p)}, ${skip.includes(p) ? t("house.off") : clock(plan[p])}" style="--c:${PHASE_COLOR[p]}" @click=${() => show(p)}>${icon(p === "night" ? "sleep" : p, 24)}<b>${name(p)}</b><span class="num">${skip.includes(p) ? t("house.off") : clock(plan[p])}</span></button>`)}</div>
         <div class="below"><button class="btn small" @click=${() => this.renderRoot.querySelector<TarsDay>("tars-day")!.play()}>${icon("play", 20)}${t("house.play")}</button>${moved ? html`<button class="btn small" @click=${() => this.resetPlan()}>${icon("undo", 20)}${t(this._free ? "house.follow" : "house.reset")}</button>` : html`<span class="note">${times.length ? t("house.learned", listed(times.map((l) => clock(l.at)), this.s.language)) : t("house.suggested")}</span>`}</div></section>
-      ${this._free ? html`<section><h2 class="lab">${t("house.freedays")}</h2><div class="chips days">${[0, 1, 2, 3, 4, 5, 6].map((d) => this.pick(t(`day.${d}` as Key), h.freeDays.includes(d), () => this.store.change((s) => { s.house.freeDays = h.freeDays.includes(d) ? h.freeDays.filter((x) => x !== d) : [...h.freeDays, d].sort(); })))}</div></section>` : nothing}
+      ${this._free ? html`<section><h2 class="lab">${t("house.freedays")}</h2><div class="chips days">${[0, 1, 2, 3, 4, 5, 6].map((d) => this.pick(t(`day.${d}` as Key), h.freeDays.includes(d), () => this.store.change((s) => { s.house.freeDays = h.freeDays.includes(d) ? h.freeDays.filter((x) => x !== d) : [...h.freeDays, d].sort(); })))}</div><p class="note">${t("house.freedays.eve")}</p></section>` : nothing}
       <div class="cols"><section><h2 class="lab">${t("house.modes")}</h2><div class="stack">${mode("holiday", "home")}${mode("away", "guard")}${mode("guests", "person")}${mode("party", "flash")}</div></section>
-      <section><h2 class="lab">${t("house.hold")}</h2>${this.segment(t("house.hold"), [["hour", t("house.hold.hour")], ["night", t("house.hold.night")], ["morning", t("house.hold.morning")]], h.hold, (v) => this.store.change((s) => (s.house.hold = v)))}</section></div>`;
+      <div class="col">${this.curveCard(this._mode === "holiday" ? h.plan.free : plan, this._mode === "holiday" ? h.skip.free : skip)}<section><h2 class="lab">${t("house.hold")}</h2>${this.segment(t("house.hold"), [["hour", t("house.hold.hour")], ["night", t("house.hold.night")], ["morning", t("house.hold.morning")]], h.hold, (v) => this.store.change((s) => (s.house.hold = v)))}</section></div></div>`;
   }
 
   // ------------------------------------------------------------------ messages
@@ -727,6 +751,8 @@ export class TarsPage extends LitElement {
     label .note { display: block; margin-top: 8px; }
     .taken { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 15px; line-height: 1.3; color: var(--warm); } .taken svg { flex: none; } .q .taken { margin-top: 0; color: var(--warm); font-size: 15px; } .quiet .taken { grid-column: 1 / -1; }
     .goods { display: grid; gap: 10px; } .good { display: flex; gap: 14px; align-items: center; padding: 14px 16px; } .good .t { line-height: 1.35; } .good b { display: block; font-weight: 500; font-size: 17px; } .good small { font-size: 15px; color: var(--dim); text-wrap: pretty; }
+    .cv { padding: 18px 18px 12px; display: grid; gap: 14px; } .cvh { display: grid; gap: 4px; } .cvh h2 { font-size: 20px; font-weight: 500; letter-spacing: -.02em; line-height: 1.2; } .cvh p { color: var(--dim); line-height: 1.4; text-wrap: pretty; min-height: 2.8em; } .cvh b { font-weight: 500; color: var(--text); } .cv tars-curve { margin: 4px 14px 0; }
+    .glow { display: grid; gap: 14px; padding: 14px 20px 6px; } .glow .lab { display: flex; justify-content: space-between; gap: 10px; } .glow .lab b { font-weight: 500; color: var(--text); } .days + .note { margin-top: 10px; }
     .fds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; } .fd { display: flex; flex-direction: column; gap: 16px; padding: 18px; } .fh { display: flex; gap: 14px; align-items: center; } .fh h2 { font-size: 19px; font-weight: 500; letter-spacing: -.015em; line-height: 1.22; } .fh small { font-size: 14px; color: var(--dim); }
     .fd dl { display: grid; gap: 12px; margin: 0; } .fd dl > div { display: grid; align-items: baseline; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; line-height: 1.4; } .fd dt { color: var(--dim); font-size: 15px; } .fd dd { margin: 0; text-wrap: pretty; } .fd dd small { display: block; margin-top: 3px; font-size: 14px; color: var(--dim); } .fd dd.no { color: var(--dim); } .fd dd .plus { color: var(--warm); } .fe { margin-top: auto; display: grid; gap: 10px; } .fe .btn { width: 100%; min-height: 52px; } .state { display: flex; gap: 8px; min-height: 40px; font-size: 14px; line-height: 1.4; color: var(--dim); } .state b { font-weight: 500; color: var(--text); } .state svg { flex: none; margin-top: 1px; } .replace .state svg { color: var(--green); } .waiting .state svg { color: var(--amber); }
     .gone { display: grid; gap: 10px; } .gone li { display: flex; gap: 10px; line-height: 1.4; } .gone svg { flex: none; margin-top: 1px; color: var(--red); } .pickroom { display: grid; gap: 16px; max-height: 38dvh; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
@@ -744,13 +770,13 @@ export class TarsPage extends LitElement {
     @container (min-width: 620px) { .goods { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .good { flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px 18px 18px; } }
     @container (min-width: 1000px) { .good { flex-direction: row; gap: 14px; } }
     @container (min-width: 660px) { .top .seg { flex: 0 1 300px; } }
-    @container (min-width: 560px) { .moments b { display: block; } .moments button { font-size: 14.5px; } }
+    @container (min-width: 560px) { .glow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .cvh p { min-height: 0; } .moments b { display: block; } .moments button { font-size: 14.5px; } }
     @container (min-width: 760px) {
       .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
       .language .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .language .big { min-height: 150px; padding: 0 32px; } .language .big b { font-size: 34px; }
       .way .pics { gap: 18px; } .way .tx { padding: 20px 24px 24px; } .way .pic b { font-size: 22px; letter-spacing: -.02em; } .way .pic small { font-size: 16px; }
       .pics:not(.two) { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); }
-      .when { padding: 26px 32px 6px; } .q h2 { font-size: 28px; } .q p { font-size: 17px; } .moments { padding: 14px 24px 0; gap: 8px; } .moments button { padding: 13px 4px 12px; font-size: 15px; } .below { padding: 18px 32px 26px; }
+      .when { padding: 26px 32px 6px; } .q h2 { font-size: 28px; } .q p { font-size: 17px; } .glow { padding: 16px 32px 8px; } .moments { padding: 14px 24px 0; gap: 8px; } .moments button { padding: 13px 4px 12px; font-size: 15px; } .below { padding: 18px 32px 26px; }
       .fds:has(> :only-child) dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
       .sum, .rest:not(:has(> :only-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
       .look { justify-items: center; text-align: center; } .look .art { max-width: 620px; }

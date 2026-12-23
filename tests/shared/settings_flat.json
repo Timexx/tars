@@ -1,0 +1,243 @@
+{
+ "version": 1,
+ "language": "de",
+ "floors": [],
+ "rooms": [
+  {
+   "id": "living_room",
+   "name": "Wohnzimmer",
+   "icon": "mdi:sofa",
+   "groups": []
+  },
+  {
+   "id": "kitchen",
+   "name": "Küche",
+   "icon": "mdi:pot-steam-outline",
+   "groups": []
+  },
+  {
+   "id": "bedroom",
+   "name": "Schlafzimmer",
+   "icon": "mdi:bed",
+   "groups": []
+  },
+  {
+   "id": "bathroom",
+   "name": "Bad",
+   "icon": "mdi:shower",
+   "groups": []
+  },
+  {
+   "id": "hallway",
+   "name": "Flur",
+   "icon": "mdi:door",
+   "groups": []
+  }
+ ],
+ "devices": {
+  "living_ceiling": {
+   "room": "living_room"
+  },
+  "living_floor_lamp": {
+   "room": "living_room"
+  },
+  "living_shelf_plug": {
+   "room": "living_room",
+   "lamp": true
+  },
+  "living_tv_plug": {
+   "room": "living_room"
+  },
+  "living_tv": {
+   "room": "living_room"
+  },
+  "living_air": {
+   "room": "living_room"
+  },
+  "living_blind": {
+   "room": "living_room"
+  },
+  "kitchen_ceiling": {
+   "room": "kitchen"
+  },
+  "kitchen_counter": {
+   "room": "kitchen"
+  },
+  "kitchen_motion": {
+   "room": "kitchen"
+  },
+  "bedroom_ceiling": {
+   "room": "bedroom"
+  },
+  "bedroom_bedside": {
+   "room": "bedroom"
+  },
+  "bedroom_window": {
+   "room": "bedroom"
+  },
+  "bathroom_mirror": {
+   "room": "bathroom"
+  },
+  "bathroom_air": {
+   "room": "bathroom"
+  },
+  "hallway_ceiling": {
+   "room": "hallway"
+  },
+  "hallway_motion": {
+   "room": "hallway"
+  },
+  "string_lights": {
+   "lamp": true
+  },
+  "desk_lamp": {}
+ },
+ "huePaired": false,
+ "house": {
+  "freeDays": [
+   5,
+   6
+  ],
+  "plan": {
+   "work": {
+    "early": 330,
+    "waking": 390,
+    "active": 420,
+    "day": 510,
+    "evening": 1080,
+    "winddown": 1290,
+    "night": 1380
+   },
+   "free": {
+    "early": 330,
+    "waking": 390,
+    "active": 420,
+    "day": 510,
+    "evening": 1080,
+    "winddown": 1290,
+    "night": 1380
+   }
+  },
+  "freeOwn": false,
+  "curve": {
+   "early": {
+    "level": 15,
+    "kelvin": 2000
+   },
+   "waking": {
+    "level": 60,
+    "kelvin": 2200
+   },
+   "active": {
+    "level": 100,
+    "kelvin": 3000
+   },
+   "day": {
+    "level": 100,
+    "kelvin": 3500
+   },
+   "evening": {
+    "level": 70,
+    "kelvin": 2700
+   },
+   "winddown": {
+    "level": 35,
+    "kelvin": 2200
+   },
+   "night": {
+    "level": 5,
+    "kelvin": 2000
+   }
+  },
+  "skip": {
+   "work": [],
+   "free": []
+  },
+  "modes": {
+   "holiday": true,
+   "away": true,
+   "guests": false,
+   "party": false
+  },
+  "hold": "night"
+ },
+ "messages": {
+  "people": {
+   "alex": [
+    "danger",
+    "urgent",
+    "normal"
+   ]
+  },
+  "quiet": {
+   "from": 1350,
+   "to": 420
+  }
+ },
+ "features": {
+  "motion": true,
+  "wake": false,
+  "timer": true,
+  "climate": true,
+  "simulation": false,
+  "guard": false,
+  "choreo": false,
+  "guests": false,
+  "sound": false
+ },
+ "options": {
+  "motion": {
+   "rooms": [
+    "kitchen",
+    "hallway"
+   ],
+   "minutes": 2
+  },
+  "wake": {
+   "room": "bedroom",
+   "lamps": [
+    "bedroom_ceiling",
+    "bedroom_bedside"
+   ]
+  },
+  "timer": {
+   "devices": [
+    "living_tv_plug"
+   ]
+  },
+  "climate": {
+   "rooms": [
+    "living_room",
+    "bathroom"
+   ],
+   "from": 40,
+   "to": 60
+  },
+  "simulation": {
+   "lamps": [
+    "living_ceiling",
+    "living_floor_lamp",
+    "kitchen_ceiling",
+    "kitchen_counter",
+    "bedroom_ceiling",
+    "bedroom_bedside"
+   ]
+  },
+  "guard": {
+   "sensors": [
+    "kitchen_motion",
+    "hallway_motion",
+    "bedroom_window"
+   ],
+   "robot": false,
+   "calm": 10
+  },
+  "guests": {
+   "rooms": [],
+   "shared": [],
+   "wifi": ""
+  }
+ },
+ "others": {},
+ "backup": true
+}
