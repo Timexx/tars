@@ -1,0 +1,438 @@
+# Every kind of step. "TARS walks through the whole configuration: triggers, conditions and every branch of the
+# actions, including choose, if, repeat, parallel, waits and called scripts."
+
+- name: every branch of choose counts, the default too
+  why: "Reading: choose"
+  automation:
+    id: a1
+    alias: Sun dependent lamps
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - choose:
+          - conditions: [{condition: state, entity_id: sun.sun, state: above_horizon}]
+            sequence:
+              - action: light.turn_on
+                target: {entity_id: light.sofa_strip}
+          - conditions: [{condition: state, entity_id: person.sam, state: home}]
+            sequence:
+              - action: light.turn_on
+                target: {entity_id: light.arc_lamp}
+        default:
+          - action: light.turn_on
+            target: {entity_id: light.tv_strip}
+  expect:
+    - entity: automation.sun_dependent_lamps
+      verdict: clash
+      lamps: [light.sofa_strip, light.arc_lamp, light.tv_strip]
+      also: 0
+
+- name: if then else
+  why: "Reading: if"
+  automation:
+    id: a1
+    alias: Either lamp
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - if:
+          - condition: state
+            entity_id: person.robin
+            state: home
+        then:
+          - action: light.turn_on
+            target: {entity_id: light.desk_lamp}
+        else:
+          - action: light.turn_on
+            target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.either_lamp
+      verdict: clash
+      lamps: [light.desk_lamp, light.study_ceiling]
+
+- name: repeat a blink
+  why: "Reading: repeat, toggle"
+  automation:
+    id: a1
+    alias: Blink at full hour
+    triggers: [{trigger: time, at: "18:00:00"}]
+    actions:
+      - repeat:
+          count: 3
+          sequence:
+            - action: light.toggle
+              target: {entity_id: light.desk_lamp}
+            - delay: 1
+  expect:
+    - entity: automation.blink_at_full_hour
+      verdict: clash
+      lamps: [light.desk_lamp]
+
+- name: repeat for each over lamps is a template
+  why: "A template is not evaluated; entity names beside it are a hint, never proof"
+  automation:
+    id: a1
+    alias: For each lamp
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - repeat:
+          for_each: [light.sofa_strip, light.tv_strip]
+          sequence:
+            - action: light.turn_off
+              target: {entity_id: "{{ repeat.item }}"}
+  expect:
+    - entity: automation.for_each_lamp
+      verdict: unsure
+      lamps: []
+
+- name: repeat while motion lasts
+  why: "Reading: repeat while"
+  automation:
+    id: a1
+    alias: Keep hallway on
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - repeat:
+          while:
+            - condition: state
+              entity_id: binary_sensor.hallway_motion
+              state: "on"
+          sequence:
+            - delay: {seconds: 30}
+      - action: light.turn_off
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.keep_hallway_on
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+
+- name: parallel branches
+  why: "Reading: parallel"
+  automation:
+    id: a1
+    alias: Both floors at once
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - parallel:
+          - action: light.turn_off
+            target: {entity_id: light.kitchen_counter}
+          - sequence:
+              - delay: 5
+              - action: light.turn_off
+                target: {entity_id: light.bedroom_ceiling}
+  expect:
+    - entity: automation.both_floors_at_once
+      verdict: clash
+      lamps: [light.kitchen_counter, light.bedroom_ceiling]
+      match: {by: phase, phase: night}
+
+- name: a sequence inside a sequence
+  why: "Reading: every branch of the actions"
+  automation:
+    id: a1
+    alias: Nested sequence
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - sequence:
+          - sequence:
+              - action: light.turn_off
+                target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.nested_sequence
+      verdict: clash
+      lamps: [light.study_ceiling]
+
+- name: a message hidden deep inside
+  why: "Does more: the message is three levels down, it would still stop"
+  automation:
+    id: a1
+    alias: Deep message
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - repeat:
+          count: 1
+          sequence:
+            - parallel:
+                - choose:
+                    - conditions: [{condition: state, entity_id: person.sam, state: not_home}]
+                      sequence:
+                        - action: notify.mobile_app_sam_phone
+                          data: {message: The door was opened}
+  expect:
+    - entity: automation.deep_message
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      also: 1
+
+- name: motion light that waits for the end of motion
+  why: "Reading: wait_for_trigger, delay. The waiting does not change what it is."
+  automation:
+    id: a1
+    alias: Wait and off
+    mode: restart
+    triggers: [{trigger: state, entity_id: binary_sensor.kitchen_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_ceiling}
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: binary_sensor.kitchen_motion
+            to: "off"
+        timeout: {minutes: 10}
+        continue_on_timeout: true
+      - delay: {minutes: 1}
+      - action: light.turn_off
+        target: {entity_id: light.kitchen_ceiling}
+  expect:
+    - entity: automation.wait_and_off
+      verdict: clash
+      lamps: [light.kitchen_ceiling]
+      match: {by: motion}
+      also: 0
+
+- name: conditions, waits and variables between the steps
+  why: "none of these switch anything; only light remains"
+  automation:
+    id: a1
+    alias: Careful evening
+    variables:
+      note: evening
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - condition: state
+        entity_id: person.sam
+        state: home
+      - wait_template: "{{ is_state('sun.sun', 'below_horizon') }}"
+        timeout: "01:00:00"
+      - variables:
+          level: 40
+      - action: light.turn_on
+        continue_on_error: true
+        target: {entity_id: light.arc_lamp}
+        data: {brightness_pct: "{{ level }}"}
+  expect:
+    - entity: automation.careful_evening
+      verdict: clash
+      lamps: [light.arc_lamp]
+      also: 0
+
+- name: a disabled light step does not count
+  why: "steps that are disabled don't count"
+  automation:
+    id: a1
+    alias: One step disabled
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+      - enabled: false
+        action: light.turn_on
+        target: {entity_id: light.tv_strip}
+  expect:
+    - entity: automation.one_step_disabled
+      verdict: clash
+      lamps: [light.sofa_strip]
+
+- name: a disabled message does not make it do more
+  why: "steps that are disabled don't count"
+  automation:
+    id: a1
+    alias: Message disabled
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - action: notify.mobile_app_sam_phone
+        enabled: false
+        data: {message: Motion}
+  expect:
+    - entity: automation.message_disabled
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      also: 0
+
+- name: all light steps disabled
+  why: "steps that are disabled don't count: nothing of it switches light"
+  automation:
+    id: a1
+    alias: Only disabled light
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        enabled: false
+        target: {entity_id: light.sofa_strip}
+      - action: notify.mobile_app_sam_phone
+        data: {message: It is half past six}
+  expect:
+    - entity: automation.only_disabled_light
+      verdict: none
+
+- name: a disabled lock step is no safety case
+  why: "steps that are disabled don't count"
+  automation:
+    id: a1
+    alias: Lock disabled
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.hallway_ceiling}
+      - action: lock.lock
+        enabled: false
+        target: {entity_id: lock.front_door}
+  expect:
+    - entity: automation.lock_disabled
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: phase, phase: night}
+      also: 0
+
+- name: a disabled block takes its steps with it
+  why: "steps that are disabled don't count, whatever is inside them"
+  automation:
+    id: a1
+    alias: Disabled block
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_mirror}
+      - enabled: false
+        choose:
+          - conditions: []
+            sequence:
+              - action: cover.close_cover
+                target: {entity_id: cover.living_blind}
+              - action: light.turn_on
+                target: {entity_id: light.bathroom_ceiling}
+  expect:
+    - entity: automation.disabled_block
+      verdict: clash
+      lamps: [light.bathroom_mirror]
+      also: 0
+
+- name: a disabled button trigger leaves motion alone
+  why: "steps that are disabled don't count, in triggers as well: this is not partly by hand"
+  automation:
+    id: a1
+    alias: Disabled button
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hallway_motion
+        to: "on"
+      - trigger: state
+        entity_id: input_button.good_night
+        enabled: false
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.disabled_button
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+
+- name: nothing happens after stop
+  why: "Reading: stop. Never certain for a lamp the automation can't switch."
+  automation:
+    id: a1
+    alias: Stopped early
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+      - stop: The rest is switched off for now
+      - action: light.turn_on
+        target: {entity_id: light.tv_strip}
+  expect:
+    - entity: automation.stopped_early
+      verdict: clash
+      lamps: [light.sofa_strip]
+
+- name: a stop inside a condition does not end the look
+  why: "Reading: stop inside if; the step after it can still run"
+  automation:
+    id: a1
+    alias: Maybe stop
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - if:
+          - condition: state
+            entity_id: person.sam
+            state: not_home
+        then:
+          - stop: Nobody home
+      - action: light.turn_on
+        target: {entity_id: light.reading_lamp}
+  expect:
+    - entity: automation.maybe_stop
+      verdict: clash
+      lamps: [light.reading_lamp]
+
+- name: brightness colour and toggle are all light
+  why: "on, off, toggle, brightness, colour are all just light"
+  automation:
+    id: a1
+    alias: Colour show
+    triggers: [{trigger: time, at: "20:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_counter}
+        data: {rgb_color: [255, 80, 0], brightness_step_pct: -20}
+      - action: light.toggle
+        target: {entity_id: light.arc_lamp}
+      - action: light.turn_off
+        target: {entity_id: light.tv_strip}
+        data: {transition: 30}
+      - action: switch.toggle
+        target: {entity_id: switch.fairy_lights}
+  expect:
+    - entity: automation.colour_show
+      verdict: clash
+      lamps: [light.kitchen_counter, light.arc_lamp, light.tv_strip, switch.fairy_lights]
+      also: 0
+
+- name: a slow fade to off at night is not waking
+  why: "slow is only waking when it gets brighter in the morning; off at a fixed time is night"
+  automation:
+    id: a1
+    alias: Fade out
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.bedroom_ceiling}
+        data: {transition: 900}
+  expect:
+    - entity: automation.fade_out
+      verdict: clash
+      lamps: [light.bedroom_ceiling]
+      match: {by: phase, phase: night}
+
+- name: slowly brighter in the morning with a loop
+  why: "Table: slowly brighter in the morning -> waking light"
+  automation:
+    id: a1
+    alias: Sunrise loop
+    triggers: [{trigger: time, at: "06:30:00"}]
+    conditions:
+      - condition: time
+        weekday: [mon, tue, wed, thu, fri]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.bedside_left, light.bedside_right]}
+        data: {brightness_pct: 1, color_temp_kelvin: 2000}
+      - repeat:
+          count: 30
+          sequence:
+            - delay: {minutes: 1}
+            - action: light.turn_on
+              target: {entity_id: [light.bedside_left, light.bedside_right]}
+              data: {brightness_step_pct: 3}
+  expect:
+    - entity: automation.sunrise_loop
+      verdict: clash
+      lamps: [light.bedside_left, light.bedside_right]
+      match: {by: wake}
+      also: 0

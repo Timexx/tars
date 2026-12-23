@@ -5,19 +5,17 @@ Read only, and without any waiting: it looks at the registries and the current s
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, State, callback
-from homeassistant.helpers import (
-    area_registry as ar,
-    device_registry as dr,
-    entity_registry as er,
-    floor_registry as fr,
-)
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
@@ -44,8 +42,20 @@ BINARY_KINDS = {
 # a device with one of these is an appliance, its switches are settings rather than sockets
 APPLIANCES = frozenset(
     {
-        "alarm_control_panel", "camera", "climate", "cover", "fan", "humidifier", "lawn_mower", "lock",
-        "media_player", "remote", "siren", "vacuum", "valve", "water_heater",
+        "alarm_control_panel",
+        "camera",
+        "climate",
+        "cover",
+        "fan",
+        "humidifier",
+        "lawn_mower",
+        "lock",
+        "media_player",
+        "remote",
+        "siren",
+        "vacuum",
+        "valve",
+        "water_heater",
     }  # fmt: skip
 )
 # how integrations name the relays of a device that has several
@@ -517,9 +527,9 @@ def _outside(hass: HomeAssistant) -> dict[str, bool]:
 
 @callback
 def _behind_proxy(hass: HomeAssistant) -> bool:
-    """Whether a proxy is set up. There is no official way to ask, so a change in Home Assistant may only cost us this."""
+    """Whether a proxy is set up. There is no official way to ask, so a change in Home Assistant may cost only this."""
     try:
-        from homeassistant.components.http.config import DATA_STORE, ActiveConfigType  # noqa: PLC0415
+        from homeassistant.components.http.config import DATA_STORE, ActiveConfigType
 
         if (store := hass.data.get(DATA_STORE)) is None:
             return False
@@ -527,7 +537,7 @@ def _behind_proxy(hass: HomeAssistant) -> bool:
         trial = store.active_config_type is ActiveConfigType.PENDING and store.pending
         config = store.pending if trial else store.stable
         return bool(config.get("use_x_forwarded_for") and config.get("trusted_proxies"))
-    except (ImportError, AttributeError):
+    except ImportError, AttributeError:
         return False
 
 

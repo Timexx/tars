@@ -185,7 +185,9 @@ def test_people_without_a_companion_app_have_no_phone(home):
 
 def test_the_rest(home):
     inventory = home.inventory()
-    assert (inventory["found"], inventory["learned"]) == ([], [])
+    found = {each["entity_id"]: (each["verdict"], each.get("match")) for each in inventory["found"]}
+    # the flat has an automation of its own, as most homes do
+    assert found == ({"automation.hallway_light": ("clash", {"by": "motion"})} if home.lang == "en" else {})
     assert inventory["hue"] is bool(home.home.get("hue_bridge"))
     # the test instance only has a local address and no proxy
     assert inventory["outside"] == {"https": False, "proxy": False}
@@ -201,9 +203,7 @@ def test_ids_are_registry_ids(home):
 def test_devices_follow_the_order_of_the_rooms(home):
     inventory = home.inventory()
     rooms = [area["id"] for area in home.home["areas"]]
-    keys = [
-        (rooms.index(d["area"]) if "area" in d else len(rooms), d["name"].casefold()) for d in inventory["devices"]
-    ]
+    keys = [(rooms.index(d["area"]) if "area" in d else len(rooms), d["name"].casefold()) for d in inventory["devices"]]
     assert keys == sorted(keys)
     assert inventory == home.inventory()
 

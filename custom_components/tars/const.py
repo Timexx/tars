@@ -22,3 +22,6 @@ DAY_END: Final = DAY_START + 1440
 SERVICE_HOLD: Final = "hold"
 SERVICE_RELEASE: Final = "release"
 SERVICE_NOTIFY: Final = "notify"
+
+# told before TARS switches something by itself, with the same context as the change
+EVENT_SWITCHED: Final = "tars_switched"

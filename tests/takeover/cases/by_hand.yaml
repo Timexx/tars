@@ -1,0 +1,509 @@
+# "By hand: every trigger is a button, remote, switch, dimmer, voice or dashboard -> nothing."
+# "Partly by hand: buttons and automatic triggers in one -> like 3. The second question names the buttons."
+
+- name: Hue dimmer through its device triggers
+  why: "By hand: remote buttons, as device triggers of the Hue integration"
+  automation:
+    id: a1
+    alias: Sofa dimmer
+    triggers:
+      - trigger: device
+        domain: hue
+        device_id: device:hue_dimmer
+        type: short_release
+        subtype: 1
+        id: "on"
+      - trigger: device
+        domain: hue
+        device_id: device:hue_dimmer
+        type: short_release
+        subtype: 4
+        id: "off"
+    actions:
+      - action: "light.turn_on"
+        target: {entity_id: light.sofa_strip}
+  expect:
+    - entity: automation.sofa_dimmer
+      verdict: hand
+      lamps: [light.sofa_strip]
+      match: null
+
+- name: ZHA remote through device triggers
+  why: "By hand: remote"
+  automation:
+    id: a1
+    alias: Bed remote toggle
+    trigger:
+      - platform: device
+        domain: zha
+        device_id: device:ikea_remote
+        type: remote_button_short_press
+        subtype: turn_on
+    action:
+      - service: light.toggle
+        entity_id: light.bedside_left
+  expect:
+    - entity: automation.bed_remote_toggle
+      verdict: hand
+      lamps: [light.bedside_left]
+      match: null
+
+- name: ZHA events
+  why: "By hand: remote, as zha_event"
+  automation:
+    id: a1
+    alias: Bed remote events
+    triggers:
+      - trigger: event
+        event_type: zha_event
+        event_data: {device_id: "device:ikea_remote", command: toggle}
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.bedroom_ceiling}
+  expect:
+    - entity: automation.bed_remote_events
+      verdict: hand
+      lamps: [light.bedroom_ceiling]
+      match: null
+
+- name: Hue button events
+  why: "By hand: remote, as hue_event"
+  automation:
+    id: a1
+    alias: Dimmer events
+    trigger:
+      platform: event
+      event_type: hue_event
+      event_data: {id: hue_dimmer_switch_button, subtype: 1, type: short_release}
+    action:
+      service: light.toggle
+      target: {entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.dimmer_events
+      verdict: hand
+      lamps: [light.arc_lamp]
+
+- name: deCONZ events
+  why: "By hand: remote, as deconz_event"
+  automation:
+    id: a1
+    alias: Wall remote deconz
+    triggers:
+      - trigger: event
+        event_type: deconz_event
+        event_data: {id: living_room_wall_remote, event: 1002}
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.living_room_lights}
+  expect:
+    - entity: automation.wall_remote_deconz
+      verdict: hand
+      lamps: [$living_group]
+
+- name: Z-Wave scene controller
+  why: "By hand: a switch that sends central scenes"
+  automation:
+    id: a1
+    alias: Wave switch
+    triggers:
+      - trigger: event
+        event_type: zwave_js_value_notification
+        event_data: {node_id: 5, property: scene, property_key_name: "001", value: KeyPressed}
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.wave_switch
+      verdict: hand
+      lamps: [light.study_ceiling]
+
+- name: Zigbee2MQTT remote through its device trigger
+  why: "By hand: remote"
+  automation:
+    id: a1
+    alias: Study remote
+    triggers:
+      - trigger: device
+        domain: mqtt
+        device_id: device:study_remote
+        type: action
+        subtype: toggle
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.desk_lamp}
+  expect:
+    - entity: automation.study_remote
+      verdict: hand
+      lamps: [light.desk_lamp]
+      match: null
+
+- name: Zigbee2MQTT remote through its action sensor
+  why: "By hand: the sensor is the button presses of a remote control"
+  automation:
+    id: a1
+    alias: Study remote sensor
+    mode: queued
+    trigger:
+      - platform: state
+        entity_id: sensor.study_remote_action
+        to: toggle
+    action:
+      - service: light.toggle
+        target: {entity_id: light.desk_lamp}
+  expect:
+    - entity: automation.study_remote_sensor
+      verdict: hand
+      lamps: [light.desk_lamp]
+
+- name: Shelly button through its device trigger
+  why: "By hand: button"
+  automation:
+    id: a1
+    alias: Kitchen button
+    triggers:
+      - trigger: device
+        domain: shelly
+        device_id: device:shelly_button
+        type: single
+        subtype: button
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.kitchen_counter}
+  expect:
+    - entity: automation.kitchen_button
+      verdict: hand
+      lamps: [light.kitchen_counter]
+
+- name: an event entity of a button
+  why: "By hand: button"
+  automation:
+    id: a1
+    alias: Bedroom button
+    triggers:
+      - trigger: state
+        entity_id: event.bedroom_button
+        not_to: unavailable
+    conditions:
+      - condition: state
+        entity_id: event.bedroom_button
+        attribute: event_type
+        state: multi_press_1
+    actions:
+      - action: light.toggle
+        target: {area_id: bedroom}
+  expect:
+    - entity: automation.bedroom_button
+      verdict: hand
+      lamps: [$bedroom_hue_room, light.alarm_clock]
+
+- name: event.received of the new editor
+  why: "By hand: button"
+  automation:
+    id: a1
+    alias: Hue button new
+    triggers:
+      - trigger: event.received
+        target: {entity_id: event.hue_dimmer_button_1}
+        options: {event_type: [short_release]}
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.reading_lamp}
+  expect:
+    - entity: automation.hue_button_new
+      verdict: hand
+      lamps: [light.reading_lamp]
+
+- name: a dashboard button
+  why: "By hand: dashboard"
+  automation:
+    id: a1
+    alias: Good night button
+    triggers: [{trigger: state, entity_id: input_button.good_night}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+  expect:
+    - entity: automation.good_night_button
+      verdict: hand
+      lamps: [$every_light]
+      match: null
+
+- name: button.pressed of the new editor on a dashboard button
+  why: "By hand: dashboard"
+  automation:
+    id: a1
+    alias: Good night pressed
+    triggers:
+      - trigger: button.pressed
+        target: {entity_id: input_button.good_night}
+    actions:
+      - action: light.turn_off
+        target: {area_id: living_room}
+  expect:
+    - entity: automation.good_night_pressed
+      verdict: hand
+      lamps: [$living_area_lights]
+
+- name: a dashboard toggle
+  why: "By hand: dashboard"
+  automation:
+    id: a1
+    alias: Movie mode
+    triggers: [{trigger: state, entity_id: input_boolean.movie_mode}]
+    actions:
+      - action: "light.turn_on"
+        target: {entity_id: [light.tv_strip, light.arc_lamp]}
+        data: {brightness_pct: 15}
+  expect:
+    - entity: automation.movie_mode
+      verdict: hand
+      lamps: [light.tv_strip, light.arc_lamp]
+      match: null
+
+- name: a sentence for the voice assistant
+  why: "By hand: voice"
+  automation:
+    id: a1
+    alias: Say reading
+    triggers:
+      - trigger: conversation
+        command: ["time to read", "Lesezeit"]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.reading_lamp}
+  expect:
+    - entity: automation.say_reading
+      verdict: hand
+      lamps: [light.reading_lamp]
+      match: null
+
+- name: a wall switch
+  why: "By hand stays by hand: wall switches"
+  automation:
+    id: a1
+    alias: Hall switch follows
+    triggers:
+      - trigger: state
+        entity_id: switch.hall_wall_switch
+        to: ["on", "off"]
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.hall_switch_follows
+      verdict: hand
+      lamps: [light.hallway_ceiling]
+      match: null
+
+- name: the input of a wall switch
+  why: "By hand: switch"
+  automation:
+    id: a1
+    alias: Kitchen wall input
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.kitchen_wall_switch_input
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.kitchen_ceiling}
+  expect:
+    - entity: automation.kitchen_wall_input
+      verdict: hand
+      lamps: [light.kitchen_ceiling]
+
+- name: a button with a condition on the time
+  why: "By hand: every trigger is a button; a condition is not a trigger"
+  automation:
+    id: a1
+    alias: Button at night
+    triggers: [{trigger: state, entity_id: event.bedroom_button}]
+    conditions:
+      - condition: time
+        after: "22:00:00"
+        before: "07:00:00"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_mirror}
+        data: {brightness_pct: 5}
+  expect:
+    - entity: automation.button_at_night
+      verdict: hand
+      lamps: [light.bathroom_mirror]
+      match: null
+
+- name: a remote with four buttons and a choose
+  why: "By hand: every trigger is a button; every branch counts for the lamps"
+  automation:
+    id: a1
+    alias: Four buttons
+    mode: restart
+    triggers:
+      - {trigger: event, event_type: zha_event, event_data: {device_id: "device:ikea_remote", command: "on"}, id: up}
+      - {trigger: event, event_type: zha_event, event_data: {device_id: "device:ikea_remote", command: "off"}, id: down}
+      - {trigger: event, event_type: zha_event, event_data: {device_id: "device:ikea_remote", command: step}, id: brighter}
+    actions:
+      - choose:
+          - conditions: [{condition: trigger, id: up}]
+            sequence:
+              - action: light.turn_on
+                target: {entity_id: light.bedroom_ceiling}
+          - conditions: [{condition: trigger, id: down}]
+            sequence:
+              - action: light.turn_off
+                target: {entity_id: [light.bedside_left, light.bedside_right]}
+          - conditions: [{condition: trigger, id: brighter}]
+            sequence:
+              - action: light.turn_on
+                target: {entity_id: light.alarm_clock}
+                data: {brightness_step_pct: 10}
+  expect:
+    - entity: automation.four_buttons
+      verdict: hand
+      lamps: [$bedroom_hue_room, light.alarm_clock]
+
+- name: a button that switches a template lamp
+  why: "Checked in this order: by hand comes before unsure"
+  automation:
+    id: a1
+    alias: Button template
+    triggers: [{trigger: state, entity_id: input_button.good_night}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: "{{ states.light | map(attribute='entity_id') | list }}"}
+  expect:
+    - entity: automation.button_template
+      verdict: hand
+      lamps: []
+      match: null
+
+- name: a button that also closes the blind
+  why: "Checked in this order: by hand comes before does more"
+  automation:
+    id: a1
+    alias: Cinema button
+    triggers: [{trigger: state, entity_id: event.hue_dimmer_button_4}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.sofa_strip}
+      - action: cover.close_cover
+        target: {entity_id: cover.living_blind}
+  expect:
+    - entity: automation.cinema_button
+      verdict: hand
+      lamps: [light.sofa_strip]
+      match: null
+
+- name: a button that locks the door
+  why: "Checked in this order: safety comes before by hand"
+  automation:
+    id: a1
+    alias: Leaving button
+    triggers: [{trigger: state, entity_id: event.shelly_button}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+      - action: lock.lock
+        target: {entity_id: lock.front_door}
+  expect:
+    - entity: automation.leaving_button
+      verdict: safety
+      match: null
+
+- name: a staircase button with a delay
+  why: "By hand: every trigger is a button. The delay is not 'off after a while without motion'."
+  automation:
+    id: a1
+    alias: Staircase button
+    mode: restart
+    triggers: [{trigger: state, entity_id: event.shelly_button}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+      - delay: {minutes: 5}
+      - action: light.turn_off
+        target: {entity_id: light.hallway_wall}
+  history:
+    - {lamp: light.hallway_wall, by: automation.staircase_button, at: "07:00", days: 5}
+  expect:
+    - entity: automation.staircase_button
+      verdict: hand
+      lamps: [light.hallway_wall]
+      match: null
+      learned: []
+
+- name: button and motion in one
+  why: "Partly by hand: like does more, the second question names the button"
+  automation:
+    id: a1
+    alias: Motion or button
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hallway_motion
+        to: "on"
+      - trigger: state
+        entity_id: input_button.good_night
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.motion_or_button
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      also: 1
+
+- name: remote and sunset in one
+  why: "Partly by hand: buttons and automatic triggers in one"
+  automation:
+    id: a1
+    alias: Sunset or remote
+    triggers:
+      - trigger: sun
+        event: sunset
+      - trigger: event
+        event_type: zha_event
+        event_data: {device_id: "device:ikea_remote", command: "on"}
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bedroom_ceiling}
+  expect:
+    - entity: automation.sunset_or_remote
+      verdict: more
+      lamps: [light.bedroom_ceiling]
+
+- name: dashboard toggle and presence in one
+  why: "Partly by hand: the dashboard counts as a button"
+  automation:
+    id: a1
+    alias: Guests or presence
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.guest_mode
+        to: "on"
+      - trigger: state
+        entity_id: binary_sensor.living_occupancy
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.guests_or_presence
+      verdict: more
+      lamps: [light.arc_lamp]
+
+- name: a button and a time with a templated lamp
+  why: "Partly by hand needs every lamp to be certain. If one stays unknown, two could switch it, so it is unsure"
+  automation:
+    id: a1
+    alias: Button or time template
+    triggers:
+      - trigger: time
+        at: "23:00:00"
+      - trigger: state
+        entity_id: input_button.good_night
+    actions:
+      - action: light.turn_off
+        target: {entity_id: "{{ 'light.desk_lamp' }}"}
+  expect:
+    - entity: automation.button_or_time_template
+      verdict: unsure
+      lamps: []

@@ -24,19 +24,16 @@ class _Hold(NamedTuple):
     end: datetime
     """In UTC, so that comparing and subtracting stay right when the clock changes."""
     day: date | None = None
-    """For "night" and "morning": the first TARS day whose night or morning can end this hold."""
+    """For "night" and "morning": the TARS day whose night or morning ends this hold."""
 
 
-def _turn(day: EffectiveDay, until: str) -> float | None:
-    """When the night or the morning of a day begins, if it has one."""
+def _turn(day: EffectiveDay, until: str) -> float:
+    """When the night or the morning of a day begins. On a day that does without, when it would have begun:
+    "until the morning" means the next one, also for people who left it out at the weekend.
+    """
     phases = ("night", "winddown", "evening") if until == "night" else MORNING
-    phase = next((phase for phase in phases if phase not in day.skip), None)
-    return None if phase is None else wall_time(day.date, day.plan[phase])
-
-
-def _planned(day: EffectiveDay, until: str) -> float:
-    """When it would begin, for a day that does without."""
-    return wall_time(day.date, day.plan["night" if until == "night" else "early"])
+    phase = next((phase for phase in phases if phase not in day.skip), phases[0])
+    return wall_time(day.date, day.plan[phase])
 
 
 def _first_day(settings: Settings, holiday: bool, until: str, now: datetime) -> date:
@@ -44,18 +41,14 @@ def _first_day(settings: Settings, holiday: bool, until: str, now: datetime) -> 
     today = tars_date(now)
     for offset in (-1, 0):
         day = effective_day(settings, holiday, today + timedelta(days=offset))
-        if (_turn(day, until) or _planned(day, until)) > now.timestamp():
+        if _turn(day, until) > now.timestamp():
             return day.date
     return today + timedelta(days=1)
 
 
-def _turn_from(settings: Settings, holiday: bool, until: str, first: date) -> datetime:
-    """The first night or morning that begins on this TARS day or later."""
-    for offset in range(8):
-        if (at := _turn(effective_day(settings, holiday, first + timedelta(days=offset)), until)) is not None:
-            return dt_util.utc_from_timestamp(at)
-    # no day of the week has one: then the time it is planned for
-    return dt_util.utc_from_timestamp(_planned(effective_day(settings, holiday, first), until))
+def _turn_of(settings: Settings, holiday: bool, until: str, day: date) -> datetime:
+    """The night or morning of this TARS day."""
+    return dt_util.utc_from_timestamp(_turn(effective_day(settings, holiday, day), until))
 
 
 def _next_clock(at: time, now: datetime) -> datetime:
@@ -138,7 +131,7 @@ class HoldLayer(Layer):
             case "night" | "morning":
                 holiday = self.day.mode.is_on("holiday")
                 first = _first_day(settings, holiday, chosen, now)
-                hold = _Hold(chosen, _turn_from(settings, holiday, chosen, first), first)
+                hold = _Hold(chosen, _turn_of(settings, holiday, chosen, first), first)
             case _:
                 raise ValueError(f"unknown end of a hold: {chosen}")
         self._async_take(self._holds | dict.fromkeys(rooms, hold))
@@ -166,7 +159,7 @@ class HoldLayer(Layer):
             if settings is None or room not in known:
                 continue
             if hold.day is not None:
-                hold = hold._replace(end=_turn_from(settings, holiday, hold.until, hold.day))
+                hold = hold._replace(end=_turn_of(settings, holiday, hold.until, hold.day))
             if now < hold.end:
                 holds[room] = hold
         self._async_take(holds)

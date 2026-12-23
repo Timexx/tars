@@ -1,0 +1,294 @@
+# "Does more: besides light it moves a cover, sends a message, heats, plays music ... -> keep, or switch off after
+# a second question that names everything that would stop." Each case is light plus one thing, next to the border.
+
+- name: motion light and a message
+  why: "Does more: sends a message"
+  automation:
+    id: a1
+    alias: Motion message
+    triggers: [{trigger: state, entity_id: binary_sensor.terrace_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+      - action: notify.mobile_app_sam_phone
+        data: {title: Terrace, message: Somebody is outside}
+  expect:
+    - entity: automation.motion_message
+      verdict: more
+      lamps: [light.terrace_wall]
+      also: 1
+      returns: false
+
+- name: motion light and a note in Home Assistant
+  why: "Does more: a persistent notification is a message"
+  automation:
+    id: a1
+    alias: Motion note
+    triggers: [{trigger: state, entity_id: binary_sensor.terrace_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+      - action: persistent_notification.create
+        data: {message: Motion on the terrace}
+  expect:
+    - entity: automation.motion_note
+      verdict: more
+      lamps: [light.terrace_wall]
+      also: 1
+
+- name: a message as a device action of the phone
+  why: "Does more: sends a message, as the editor writes it for a phone"
+  automation:
+    id: a1
+    alias: Door push
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - device_id: device:sam_phone
+        domain: mobile_app
+        type: notify
+        message: Door open
+  expect:
+    - entity: automation.door_push
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      also: 1
+
+- name: light off and blind down at night
+  why: "Does more: moves a cover"
+  automation:
+    id: a1
+    alias: Night with blind
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {area_id: bedroom}
+      - action: cover.close_cover
+        target: {entity_id: cover.bedroom_blind}
+  expect:
+    - entity: automation.night_with_blind
+      verdict: more
+      lamps: [$bedroom_hue_room, light.alarm_clock]
+      also: 1
+
+- name: light and heating
+  why: "Does more: heats"
+  automation:
+    id: a1
+    alias: Warm morning
+    triggers: [{trigger: time, at: "06:15:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_ceiling}
+      - action: climate.set_temperature
+        target: {entity_id: climate.living_thermostat}
+        data: {temperature: 22}
+  expect:
+    - entity: automation.warm_morning
+      verdict: more
+      lamps: [light.bathroom_ceiling]
+      also: 1
+
+- name: wake up light with music
+  why: "Does more: plays music"
+  automation:
+    id: a1
+    alias: Wake with radio
+    triggers: [{trigger: time, at: "06:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.alarm_clock}
+        data: {brightness_pct: 100, transition: 900}
+      - action: media_player.play_media
+        target: {entity_id: media_player.kitchen_speaker}
+        data:
+          media_content_id: http://example.invalid/radio
+          media_content_type: music
+  expect:
+    - entity: automation.wake_with_radio
+      verdict: more
+      lamps: [light.alarm_clock]
+      also: 1
+
+- name: light and a spoken sentence
+  why: "Does more: speaks"
+  automation:
+    id: a1
+    alias: Spoken welcome
+    triggers: [{trigger: state, entity_id: person.sam, to: home}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - action: tts.speak
+        target: {entity_id: tts.speech}
+        data: {media_player_entity_id: media_player.kitchen_speaker, message: Welcome home}
+  expect:
+    - entity: automation.spoken_welcome
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      also: 1
+
+- name: light and the fan in the bathroom
+  why: "Does more: besides light it runs a fan"
+  automation:
+    id: a1
+    alias: Shower
+    triggers: [{trigger: state, entity_id: binary_sensor.bathroom_occupancy, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_ceiling}
+      - action: fan.turn_on
+        target: {entity_id: fan.bathroom_fan}
+  expect:
+    - entity: automation.shower
+      verdict: more
+      lamps: [light.bathroom_ceiling]
+      also: 1
+
+- name: lights out and the robot starts
+  why: "Does more: besides light it starts the vacuum"
+  automation:
+    id: a1
+    alias: Leaving cleanup
+    triggers: [{trigger: state, entity_id: person.sam, from: home, to: not_home}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+      - action: vacuum.start
+        target: {entity_id: vacuum.robot}
+  expect:
+    - entity: automation.leaving_cleanup
+      verdict: more
+      lamps: [$every_light]
+      also: 1
+
+- name: a light that switches another automation off
+  why: "Does more: something else would stop, the other automation would no longer be switched"
+  automation:
+    - id: a1
+      alias: Night mode
+      triggers: [{trigger: time, at: "23:00:00"}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.kitchen_counter}
+        - action: automation.turn_off
+          target: {entity_id: automation.kitchen_motion_helper}
+    - id: a2
+      alias: Kitchen motion helper
+      triggers: [{trigger: state, entity_id: binary_sensor.kitchen_motion, to: "on"}]
+      actions:
+        - action: light.turn_on
+          target: {entity_id: light.kitchen_counter}
+  expect:
+    - entity: automation.night_mode
+      verdict: more
+      lamps: [light.kitchen_counter]
+      also: 1
+    - entity: automation.kitchen_motion_helper
+      verdict: clash
+      lamps: [light.kitchen_counter]
+      match: {by: motion}
+
+- name: cover and message besides the light
+  why: "Does more: names everything that would stop, here two things"
+  automation:
+    id: a1
+    alias: Sunset house
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+      - action: cover.close_cover
+        target: {entity_id: cover.living_blind}
+      - action: notify.mobile_app_robin_phone
+        data: {message: Blinds are closing}
+  expect:
+    - entity: automation.sunset_house
+      verdict: more
+      lamps: [light.sofa_strip]
+      also: 2
+
+- name: a message in one branch only
+  why: "Does more: every branch of the actions counts"
+  automation:
+    id: a1
+    alias: Sometimes a message
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - choose:
+          - conditions: [{condition: state, entity_id: person.sam, state: not_home}]
+            sequence:
+              - action: notify.mobile_app_sam_phone
+                data: {message: Motion while you are away}
+        default:
+          - action: light.turn_on
+            target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.sometimes_a_message
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      also: 1
+
+- name: motion that only sends a message
+  why: "Nothing to do with light: it must not appear"
+  automation:
+    id: a1
+    alias: Motion only message
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: notify.family
+        data: {message: Motion}
+  expect:
+    - entity: automation.motion_only_message
+      verdict: none
+
+- name: a blind at sunset
+  why: "Nothing to do with light: it must not appear"
+  automation:
+    id: a1
+    alias: Blind at dusk
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: cover.close_cover
+        target: {entity_id: cover.living_blind}
+  expect:
+    - entity: automation.blind_at_dusk
+      verdict: none
+
+- name: heating that only watches a lamp
+  why: "Nothing to do with light: the lamp is only the trigger"
+  automation:
+    id: a1
+    alias: Lamp heats
+    triggers: [{trigger: state, entity_id: light.bathroom_ceiling, to: "on"}]
+    conditions:
+      - condition: state
+        entity_id: light.bathroom_mirror
+        state: "off"
+    actions:
+      - action: climate.set_temperature
+        target: {entity_id: climate.bedroom_ac}
+        data: {temperature: 23}
+  expect:
+    - entity: automation.lamp_heats
+      verdict: none
+
+- name: flashing and nothing else is still only light
+  why: "the border: light and one message is does more, light alone is in the way"
+  automation:
+    id: a1
+    alias: Door flash only
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    conditions:
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+        data: {flash: short}
+  expect:
+    - entity: automation.door_flash_only
+      lamps: [light.hallway_wall]
+      verdict: clash

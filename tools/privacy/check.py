@@ -93,8 +93,9 @@ def _mac(m: re.Match[str]) -> bool:
 
 
 def _demo(m: re.Match[str]) -> bool:
-    first = re.split(r"[_\d]", m.group(1).lower())[0]
-    return first not in DEMO_NAMES
+    name = m.group(1).lower()
+    # an event of Home Assistant, not a phone
+    return name != "notification_action" and re.split(r"[_\d]", name)[0] not in DEMO_NAMES
 
 
 RULES: list[tuple[str, re.Pattern[str], object]] = [

@@ -111,7 +111,9 @@ async def until(condition, seconds: float = 3.0) -> None:
 async def raw(host: str, method: str, path: str, body=None, key: str | None = KEY, data: str | None = None):
     headers = {"hue-application-key": key} if key else {}
     async with aiohttp.ClientSession() as session:
-        async with session.request(method, f"https://{host}{path}", json=body, data=data, headers=headers, ssl=False) as r:
+        async with session.request(
+            method, f"https://{host}{path}", json=body, data=data, headers=headers, ssl=False
+        ) as r:
             return r.status, await r.json()
 
 
@@ -528,7 +530,10 @@ def test_without_realistic_nothing_waits(tls):
         async with serve(tls) as (host, state):
             began = time.monotonic()
             answers = await asyncio.gather(
-                *(raw(host, "PUT", f"/clip/v2/resource/light/{rid}", {"on": {"on": True}}) for rid in state.bridge.lamps)
+                *(
+                    raw(host, "PUT", f"/clip/v2/resource/light/{rid}", {"on": {"on": True}})
+                    for rid in state.bridge.lamps
+                )
             )
             assert {status for status, _ in answers} == {200}
             assert time.monotonic() - began < 1.0

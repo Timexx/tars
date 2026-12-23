@@ -1,0 +1,260 @@
+# "YAML without an id, package, broken configuration, empty, 300 at once" and other odd but real configurations.
+
+- name: no automations at all
+  why: "Reading: empty"
+  automation: []
+  expect: []
+
+- name: an automation without any action
+  why: "Reading: empty. It switches nothing."
+  automation:
+    id: a1
+    alias: Empty actions
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions: []
+  expect:
+    - entity: automation.empty_actions
+      verdict: none
+
+- name: YAML without an id
+  why: "Reading: YAML without an id"
+  automation:
+    alias: No id at all
+    trigger: {platform: sun, event: sunset}
+    action: {service: light.turn_on, entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.no_id_at_all
+      verdict: clash
+      lamps: [light.arc_lamp]
+      match: {by: phase, phase: evening}
+
+- name: two automations without an id
+  why: "Reading: YAML without an id; each is its own entry"
+  automation:
+    - alias: Anonymous on
+      trigger: {platform: time, at: "18:00:00"}
+      action: {service: light.turn_on, entity_id: light.desk_lamp}
+    - alias: Anonymous off
+      trigger: {platform: time, at: "23:00:00"}
+      action: {service: light.turn_off, entity_id: light.desk_lamp}
+  expect:
+    - entity: automation.anonymous_on
+      verdict: clash
+      lamps: [light.desk_lamp]
+    - entity: automation.anonymous_off
+      verdict: clash
+      lamps: [light.desk_lamp]
+
+- name: automations from a package
+  why: "Reading: package. Packages are read the same way as YAML."
+  automation:
+    id: a1
+    alias: From the file
+    triggers: [{trigger: time, at: "18:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.study_ceiling}
+  package:
+    - id: p1
+      alias: From the package
+      triggers: [{trigger: time, at: "23:00:00"}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.from_the_file
+      verdict: clash
+      lamps: [light.study_ceiling]
+    - entity: automation.from_the_package
+      verdict: clash
+      lamps: [light.study_ceiling]
+      match: {by: phase, phase: night}
+
+- name: a broken trigger beside a good one
+  why: "Reading: broken configuration. The broken one never runs, the good one is judged as always."
+  broken: true
+  automation:
+    - id: a1
+      alias: Broken trigger
+      triggers: [{trigger: state}]
+      actions:
+        - action: light.turn_on
+          target: {entity_id: light.desk_lamp}
+    - id: a2
+      alias: Fine beside broken trigger
+      triggers: [{trigger: time, at: "23:00:00"}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.fine_beside_broken_trigger
+      verdict: clash
+      lamps: [light.hallway_wall]
+
+- name: a broken action beside a good one
+  why: "Reading: broken configuration"
+  broken: true
+  automation:
+    - id: a1
+      alias: Broken action
+      triggers: [{trigger: time, at: "18:00:00"}]
+      actions:
+        - action: light.turn_on
+          target: {entity_id: light.desk_lamp}
+        - nonsense: true
+    - id: a2
+      alias: Fine beside broken action
+      triggers: [{trigger: time, at: "23:00:00"}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.fine_beside_broken_action
+      verdict: clash
+      lamps: [light.hallway_wall]
+
+- name: an automation without triggers key beside a good one
+  why: "Reading: broken configuration"
+  broken: true
+  automation:
+    - id: a1
+      alias: Half written automation
+      actions: "turn it on"
+    - id: a2
+      alias: Fine beside half written
+      triggers: [{trigger: time, at: "23:00:00"}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.fine_beside_half_written
+      verdict: clash
+      lamps: [light.hallway_wall]
+
+- name: three hundred automations at once
+  why: "Reading: 300 at once"
+  copies: 300
+  automation:
+    id: a1
+    alias: Copy lamp
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.desk_lamp}
+  expect:
+    - entity: automation.copy_lamp
+      verdict: clash
+      lamps: [light.desk_lamp]
+
+- name: an entity id written with capitals
+  why: "Home Assistant accepts it and switches the lamp, so the lamp is named"
+  automation:
+    id: a1
+    alias: Capital lamp
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: Light.Desk_Lamp}
+  expect:
+    - entity: automation.capital_lamp
+      verdict: clash
+      lamps: [light.desk_lamp]
+
+- name: everything the editor adds around
+  why: "description, metadata, aliases and mode switch nothing"
+  automation:
+    id: a1
+    alias: Editor extras
+    description: ""
+    mode: queued
+    max: 5
+    max_exceeded: silent
+    trace: {stored_traces: 10}
+    trigger_variables: {room: kitchen}
+    triggers:
+      - trigger: time
+        at: "23:00:00"
+        id: night
+        alias: At eleven
+    conditions: []
+    actions:
+      - alias: Lights out
+        action: light.turn_off
+        metadata: {}
+        data: {}
+        target: {entity_id: light.kitchen_ceiling}
+  expect:
+    - entity: automation.editor_extras
+      verdict: clash
+      lamps: [light.kitchen_ceiling]
+      match: {by: phase, phase: night}
+      also: 0
+
+- name: parallel mode and an empty branch
+  why: "odd but harmless: mode and empty branches change nothing"
+  automation:
+    id: a1
+    alias: Empty branches
+    mode: parallel
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - choose:
+          - conditions: []
+            sequence: []
+        default: []
+      - if: []
+        then: []
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_counter}
+  expect:
+    - entity: automation.empty_branches
+      verdict: clash
+      lamps: [light.kitchen_counter]
+
+- name: a motion light that somebody switched off
+  why: "A disabled automation is listed as already off"
+  automation:
+    id: a1
+    alias: Unused motion light
+    triggers: [{trigger: state, entity_id: binary_sensor.kitchen_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_ceiling}
+  disabled: [a1]
+  expect:
+    - entity: automation.unused_motion_light
+      verdict: "off"
+      match: null
+      enabled: false
+
+- name: a switched off automation that does more
+  why: "A disabled automation is listed as already off, whatever it would do"
+  automation:
+    id: a1
+    alias: Old door message
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+      - action: notify.family
+        data: {message: Door}
+  disabled: [a1]
+  expect:
+    - entity: automation.old_door_message
+      verdict: "off"
+      match: null
+
+- name: a switched off automation that has nothing to do with light
+  why: "Switched off or not: what never touches a lamp does not appear"
+  automation:
+    id: a1
+    alias: Old blind
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: cover.close_cover
+        target: {entity_id: cover.living_blind}
+  disabled: [a1]
+  expect:
+    - entity: automation.old_blind
+      verdict: none
+

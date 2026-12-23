@@ -1,0 +1,189 @@
+# "What really happened." History of the last ten days confirms, stays silent, or shows something unknown.
+# "lamp is named | same lamp -> certain" · "lamp is named | never ran in ten days -> certain"
+# "nothing | unknown origin -> something else: TARS names lamp and time"
+
+- name: written and happened
+  why: "lamp is named, same lamp: certain"
+  automation:
+    id: a1
+    alias: Evening arc
+    triggers: [{trigger: time, at: "19:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+  history:
+    - {lamp: light.arc_lamp, by: automation.evening_arc, at: "-0d 07:00", "on": false}
+    - {lamp: light.arc_lamp, by: automation.evening_arc, at: "19:00", days: 8}
+  expect:
+    - entity: automation.evening_arc
+      verdict: clash
+      lamps: [light.arc_lamp]
+      match: {by: phase, phase: evening}
+
+- name: written but never ran in ten days
+  why: "lamp is named, never ran: certain all the same"
+  automation:
+    id: a1
+    alias: Forgotten lamp
+    triggers: [{trigger: state, entity_id: binary_sensor.terrace_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+  history: []
+  expect:
+    - entity: automation.forgotten_lamp
+      verdict: clash
+      lamps: [light.terrace_wall]
+
+- name: written and nothing is known about the past
+  why: "without history the written configuration still counts"
+  automation:
+    id: a1
+    alias: No history
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.schlossgarten}
+  expect:
+    - entity: automation.no_history
+      verdict: clash
+      lamps: [light.schlossgarten]
+
+- name: something unknown switches a lamp
+  why: "nothing written, unknown origin: something else, with the lamp"
+  history:
+    - {lamp: light.kitchen_counter, at: "22:00", days: 6, "on": false}
+  expect:
+    - outside: light.kitchen_counter
+      verdict: other
+      lamps: [light.kitchen_counter]
+      match: null
+      from: outside
+
+- name: something unknown switches a socket with a lamp
+  why: "sockets with a lamp are lamps"
+  history:
+    - {lamp: switch.christmas_tree, at: "-1d 23:00", "on": false}
+    - {lamp: switch.christmas_tree, at: "-2d 23:00", "on": false}
+    - {lamp: switch.christmas_tree, at: "-3d 23:05", "on": false}
+    - {lamp: switch.christmas_tree, at: "-4d 22:58", "on": false}
+    - {lamp: switch.christmas_tree, at: "-5d 23:00", "on": false}
+  expect:
+    - outside: switch.christmas_tree
+      verdict: other
+      lamps: [switch.christmas_tree]
+
+- name: two lamps switched from outside
+  why: "something else: TARS names each lamp"
+  history:
+    - {lamp: light.bedside_left, at: "06:30", days: 7}
+    - {lamp: light.terrace_lantern, at: "17:00", days: 7}
+  expect:
+    - outside: light.bedside_left
+      verdict: other
+    - outside: light.terrace_lantern
+      verdict: other
+
+- name: an automation and something unknown on the same lamp
+  why: "changes that belong to nobody TARS knows are listed, also for a lamp an automation names"
+  automation:
+    id: a1
+    alias: Desk evening
+    triggers: [{trigger: time, at: "18:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.desk_lamp}
+  history:
+    - {lamp: light.desk_lamp, by: automation.desk_evening, at: "18:00", days: 5}
+    - {lamp: light.desk_lamp, at: "22:00", days: 5, "on": false}
+  expect:
+    - entity: automation.desk_evening
+      verdict: clash
+      lamps: [light.desk_lamp]
+    - outside: light.desk_lamp
+      verdict: other
+      lamps: [light.desk_lamp]
+
+- name: what a person does is nothing else
+  why: "a change with a person as origin is by hand, not something else"
+  history:
+    - {lamp: light.reading_lamp, at: "22:00", days: 9, user: true}
+    - {lamp: light.sofa_strip, at: "23:00", days: 9, user: true, "on": false}
+  expect: []
+
+- name: an unknown switching of a socket without a lamp is nothing
+  why: "only lamps matter: something else switches this lamp"
+  history:
+    - {lamp: switch.coffee_machine, at: "07:00", days: 9}
+  expect: []
+
+- name: history of one automation does not confirm another
+  why: "certain for a lamp only for the automation that switched it"
+  automation:
+    - id: a1
+      alias: Writes the lamp
+      triggers: [{trigger: time, at: "18:00:00"}]
+      actions:
+        - action: light.turn_on
+          target: {entity_id: light.study_ceiling}
+    - id: a2
+      alias: Templates the lamp
+      triggers: [{trigger: time, at: "20:00:00"}]
+      actions:
+        - action: light.turn_on
+          target: {entity_id: "{{ 'light.study_ceiling' }}"}
+  history:
+    - {lamp: light.study_ceiling, by: automation.writes_the_lamp, at: "18:00", days: 6}
+  expect:
+    - entity: automation.writes_the_lamp
+      verdict: clash
+      lamps: [light.study_ceiling]
+    - entity: automation.templates_the_lamp
+      verdict: unsure
+      lamps: []
+
+- name: one hint confirmed and the other lamp switched from outside
+  why: "certain for the lamp it switched, others stay open; the unknown change is something else"
+  automation:
+    id: a1
+    alias: Two hints
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: "{{ 'light.bedside_left' if now().day % 2 else 'light.bedside_right' }}"}
+  history:
+    - {lamp: light.bedside_left, by: automation.two_hints, at: "18:30", days: 4}
+    - {lamp: light.bedside_right, at: "21:00", days: 6}
+  expect:
+    - entity: automation.two_hints
+      verdict: unsure
+      lamps: [light.bedside_left]
+    - outside: light.bedside_right
+      verdict: other
+
+- name: a script run from the dashboard is not something else
+  why: "the origin is known and a person started it"
+  scripts:
+    desk_on:
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: light.desk_lamp}
+  history:
+    - {lamp: light.desk_lamp, by: script.desk_on, at: "20:00", days: 5, user: true}
+  expect: []
+
+- name: history shows only one of two written lamps
+  why: "both lamps are named; that one of them never changed takes nothing away"
+  automation:
+    id: a1
+    alias: Sofa and arc
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.sofa_strip, light.arc_lamp]}
+  history:
+    - {lamp: light.sofa_strip, by: automation.sofa_and_arc, at: "-1d 21:00"}
+  expect:
+    - entity: automation.sofa_and_arc
+      verdict: clash
+      lamps: [light.sofa_strip, light.arc_lamp]

@@ -49,7 +49,14 @@ class Clock:
         target = moment.timestamp()
         while (left := target - datetime.now(BERLIN).timestamp()) > 0:
             loop = self._hass.loop
-            due = [h.when() - loop.time() for h in loop._scheduled if not h.cancelled()]  # type: ignore[attr-defined]
+            for _ in range(20):  # what is just falling due is no longer scheduled, and must not be jumped over
+                if not loop._ready:  # type: ignore[attr-defined]
+                    due = [h.when() - loop.time() for h in loop._scheduled if not h.cancelled()]  # type: ignore[attr-defined]
+                    break
+                await asyncio.sleep(0)
+            else:
+                # Home Assistant sets a timer anew that is a hair too early, again and again while the time stands still
+                due = [0.0]
             step = min([left, *(max(d, 0.001) for d in due)])
             self._offset += step
             self._frozen.tick(timedelta(seconds=step))

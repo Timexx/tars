@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -172,9 +171,7 @@ async def test_renamed_lamp_is_still_listened_to(hass: HomeAssistant, home: Home
         ),
     ],
 )
-async def test_holds(
-    home: Home, clock, language: str, one: str, together: str, apart: str, items: list[str]
-) -> None:
+async def test_holds(home: Home, clock, language: str, one: str, together: str, apart: str, items: list[str]) -> None:
     await home.save(language)
     late = clock.now.replace(hour=23, minute=0)
     home.set("reader", "on")

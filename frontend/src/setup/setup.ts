@@ -20,7 +20,7 @@ export class TarsSetup extends LitElement {
   protected follow = new Follow(this, () => this.store, () => this.requestUpdate());
 
   /** after the start there is no way back into the setup, everything is in the settings then */
-  private get pages() { return flow(this.store.s, this.store.place, this.store.inv.found.length > 0, this.store.inv.hue || this.act.can?.hue !== false); }
+  private get pages() { return flow(this.store.s, this.store.place, this.store.inv.found.length > 0 || !!this.store.inv.blind, this.store.inv.hue || this.act.can?.hue !== false); }
   private go(place: Partial<Place>) {
     this.store.go(place);
     this.updateComplete.then(() => { const m = this.renderRoot.querySelector("main"); m?.scrollTo(0, 0); m?.focus({ preventScroll: true }); });

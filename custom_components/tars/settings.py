@@ -80,6 +80,7 @@ PLACED = {
 DECISION = {
     vol.Required("do"): vol.In(("keep", "replace")),
     vol.Optional("alone"): bool,
+    vol.Optional("seen"): _text(64),
     vol.Optional("lamps"): IDS,
     vol.Optional("brought"): {
         vol.Optional("feature"): vol.In(FEATURES),

@@ -6,3 +6,12 @@ asyncio_default_fixture_loop_scope = "function"
 [tool.ruff]
 target-version = "py314"
 line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]
+# an argument named timeout or a default from a function is how Home Assistant does it
+ignore = ["ASYNC109", "ASYNC110", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+# sentences and tables read better in one line, and optional packages are checked before they are imported
+"tests/**" = ["ASYNC240", "E402", "E501"]

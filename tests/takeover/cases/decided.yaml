@@ -1,0 +1,697 @@
+# What the concept left open, and how it was decided: always the side on which TARS does less. `why` still asks the
+# question, `expect` is the answer. Changing one of these is a decision, not a repair.
+
+- name: one single change nobody explains
+  why: >
+    Is one change of unknown origin already "something else"? The concept says "mostly around 22:00", which sounds
+    like several.
+  history:
+    - {lamp: light.kitchen_counter, at: "-2d 22:00"}
+  expect:
+    - outside: light.kitchen_counter
+      verdict: none
+
+- name: a lamp that no longer exists beside one that does
+  why: >
+    An automation names a lamp that is gone and one that is there. Is that still "every lamp is certain"?
+  missing: [light.old_floor_lamp]
+  automation:
+    id: a1
+    alias: Old and new lamp
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.old_floor_lamp, light.arc_lamp]}
+  expect:
+    - entity: automation.old_and_new_lamp
+      verdict: clash
+      lamps: [light.arc_lamp]
+      match: {by: phase, phase: evening}
+
+- name: only a lamp that no longer exists
+  why: >
+    The automation can't switch anything that is there. Is it listed as unsure, or not at all?
+  missing: [light.old_floor_lamp]
+  automation:
+    id: a1
+    alias: Ghost lamp
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.old_floor_lamp}
+  expect:
+    - entity: automation.ghost_lamp
+      verdict: unsure
+      lamps: []
+
+- name: a scene that no longer exists
+  why: >
+    The scene is gone, so nobody knows what it switched. Listed as unsure or not at all?
+  missing: [scene.deleted_long_ago]
+  automation:
+    id: a1
+    alias: Gone scene
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: scene.turn_on
+        target: {entity_id: scene.deleted_long_ago}
+  expect:
+    - entity: automation.gone_scene
+      verdict: unsure
+      lamps: []
+
+- name: a script that no longer exists
+  why: >
+    Besides a written lamp the automation calls a script that is gone. Does the missing script make it unsure?
+  missing: [script.deleted_long_ago]
+  automation:
+    id: a1
+    alias: Gone script
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+      - action: script.deleted_long_ago
+  expect:
+    - entity: automation.gone_script
+      verdict: clash
+      lamps: [light.arc_lamp]
+      match: {by: phase, phase: evening}
+
+- name: history shows a lamp that is not written
+  why: >
+    Every step names its lamp, yet history shows the automation also switched another one. The table speaks of "only
+    a hint, or a template". Does the other lamp count, and is the automation still in the way?
+  automation:
+    id: a1
+    alias: More than written
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+  history:
+    - {lamp: light.arc_lamp, by: automation.more_than_written, at: "-1d 18:30"}
+    - {lamp: light.desk_lamp, by: automation.more_than_written, at: "-1d 18:30"}
+  expect:
+    - entity: automation.more_than_written
+      verdict: unsure
+      lamps: [light.arc_lamp, light.desk_lamp]
+
+- name: history of an automation that was deleted
+  why: >
+    A lamp was switched by an automation that no longer exists. Is that "something else"?
+  missing: [automation.deleted_long_ago]
+  history:
+    - {lamp: light.desk_lamp, by: automation.deleted_long_ago, at: "22:00", days: 5}
+  expect:
+    - outside: light.desk_lamp
+      verdict: none
+
+- name: a web request instead of a light action
+  why: >
+    Rest commands can switch a lamp without naming it. Rule 3 says TARS says so; is an automation with nothing but a
+    rest command listed at all?
+  automation:
+    id: a1
+    alias: Lamp by web request
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: rest_command.desk_lamp_on
+  expect:
+    - entity: automation.lamp_by_web_request
+      verdict: none
+
+- name: a shell command that history links to a lamp
+  why: >
+    Nothing about a lamp is written, but history shows the automation switched one. The table has no line for
+    "nothing written, switched by a known automation".
+  automation:
+    id: a1
+    alias: Shell lamp
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: shell_command.lamp_on
+  history:
+    - {lamp: light.desk_lamp, by: automation.shell_lamp, at: "18:30", days: 5}
+  expect:
+    - entity: automation.shell_lamp
+      verdict: unsure
+      lamps: [light.desk_lamp]
+
+- name: an MQTT message straight to a lamp
+  why: >
+    mqtt.publish can switch a Zigbee lamp past Home Assistant. Unsure, or not listed because no light action is
+    there?
+  automation:
+    id: a1
+    alias: Publish to lamp
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: mqtt.publish
+        data: {topic: zigbee2mqtt/desk_lamp/set, payload: '{"state": "ON"}'}
+  expect:
+    - entity: automation.publish_to_lamp
+      verdict: none
+
+- name: light and remembering it in a helper
+  why: >
+    Setting an input_boolean besides the light may be bookkeeping or may steer something else. Is that "does more"?
+  automation:
+    id: a1
+    alias: Light and remember
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - action: input_boolean.turn_on
+        target: {entity_id: input_boolean.guest_mode}
+  expect:
+    - entity: automation.light_and_remember
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      also: 1
+
+- name: light and a timer
+  why: >
+    Is starting a timer helper besides the light 'does more'?
+  automation:
+    id: a1
+    alias: Light and timer
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - action: timer.start
+        target: {entity_id: timer.stairs}
+        data: {duration: "00:03:00"}
+  expect:
+    - entity: automation.light_and_timer
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      match: null
+      also: 1
+
+- name: light and a line in the logbook
+  why: >
+    Is a logbook entry or an own event besides the light 'does more'?
+  automation:
+    id: a1
+    alias: Light and log
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+      - action: logbook.log
+        data: {name: Lamp, message: switched on}
+      - event: lamp_switched
+  expect:
+    - entity: automation.light_and_log
+      verdict: more
+      lamps: [light.arc_lamp]
+      match: {by: phase, phase: evening}
+      also: 1
+
+- name: half of the action name is a template
+  why: >
+    light.turn_{{ ... }}" is light in any case, but on or off is decided by a template that is not evaluated. In the
+    way or unsure?
+  automation:
+    id: a1
+    alias: Follow the schedule
+    triggers: [{trigger: state, entity_id: schedule.evening_lights}]
+    actions:
+      - action: "light.turn_{{ trigger.to_state.state }}"
+        target: {entity_id: light.reading_lamp}
+  expect:
+    - entity: automation.follow_the_schedule
+      verdict: unsure
+      lamps: []
+
+- name: the doorbell
+  why: >
+    Is a doorbell a button (by hand) or a sensor like a door (in the way)? A guest presses it, not the people who
+    live there.
+  automation:
+    id: a1
+    alias: Doorbell light
+    triggers: [{trigger: state, entity_id: event.doorbell}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.doorbell_light
+      verdict: clash
+      lamps: [light.hallway_wall]
+      match: null
+
+- name: an NFC tag
+  why: >
+    Holding a phone to a tag is by hand, but tags are not in the list.
+  automation:
+    id: a1
+    alias: Tag at the bed
+    triggers: [{trigger: tag, tag_id: 0b6f2c1e-bedside}]
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.bedside_left}
+  expect:
+    - entity: automation.tag_at_the_bed
+      verdict: hand
+      lamps: [light.bedside_left]
+
+- name: a remote read straight from its MQTT topic
+  why: >
+    Nothing but the topic says that this is a remote. By hand or unsure?
+  automation:
+    id: a1
+    alias: Remote by topic
+    triggers: [{trigger: mqtt, topic: zigbee2mqtt/study_remote/action, payload: toggle}]
+    actions:
+      - action: light.toggle
+        target: {entity_id: light.desk_lamp}
+  expect:
+    - entity: automation.remote_by_topic
+      verdict: clash
+      lamps: [light.desk_lamp]
+      match: null
+
+- name: a button inside a notification on the phone
+  why: >
+    Tapping a notification is by hand, but it is not in the list.
+  automation:
+    id: a1
+    alias: Phone tap
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data: {action: LIGHTS_OFF}
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.phone_tap
+      verdict: hand
+      lamps: [light.study_ceiling]
+
+- name: a socket that somebody switches starts a lamp
+  why: >
+    The trigger is a socket. Somebody may press it (switch, by hand) or something else switches it.
+  automation:
+    id: a1
+    alias: Coffee and light
+    triggers: [{trigger: state, entity_id: switch.coffee_machine, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_counter}
+  expect:
+    - entity: automation.coffee_and_light
+      verdict: clash
+      lamps: [light.kitchen_counter]
+      match: null
+
+- name: a helper that another automation sets
+  why: >
+    An input_boolean counts as dashboard, but here an automation sets it at a fixed time. By hand or in the way?
+  automation:
+    - id: a1
+      alias: Set movie helper
+      triggers: [{trigger: time, at: "20:00:00"}]
+      actions:
+        - action: input_boolean.turn_on
+          target: {entity_id: input_boolean.movie_mode}
+    - id: a2
+      alias: Follow movie helper
+      triggers: [{trigger: state, entity_id: input_boolean.movie_mode, to: "on"}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.sofa_strip}
+  expect:
+    - entity: automation.set_movie_helper
+      verdict: none
+    - entity: automation.follow_movie_helper
+      verdict: clash
+      lamps: [light.sofa_strip]
+      match: null
+
+- name: no trigger at all
+  why: >
+    Such an automation only runs when something calls it. Which kind is it?
+  automation:
+    id: a1
+    alias: Run by hand only
+    triggers: []
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.run_by_hand_only
+      verdict: unsure
+      lamps: [light.arc_lamp]
+
+- name: light when the brightness falls
+  why: >
+    Brightness is in the list of triggers, but no line of the match table fits it.
+  automation:
+    id: a1
+    alias: Dark in the living room
+    triggers: [{trigger: numeric_state, entity_id: sensor.living_illuminance, below: 20}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.dark_in_the_living_room
+      verdict: clash
+      lamps: [light.arc_lamp]
+      match: null
+
+- name: a lamp at a fixed time in the morning
+  why: >
+    Light at a sunset or a fixed time: evening of the day" does not say what a plain switch-on at seven in the
+    morning is, nor which value is learned.
+  automation:
+    id: a1
+    alias: Morning kitchen
+    triggers: [{trigger: time, at: "07:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_ceiling}
+  history:
+    - {lamp: light.kitchen_ceiling, by: automation.morning_kitchen, at: "07:00", days: 7}
+  expect:
+    - entity: automation.morning_kitchen
+      verdict: clash
+      lamps: [light.kitchen_ceiling]
+      match: null
+
+- name: a lamp off at sunrise
+  why: >
+    Off with the sun in the morning is neither evening nor night.
+  automation:
+    id: a1
+    alias: Lantern off at sunrise
+    triggers: [{trigger: sun, event: sunrise}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.terrace_lantern}
+  expect:
+    - entity: automation.lantern_off_at_sunrise
+      verdict: clash
+      lamps: [light.terrace_lantern]
+      match: null
+
+- name: on in the evening and off at night in one
+  why: >
+    Two times of the day in one automation, but a match holds one.
+  automation:
+    id: a1
+    alias: Lantern hours
+    triggers:
+      - {trigger: time, at: "18:00:00", id: "on"}
+      - {trigger: time, at: "23:00:00", id: "off"}
+    actions:
+      - if: [{condition: trigger, id: "on"}]
+        then:
+          - action: light.turn_on
+            target: {entity_id: light.terrace_lantern}
+        else:
+          - action: light.turn_off
+            target: {entity_id: light.terrace_lantern}
+  expect:
+    - entity: automation.lantern_hours
+      verdict: clash
+      lamps: [light.terrace_lantern]
+      match: {by: phase, phase: evening, until: night}
+
+- name: warmer and dimmer in the evening
+  why: >
+    The table says "the light of the day itself", but a match can only be motion, wake or a time of the day.
+  automation:
+    id: a1
+    alias: Warm evening
+    triggers: [{trigger: time, at: "21:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+        data: {color_temp_kelvin: 2200, brightness_pct: 30, transition: 600}
+  expect:
+    - entity: automation.warm_evening
+      verdict: clash
+      lamps: [light.arc_lamp]
+      match: {by: phase, phase: evening}
+
+- name: random light while nobody is home
+  why: >
+    The table says 'looks lived in', but a match has no such kind.
+  automation:
+    id: a1
+    alias: Pretend presence
+    triggers: [{trigger: time_pattern, minutes: "/30"}]
+    conditions:
+      - condition: state
+        entity_id: [person.sam, person.robin]
+        state: not_home
+    actions:
+      - delay: {minutes: "{{ range(1, 20) | random }}"}
+      - action: light.toggle
+        target: {entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.pretend_presence
+      verdict: clash
+      lamps: [light.arc_lamp]
+      match: null
+
+- name: everything off when the last one leaves
+  why: >
+    Is this 'night of the day' because it is 'all off', or has TARS no match?
+  automation:
+    id: a1
+    alias: Everybody gone
+    triggers: [{trigger: numeric_state, entity_id: zone.home, below: 1}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+  expect:
+    - entity: automation.everybody_gone
+      verdict: clash
+      lamps: [$every_light]
+      match: null
+
+- name: a time learned without any history
+  why: >
+    With no history at all, is a written time "certain", or does "hasn't run lately" apply?
+  automation:
+    id: a1
+    alias: Unrecorded evening
+    triggers: [{trigger: time, at: "19:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+  expect:
+    - entity: automation.unrecorded_evening
+      verdict: clash
+      lamps: [light.sofa_strip]
+      match: {by: phase, phase: evening}
+
+- name: an evening only at the weekend
+  why: >
+    A learned time counts for all days or for workdays. What about weekends only?
+  automation:
+    id: a1
+    alias: Weekend evening
+    triggers: [{trigger: time, at: "20:00:00"}]
+    conditions:
+      - condition: time
+        weekday: [sat, sun]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+  history:
+    - {lamp: light.sofa_strip, by: automation.weekend_evening, at: "-3d 20:00"}
+    - {lamp: light.sofa_strip, by: automation.weekend_evening, at: "-4d 20:00"}
+  expect:
+    - entity: automation.weekend_evening
+      verdict: clash
+      lamps: [light.sofa_strip]
+      match: null
+
+- name: an evening from Monday to Thursday
+  why: >
+    Are four of five weekdays 'work'?
+  automation:
+    id: a1
+    alias: School evening
+    triggers: [{trigger: time, at: "19:30:00"}]
+    conditions:
+      - condition: time
+        weekday: [mon, tue, wed, thu]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+  history:
+    - {lamp: light.sofa_strip, by: automation.school_evening, at: "-2d 19:30"}
+    - {lamp: light.sofa_strip, by: automation.school_evening, at: "-6d 19:30"}
+  expect:
+    - entity: automation.school_evening
+      verdict: clash
+      lamps: [light.sofa_strip]
+      match: null
+
+- name: a time kept in a helper
+  why: >
+    Is the current value of an input_datetime a certain value that may be learned?
+  automation:
+    id: a1
+    alias: Helper wake
+    triggers: [{trigger: time, at: input_datetime.wake_time}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.alarm_clock}
+        data: {brightness_pct: 100, transition: 900}
+  history:
+    - {lamp: light.alarm_clock, by: automation.helper_wake, at: "06:30", days: 5}
+  expect:
+    - entity: automation.helper_wake
+      verdict: clash
+      lamps: [light.alarm_clock]
+      match: {by: wake}
+
+- name: a socket off after a while
+  why: >
+    socket off after a while: Timer, these devices" is in the table of suggestions, but a learned value has no shape
+    for it.
+  automation:
+    id: a1
+    alias: Coffee off
+    triggers: [{trigger: state, entity_id: switch.coffee_machine, to: "on", for: {minutes: 30}}]
+    actions:
+      - action: switch.turn_off
+        target: {entity_id: switch.coffee_machine}
+  history: []
+  expect:
+    - entity: automation.coffee_off
+      verdict: none
+
+- name: the water meter
+  why: >
+    water" is in the list of safety. A water meter measures use, not a leak. Safety or not?
+  automation:
+    id: a1
+    alias: Water running
+    triggers: [{trigger: numeric_state, entity_id: sensor.water_meter, above: 1500}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_mirror}
+  expect:
+    - entity: automation.water_running
+      verdict: safety
+      lamps: [light.bathroom_mirror]
+
+- name: a switched off smoke trigger
+  why: >
+    Steps that are disabled don't count." Does a disabled smoke trigger still make it safety? The careful answer
+    would be yes.
+  automation:
+    id: a1
+    alias: Smoke trigger off
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.kitchen_smoke
+        to: "on"
+        enabled: false
+      - trigger: time
+        at: "18:30:00"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_counter}
+  expect:
+    - entity: automation.smoke_trigger_off
+      verdict: clash
+      lamps: [light.kitchen_counter]
+      match: {by: phase, phase: evening}
+
+- name: a panic button
+  why: >
+    Rule 4 names a panic button, the table of kinds does not, and a button is 'by hand'. Which of the two sentences
+    is shown? Either way nothing is offered.
+  automation:
+    id: a1
+    alias: Panic button
+    triggers: [{trigger: state, entity_id: event.shelly_button}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: all}
+        data: {brightness_pct: 100}
+  expect:
+    - entity: automation.panic_button
+      verdict: hand
+      lamps: [$every_light]
+
+- name: the same message to two phones
+  why: >
+    Are two messages one thing that would stop, or two?
+  automation:
+    id: a1
+    alias: Two phones
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - action: notify.mobile_app_sam_phone
+        data: {message: Door}
+      - action: notify.mobile_app_robin_phone
+        data: {message: Door}
+  expect:
+    - entity: automation.two_phones
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      match: null
+      also: 2
+
+- name: nothing but a broken automation
+  why: >
+    An automation Home Assistant rejects never runs. Is it listed (with no certain lamp) so that the person knows
+    about it, or left out?
+  broken: true
+  automation:
+    id: a1
+    alias: Rejected on its own
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.desk_lamp}
+      - nonsense: true
+  expect:
+    - entity: automation.rejected_on_its_own
+      verdict: unsure
+      lamps: []
+
+- name: an automation that switches a Hue routine on
+  why: >
+    It switches no lamp itself, but a routine of the Hue app that does. Listed or not?
+  with: [switch.automation_go_to_sleep]
+  automation:
+    id: a1
+    alias: Start sleep routine
+    triggers: [{trigger: time, at: "22:00:00"}]
+    actions:
+      - action: switch.turn_on
+        target: {entity_id: switch.automation_go_to_sleep}
+  expect:
+    - entity: automation.start_sleep_routine
+      verdict: none
+    - entity: switch.automation_go_to_sleep
+      verdict: "off"
+      lamps: []
+
+- name: adaptive lighting with its sleep mode
+  why: >
+    Their switches, recognised by integration": is the sleep mode a second thing that switches light, or only a
+    setting of the main switch?
+  with: [switch.adaptive_lighting_living_room, switch.adaptive_lighting_sleep_mode_living_room]
+  expect:
+    - entity: switch.adaptive_lighting_living_room
+      verdict: unsure
+      lamps: []
+    - entity: switch.adaptive_lighting_sleep_mode_living_room
+      verdict: none

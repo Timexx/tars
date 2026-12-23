@@ -1,6 +1,6 @@
 // Keeps the settings in this browser and in Home Assistant the same. Every step is saved at once. If somebody else saved
 // in between, nothing is overwritten: their state is shown, and the person is told.
-import { suggest, type Inventory, type Lang, type Settings } from "./model";
+import { suggest, type Inventory, type Lang, type Settings, type Standing } from "./model";
 import { Store, type Place } from "./store";
 
 export interface Connection {
@@ -9,8 +9,8 @@ export interface Connection {
   addEventListener(event: "ready", callback: () => void): void;
   removeEventListener(event: "ready", callback: () => void): void;
 }
-interface Saved { revision: number; settings: Settings | null; place: Place }
-export type News = "elsewhere" | "conflict" | "refused" | "offline" | "saved";
+interface Saved { revision: number; settings: Settings | null; place: Place; others?: Record<string, Standing> }
+export type News = "elsewhere" | "conflict" | "refused" | "offline" | "disk" | "saved";
 
 export class Sync {
   store!: Store;
@@ -27,6 +27,7 @@ export class Sync {
     const all = await this.link.sendMessagePromise<Saved & { inventory: Inventory }>({ type: "tars/get" });
     this.revision = all.revision; this.known = all.settings ? JSON.stringify(all.settings) : ""; this.page = JSON.stringify([all.place.page, all.place.way]);
     this.store = new Store(all.inventory, all.settings ?? suggest(all.inventory, language), all.place, (_s, _p, label) => { this.label = label; void this.push(); });
+    this.store.stand(all.others ?? {});
     this.link.addEventListener("ready", this.retry);
     this.stop = await this.link.subscribeMessage<Saved>((e) => this.hear(e), { type: "tars/subscribe" });
     return this.store;
@@ -55,7 +56,7 @@ export class Sync {
       this.tell("saved");
     } catch (error) {
       const code = (error as { code?: string | number })?.code;
-      if (code === "conflict") { await this.take(); this.tell("conflict"); } else if (code === "invalid_settings" || code === "invalid_format") { await this.take(); this.tell("refused"); } else this.tell("offline"); // tried again when the connection is back
+      if (code === "conflict") { await this.take(); this.tell("conflict"); } else if (code === "invalid_settings" || code === "invalid_format") { await this.take(); this.tell("refused"); } else this.tell(code === "not_saved" ? "disk" : "offline"); // tried again when the connection is back
     } finally { this.busy = false; }
   }
   /** Everything as Home Assistant has it. */
@@ -66,6 +67,7 @@ export class Sync {
   }
   /** Another device saved, or this one: then there is nothing to do. */
   private hear(e: Saved) {
+    this.store.stand(e.others ?? {});
     if (e.revision <= this.revision || !e.settings) return;
     const text = JSON.stringify(e.settings);
     if (this.busy || text === JSON.stringify(this.store.s) || this.unsaved) return; // our own echo, or our save will find out

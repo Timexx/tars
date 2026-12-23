@@ -1,0 +1,83 @@
+# What is not a Home Assistant automation: "Automations of the Hue app: switches that the Hue integration provides"
+# and "Adaptive lighting, Flux and similar: their switches, recognised by integration". Which lamps they switch is not
+# written anywhere TARS reads, so it is unsure and no lamp is certain.
+
+- name: a wake up routine of the Hue app
+  why: "Automations of the Hue app, read through the switch the integration provides; nothing about lamps is certain"
+  with: [switch.automation_wake_up]
+  expect:
+    - entity: switch.automation_wake_up
+      verdict: unsure
+      from: hue
+      lamps: []
+      enabled: true
+
+- name: a Hue routine that is switched off
+  why: "switched off is listed as already off"
+  with: [switch.automation_go_to_sleep]
+  expect:
+    - entity: switch.automation_go_to_sleep
+      verdict: "off"
+      from: hue
+      match: null
+      enabled: false
+
+- name: two Hue routines, one on and one off
+  why: "each routine of the Hue app has its own switch"
+  with: [switch.automation_wake_up, switch.automation_mimic_presence]
+  expect:
+    - entity: switch.automation_wake_up
+      verdict: unsure
+      from: hue
+    - entity: switch.automation_mimic_presence
+      verdict: "off"
+      from: hue
+
+- name: the switch that enables a motion sensor is no routine
+  why: "Automations of the Hue app; enabling a sensor switches no lamp"
+  with: [switch.hallway_motion_sensor_enabled]
+  expect:
+    - entity: switch.hallway_motion_sensor_enabled
+      verdict: none
+
+- name: adaptive lighting
+  why: "Adaptive lighting: its switch, recognised by integration"
+  with: [switch.adaptive_lighting_living_room]
+  expect:
+    - entity: switch.adaptive_lighting_living_room
+      verdict: unsure
+      from: ha
+      lamps: []
+      enabled: true
+
+- name: adaptive lighting that is switched off
+  why: "switched off is listed as already off"
+  with: [switch.adaptive_lighting_bedroom]
+  expect:
+    - entity: switch.adaptive_lighting_bedroom
+      verdict: "off"
+      match: null
+      enabled: false
+
+- name: Flux
+  why: "Flux and similar: their switches, recognised by integration"
+  with: [switch.flux]
+  expect:
+    - entity: switch.flux
+      verdict: unsure
+      from: ha
+      lamps: []
+
+- name: a Hue routine and the changes nobody explains
+  why: "the Hue bridge leaves no origin: the lamp is 'something else', the routine stays unsure"
+  with: [switch.automation_wake_up]
+  history:
+    - {lamp: light.bedside_left, at: "06:30", days: 7}
+  expect:
+    - entity: switch.automation_wake_up
+      verdict: unsure
+      lamps: []
+    - outside: light.bedside_left
+      verdict: other
+      lamps: [light.bedside_left]
+      from: outside

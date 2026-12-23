@@ -15,6 +15,7 @@ from .layers.messages import MessagesLayer
 from .layers.mode import ModeLayer
 from .layers.status import StatusLayer
 from .store import Memory, SettingsStore
+from .takeover.others import Others
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Tars:
     automatic: AutomaticLayer
     messages: MessagesLayer
     status: StatusLayer
+    others: Others
 
     @classmethod
     async def async_create(cls, hass: HomeAssistant) -> Tars:
@@ -41,7 +43,8 @@ class Tars:
         automatic = AutomaticLayer(hass, store, memory, mode, day, hold)
         messages = MessagesLayer(hass, store, memory)
         status = StatusLayer(hass, store, memory, mode, hold, automatic, messages)
-        return cls(store, memory, mode, day, hold, automatic, messages, status)
+        others = Others(hass, store, memory, automatic, messages)
+        return cls(store, memory, mode, day, hold, automatic, messages, status, others)
 
     @property
     def layers(self) -> tuple[Layer, ...]:
@@ -50,8 +53,10 @@ class Tars:
     async def async_start(self) -> None:
         for layer in self.layers:
             await layer.async_start()
+        await self.others.async_start()
 
     async def async_stop(self) -> None:
+        await self.others.async_stop()
         for layer in reversed(self.layers):
             await layer.async_stop()
         await self.memory.async_flush()

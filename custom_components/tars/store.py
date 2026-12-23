@@ -7,7 +7,8 @@ import copy
 from collections.abc import Callable
 from typing import Any
 
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -27,6 +28,7 @@ class SettingsStore:
     """The settings, the place in the assistant and the last states."""
 
     def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.settings", private=True, atomic_writes=True)
         self._listeners: set[Callable[[], None]] = set()
         self._lock = asyncio.Lock()
@@ -85,7 +87,9 @@ class SettingsStore:
         async with self._lock:
             if revision != self.revision or not self._past:
                 raise ConflictError
-            await self._write(settings=check(self._past[-1]["settings"]), past=self._past[:-1], revision=self.revision + 1)
+            await self._write(
+                settings=check(self._past[-1]["settings"]), past=self._past[:-1], revision=self.revision + 1
+            )
         self._tell()
         return self.revision
 
@@ -106,6 +110,12 @@ class SettingsStore:
             "past": new.get("past", self._past),
         }
         await self._store.async_save(data)
+        # Home Assistant only logs a failed write, for example when the disk is full. Reading it back is the only way to
+        # know. While it is stopping, it writes later, and nothing can be checked.
+        if self._hass.state is not CoreState.stopping:
+            on_disk = await Store[dict[str, Any]](self._hass, 1, self._store.key, private=True).async_load()
+            if on_disk is None or on_disk["revision"] != data["revision"] or on_disk["place"] != data["place"]:
+                raise HomeAssistantError("The settings could not be saved")
         self.revision, self._settings, self._place, self._past = (
             data["revision"], data["settings"], data["place"], data["past"],
         )  # fmt: skip

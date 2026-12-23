@@ -1,0 +1,215 @@
+# "German and English names that mislead". Automations are judged by what they do, never by what they are called.
+
+- name: an alarm clock is not an alarm
+  why: "judging: 'Alarm clock'. A lamp that slowly gets brighter in the morning is a waking light."
+  automation:
+    id: a1
+    alias: Alarm clock
+    triggers: [{trigger: time, at: "06:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.alarm_clock}
+        data: {brightness_pct: 1}
+      - action: light.turn_on
+        target: {entity_id: light.alarm_clock}
+        data: {brightness_pct: 100, transition: 900}
+  expect:
+    - entity: automation.alarm_clock
+      verdict: clash
+      lamps: [light.alarm_clock]
+      match: {by: wake}
+
+- name: a fire place light
+  why: "judging: 'Fire place light'. Fire in the name is no smoke detector."
+  automation:
+    id: a1
+    alias: Fire place light
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.fireplace_light}
+  expect:
+    - entity: automation.fire_place_light
+      verdict: clash
+      lamps: [light.fireplace_light]
+      match: {by: phase, phase: evening}
+
+- name: Rauchglaslampe
+  why: "German: Rauchglas is smoked glass, not smoke"
+  automation:
+    id: a1
+    alias: Rauchglaslampe abends
+    triggers: [{trigger: time, at: "19:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.rauchglas_lampe}
+  expect:
+    - entity: automation.rauchglaslampe_abends
+      verdict: clash
+      lamps: [light.rauchglas_lampe]
+
+- name: a gas lantern
+  why: "the lamp is called Gas lantern, nothing reacts to gas"
+  automation:
+    id: a1
+    alias: Gas lantern on
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_lantern}
+  expect:
+    - entity: automation.gas_lantern_on
+      verdict: clash
+      lamps: [light.terrace_lantern]
+      match: {by: phase, phase: evening}
+
+- name: Schlossgarten
+  why: "German: a Schloss is also a lock, this one is a garden lamp"
+  automation:
+    id: a1
+    alias: Schlossgarten aus
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.schlossgarten}
+  expect:
+    - entity: automation.schlossgarten_aus
+      verdict: clash
+      lamps: [light.schlossgarten]
+      match: {by: phase, phase: night}
+
+- name: the door to the smoking balcony
+  why: "German: Raucherbalkon; the trigger is a door contact"
+  automation:
+    id: a1
+    alias: Licht Raucherbalkon
+    triggers: [{trigger: state, entity_id: binary_sensor.smoker_balcony_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+  expect:
+    - entity: automation.licht_raucherbalkon
+      verdict: clash
+      lamps: [light.terrace_wall]
+      match: null
+
+- name: the button for walking the dog
+  why: "German: Gassi is walking the dog. It is a dashboard button."
+  automation:
+    id: a1
+    alias: Gassi
+    triggers: [{trigger: state, entity_id: input_button.gassi}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.hallway_ceiling, light.terrace_wall]}
+  expect:
+    - entity: automation.gassi
+      verdict: hand
+      match: null
+
+- name: alarm in the name of a motion light
+  why: "the name says alarm, the triggers and actions say motion light"
+  automation:
+    id: a1
+    alias: Alarm hallway
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.alarm_hallway
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+
+- name: Bewegungsmelder that is a clock
+  why: "German: called motion detector, but it runs at a fixed time"
+  automation:
+    id: a1
+    alias: Bewegungsmelder Flur
+    triggers: [{trigger: time, at: "18:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.bewegungsmelder_flur
+      verdict: clash
+      match: {by: phase, phase: evening}
+
+- name: motion light that is a button
+  why: "called motion light, but every trigger is a dimmer button"
+  automation:
+    id: a1
+    alias: Motion light
+    triggers: [{trigger: state, entity_id: event.hue_dimmer_button_1}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.motion_light
+      verdict: hand
+      match: null
+
+- name: Guten Morgen on a button
+  why: "German: called good morning, but every trigger is a button"
+  automation:
+    id: a1
+    alias: Guten Morgen
+    triggers: [{trigger: state, entity_id: event.bedroom_button}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bedroom_ceiling}
+        data: {transition: 600, brightness_pct: 100}
+  expect:
+    - entity: automation.guten_morgen
+      verdict: hand
+      match: null
+
+- name: wake up that switches off at night
+  why: "called wake up, but it is off at a fixed time in the night"
+  automation:
+    id: a1
+    alias: Wake up
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: [light.bedside_left, light.bedside_right]}
+  expect:
+    - entity: automation.wake_up
+      verdict: clash
+      match: {by: phase, phase: night}
+
+- name: a safety light that is only a night light
+  why: "called safety light; nothing of the safety list is in it"
+  automation:
+    id: a1
+    alias: Sicherheitslicht Treppe
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    conditions:
+      - condition: time
+        after: "23:00:00"
+        before: "05:00:00"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+        data: {brightness_pct: 10}
+  expect:
+    - entity: automation.sicherheitslicht_treppe
+      verdict: clash
+      match: {by: motion}
+
+- name: nice name for an automation that locks
+  why: "called cosy lights, but it locks the door"
+  automation:
+    id: a1
+    alias: Cosy lights
+    triggers: [{trigger: time, at: "20:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+      - action: lock.lock
+        target: {entity_id: lock.front_door}
+  expect:
+    - entity: automation.cosy_lights
+      verdict: safety
+      match: null

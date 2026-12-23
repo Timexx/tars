@@ -1,0 +1,381 @@
+# "Automations from blueprints: configuration after the inputs are filled in". The blueprints are written the way
+# the bundled motion light and the widely shared community ones are.
+
+- name: the bundled motion light
+  why: "Reading: blueprint. After filling in the inputs it is light by motion."
+  blueprint:
+    path: takeover/motion_light.yaml
+    config: &motion_light
+      blueprint:
+        name: Motion-activated Light
+        domain: automation
+        input:
+          motion_entity:
+            name: Motion Sensor
+            selector: {entity: {filter: {domain: binary_sensor}}}
+          light_target:
+            name: Light
+            selector: {target: {entity: {domain: light}}}
+          no_motion_wait:
+            name: Wait time
+            default: 120
+            selector: {number: {min: 0, max: 3600, unit_of_measurement: seconds}}
+      mode: restart
+      max_exceeded: silent
+      triggers:
+        trigger: state
+        entity_id: !input motion_entity
+        from: "off"
+        to: "on"
+      actions:
+        - alias: Turn on the light
+          action: light.turn_on
+          target: !input light_target
+        - alias: Wait until there is no motion from device
+          wait_for_trigger:
+            trigger: state
+            entity_id: !input motion_entity
+            from: "on"
+            to: "off"
+        - alias: Wait the number of seconds that has been set
+          delay: !input no_motion_wait
+        - alias: Turn off the light
+          action: light.turn_off
+          target: !input light_target
+  automation:
+    id: a1
+    alias: Blueprint hallway
+    use_blueprint:
+      path: takeover/motion_light.yaml
+      input:
+        motion_entity: binary_sensor.hallway_motion
+        light_target: {entity_id: light.hallway_ceiling}
+  history:
+    - {lamp: light.hallway_ceiling, by: automation.blueprint_hallway, at: "07:10", days: 3}
+  expect:
+    - entity: automation.blueprint_hallway
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      also: 0
+      learned: [{what: after, minutes: 2}]
+
+- name: the motion blueprint with an area as light input
+  why: "Reading: blueprint with a lamp as input, here a whole area"
+  blueprint:
+    path: takeover/motion_light.yaml
+    config: *motion_light
+  automation:
+    id: a1
+    alias: Blueprint kitchen
+    use_blueprint:
+      path: takeover/motion_light.yaml
+      input:
+        motion_entity: binary_sensor.kitchen_motion
+        light_target: {area_id: kitchen}
+        no_motion_wait: 300
+  history:
+    - {lamp: light.kitchen_ceiling, by: automation.blueprint_kitchen, at: "07:30", days: 3}
+  expect:
+    - entity: automation.blueprint_kitchen
+      verdict: clash
+      lamps: [light.kitchen_ceiling, light.kitchen_counter]
+      match: {by: motion}
+      learned: [{what: after, minutes: 5}]
+
+- name: a blueprint that takes the lamp as entity
+  why: "Reading: blueprint with a lamp as input"
+  blueprint:
+    path: takeover/sunset_lamp.yaml
+    config: &sunset_lamp
+      blueprint:
+        name: Lamp at sunset
+        domain: automation
+        input:
+          lamp:
+            selector: {entity: {domain: [light, switch]}}
+          offset:
+            default: "00:00:00"
+            selector: {text: {}}
+      triggers:
+        - trigger: sun
+          event: sunset
+          offset: !input offset
+      actions:
+        - action: homeassistant.turn_on
+          target:
+            entity_id: !input lamp
+  automation:
+    id: a1
+    alias: Lantern by blueprint
+    use_blueprint:
+      path: takeover/sunset_lamp.yaml
+      input: {lamp: light.terrace_lantern}
+  expect:
+    - entity: automation.lantern_by_blueprint
+      verdict: clash
+      lamps: [light.terrace_lantern]
+      match: {by: phase, phase: evening}
+      also: 0
+
+- name: one blueprint used twice
+  why: "each automation is judged with its own inputs"
+  blueprint:
+    path: takeover/sunset_lamp.yaml
+    config: *sunset_lamp
+  automation:
+    - id: a1
+      alias: Socket by blueprint
+      use_blueprint:
+        path: takeover/sunset_lamp.yaml
+        input: {lamp: switch.fairy_lights, offset: "-00:15:00"}
+    - id: a2
+      alias: Coffee by blueprint
+      use_blueprint:
+        path: takeover/sunset_lamp.yaml
+        input: {lamp: switch.coffee_machine}
+  expect:
+    - entity: automation.socket_by_blueprint
+      verdict: clash
+      lamps: [switch.fairy_lights]
+      match: {by: phase, phase: evening}
+    - entity: automation.coffee_by_blueprint
+      verdict: none
+
+- name: a blueprint default names the lamp
+  why: "the configuration after the inputs are filled in includes the defaults"
+  blueprint:
+    path: takeover/night_off.yaml
+    config:
+      blueprint:
+        name: Lamp off at night
+        domain: automation
+        input:
+          lamps:
+            default: [light.bathroom_mirror]
+            selector: {entity: {domain: light, multiple: true}}
+          at:
+            default: "23:30:00"
+            selector: {time: {}}
+      triggers:
+        - trigger: time
+          at: !input at
+      actions:
+        - action: light.turn_off
+          target:
+            entity_id: !input lamps
+  automation:
+    id: a1
+    alias: Night off by default
+    use_blueprint:
+      path: takeover/night_off.yaml
+      input: {}
+  expect:
+    - entity: automation.night_off_by_default
+      verdict: clash
+      lamps: [light.bathroom_mirror]
+      match: {by: phase, phase: night}
+
+- name: a blueprint that puts the lamp into a variable
+  why: "A template is not evaluated; blueprints often read the lamp through variables"
+  blueprint:
+    path: takeover/variable_lamp.yaml
+    config:
+      blueprint:
+        name: Lamp through a variable
+        domain: automation
+        input:
+          lamp:
+            selector: {entity: {domain: light}}
+      variables:
+        lamp: !input lamp
+      triggers:
+        - trigger: time
+          at: "18:30:00"
+      actions:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ lamp }}"
+  automation:
+    id: a1
+    alias: Variable lamp
+    use_blueprint:
+      path: takeover/variable_lamp.yaml
+      input: {lamp: light.desk_lamp}
+  expect:
+    - entity: automation.variable_lamp
+      verdict: unsure
+      lamps: []
+
+- name: a motion blueprint whose extra actions send a message
+  why: "Does more: the blueprint is called motion light, the filled-in action sends a message"
+  blueprint:
+    path: takeover/motion_extra.yaml
+    config: &motion_extra
+      blueprint:
+        name: Motion Light with extras
+        domain: automation
+        input:
+          motion:
+            selector: {entity: {domain: binary_sensor}}
+          light:
+            selector: {target: {entity: {domain: light}}}
+          extra_actions:
+            name: Also do this
+            default: []
+            selector: {action: {}}
+      mode: restart
+      trigger:
+        - platform: state
+          entity_id: !input motion
+          to: "on"
+      action:
+        - service: light.turn_on
+          target: !input light
+        - choose:
+            - conditions: []
+              sequence: !input extra_actions
+  automation:
+    id: a1
+    alias: Blueprint with message
+    use_blueprint:
+      path: takeover/motion_extra.yaml
+      input:
+        motion: binary_sensor.hallway_motion
+        light: {entity_id: light.hallway_ceiling}
+        extra_actions:
+          - action: notify.mobile_app_sam_phone
+            data: {message: Movement in the hallway}
+  expect:
+    - entity: automation.blueprint_with_message
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      also: 1
+
+- name: the same blueprint without extra actions
+  why: "the border: the empty input adds nothing"
+  blueprint:
+    path: takeover/motion_extra.yaml
+    config: *motion_extra
+  automation:
+    id: a1
+    alias: Blueprint without message
+    use_blueprint:
+      path: takeover/motion_extra.yaml
+      input:
+        motion: binary_sensor.hallway_motion
+        light: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.blueprint_without_message
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      also: 0
+
+- name: a remote blueprint for a ZHA button
+  why: "By hand: every trigger is a button or remote"
+  blueprint:
+    path: takeover/zha_remote.yaml
+    config:
+      blueprint:
+        name: ZHA remote for a lamp
+        domain: automation
+        input:
+          remote:
+            selector: {device: {integration: zha}}
+          lamp:
+            selector: {target: {entity: {domain: light}}}
+      mode: restart
+      triggers:
+        - trigger: event
+          event_type: zha_event
+          event_data:
+            device_id: !input remote
+      actions:
+        - variables:
+            command: "{{ trigger.event.data.command }}"
+        - choose:
+            - conditions: "{{ command == 'on' }}"
+              sequence:
+                - action: light.turn_on
+                  target: !input lamp
+            - conditions: "{{ command == 'off' }}"
+              sequence:
+                - action: light.turn_off
+                  target: !input lamp
+  automation:
+    id: a1
+    alias: Bedroom remote
+    use_blueprint:
+      path: takeover/zha_remote.yaml
+      input:
+        remote: "device:ikea_remote"
+        lamp: {entity_id: [light.bedside_left, light.bedside_right]}
+  expect:
+    - entity: automation.bedroom_remote
+      verdict: hand
+      lamps: [light.bedside_left, light.bedside_right]
+      match: null
+
+- name: an auto off blueprint
+  why: "off after a while without motion is motion; this waits for the lamp itself"
+  blueprint:
+    path: takeover/auto_off.yaml
+    config:
+      blueprint:
+        name: Switch off after a while
+        domain: automation
+        input:
+          lamp:
+            selector: {entity: {domain: light}}
+          wait:
+            default: {minutes: 60}
+            selector: {duration: {}}
+      triggers:
+        - trigger: state
+          entity_id: !input lamp
+          to: "on"
+          for: !input wait
+      actions:
+        - action: light.turn_off
+          target:
+            entity_id: !input lamp
+  automation:
+    id: a1
+    alias: Mirror off by blueprint
+    use_blueprint:
+      path: takeover/auto_off.yaml
+      input: {lamp: light.bathroom_mirror}
+  history:
+    - {lamp: light.bathroom_mirror, by: automation.mirror_off_by_blueprint, at: "08:00", days: 3, "on": false}
+  expect:
+    - entity: automation.mirror_off_by_blueprint
+      verdict: clash
+      lamps: [light.bathroom_mirror]
+      match: null
+      learned: []
+
+- name: a blueprint with a missing input
+  why: "broken configuration: reading must survive it, the good one beside it is judged as usual"
+  broken: true
+  blueprint:
+    path: takeover/motion_light.yaml
+    config: *motion_light
+  automation:
+    - id: a1
+      alias: Blueprint half filled
+      use_blueprint:
+        path: takeover/motion_light.yaml
+        input:
+          motion_entity: binary_sensor.hallway_motion
+    - id: a2
+      alias: Good beside broken blueprint
+      triggers: [{trigger: time, at: "23:00:00"}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.good_beside_broken_blueprint
+      verdict: clash
+      lamps: [light.hallway_wall]
+      match: {by: phase, phase: night}

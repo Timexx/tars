@@ -15,6 +15,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
+from ..const import EVENT_SWITCHED
 from . import Layer
 
 if TYPE_CHECKING:
@@ -127,6 +128,10 @@ class AutomaticLayer(Layer):
             deeds[lamp] = _Deed(entity_id, on, reason, at, contexts)
             self._remember(lamp, deeds[lamp])
 
+        # so that history shows who it was, to people and to TARS itself
+        self.hass.bus.async_fire(
+            EVENT_SWITCHED, {ATTR_ENTITY_ID: list(wanted.values()), "on": on, "reason": reason}, context=context
+        )
         domains: dict[str, dict[str, str]] = {}
         for lamp, entity_id in wanted.items():
             domains.setdefault(entity_id.partition(".")[0], {})[lamp] = entity_id

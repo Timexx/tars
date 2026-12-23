@@ -74,6 +74,22 @@ class TarsHome(Instance):
     def log(self) -> str:
         return (self.folder / "home-assistant.log").read_text(encoding="utf-8")
 
+    def suggested(self) -> dict:
+        """The suggestion for this home. The shared file has invented ids, here they become the real ones."""
+        real = {}
+        for device in self.ask({"type": "tars/get"})[0]["inventory"]["devices"]:
+            name = device["entities"]["main"].partition(".")[2]
+            real[name.removesuffix("_temperature") if device["kind"] == "air" else name] = device["id"]
+
+        def replaced(value):
+            if isinstance(value, dict):
+                return {real.get(key, key): replaced(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [replaced(item) for item in value]
+            return real.get(value, value) if isinstance(value, str) else value
+
+        return replaced(SUGGESTED)
+
     def names(self) -> set[str]:
         """What must never be seen by strangers: how rooms, devices and people are called."""
         inventory = self.ask({"type": "tars/get"})[0]["inventory"]
@@ -115,7 +131,7 @@ def test_visitors_get_nothing(home):
     commands = [
         {"type": "tars/get"}, {"type": "tars/subscribe"}, {"type": "tars/undo", "revision": 0},
         {"type": "tars/save", "settings": SUGGESTED, "revision": 0}, {"type": "tars/place", "page": "rooms"},
-        {"type": "tars/start"}, {"type": "tars/test_message"}, {"type": "tars/blink", "devices": ["light.x"]},
+        {"type": "tars/start"}, {"type": "tars/replace", "found": "automation.x"}, {"type": "tars/test_message"}, {"type": "tars/blink", "devices": ["light.x"]},
     ]  # fmt: skip
     assert home.ask(*commands, visitor=True) == ["unauthorized"] * len(commands)
     assert "tars" not in home.ask({"type": "get_panels"}, visitor=True)[0]
@@ -142,7 +158,7 @@ def test_strangers_see_only_the_empty_interface(home):
 
 
 def test_the_setup_is_saved_and_started(home):
-    first = home.ask({"type": "tars/save", "settings": SUGGESTED | {"backup": True}, "revision": 0})[0]
+    first = home.ask({"type": "tars/save", "settings": home.suggested() | {"backup": True}, "revision": 0})[0]
     assert first["revision"] == 1
     assert home.ask({"type": "tars/save", "settings": SUGGESTED, "revision": 0}) == ["conflict"]
     before = len(home.ask({"type": "backup/info"})[0]["backups"])
@@ -194,6 +210,67 @@ def test_modes_are_switches(home):
     assert "switch.tars_party" not in home.states() or SUGGESTED["house"]["modes"]["party"]
 
 
+def automation(home, key: str, alias: str, trigger: dict, *actions: dict) -> str:
+    home.request(
+        f"/api/config/automation/config/{key}", {"alias": alias, "triggers": [trigger], "actions": list(actions)}
+    )
+    entity_id = "automation." + alias.lower().replace(" ", "_")
+    wait_for(lambda: entity_id in home.states())
+    return entity_id
+
+
+def test_what_already_switches_the_light(home):
+    """Found, explained, replaced with a yes, brought back with a no."""
+    lamp = {"action": "light.turn_on", "target": {"entity_id": "light.hallway_ceiling"}}
+    motion = {"trigger": "state", "entity_id": "binary_sensor.hallway_motion", "to": "on"}
+    light = automation(home, "old_hall", "Old hall light", motion, lamp)
+    late = automation(home, "old_late", "Old late light", {"trigger": "time", "at": "18:30:00"}, lamp)
+    siren = automation(
+        home, "old_alarm", "Old alarm", motion, lamp, {"action": "siren.turn_on", "target": {"entity_id": "siren.none"}}
+    )
+    state = home.ask({"type": "tars/get"})[0]
+    found = {each["entity_id"]: each for each in state["inventory"]["found"]}
+    assert (found[light]["verdict"], found[light]["match"]) == ("clash", {"by": "motion"})
+    assert found[late]["match"] == {"by": "phase", "phase": "evening"}
+    assert found[siren]["verdict"] == "safety"
+
+    def decide(do: str, *entities: str, **more) -> None:
+        now = home.ask({"type": "tars/get"})[0]
+        for entity_id in entities:
+            each = found[entity_id]
+            now["settings"]["others"][each["id"]] = {"do": do, "seen": each["fingerprint"], **more}
+        answer = home.ask(
+            {"type": "tars/save", "settings": now["settings"] | {"backup": False}, "revision": now["revision"]}
+        )
+        assert answer[0]["revision"] == now["revision"] + 1
+
+    def standing(entity_id: str) -> dict | None:
+        return home.ask({"type": "tars/get"})[0]["others"].get(found[entity_id]["id"])
+
+    # TARS has no light on motion yet, so it can't take over: the old one stays on, and that is said
+    decide("replace", light, siren)
+    wait_for(lambda: standing(light) == {"now": "failed", "problem": "not_served"})
+    assert (home.state(light)["state"], home.state(siren)["state"]) == ("on", "on")
+    # the person says a second time that nobody has to do it
+    decide("replace", late, alone=True)
+    home.ask({"type": "tars/save", **_left_out(home, "evening")})
+    home.ask({"type": "tars/replace", "found": found[late]["id"]})
+    wait_for(lambda: standing(late) == {"now": "replaced"})
+    assert home.state(late)["state"] == "off"
+    decide("keep", late)
+    wait_for(lambda: home.state(late)["state"] == "on")
+    # and once more, for the removal at the end
+    decide("replace", late, alone=True)
+    wait_for(lambda: standing(late) == {"now": "replaced"})
+
+
+def _left_out(home, phase: str) -> dict:
+    """The settings without this time of the day."""
+    now = home.ask({"type": "tars/get"})[0]
+    now["settings"]["house"]["skip"]["work"] = [phase]
+    return {"settings": now["settings"], "revision": now["revision"]}
+
+
 def test_wrong_calls_are_refused_with_words(home):
     for service, data in (
         ("tars.hold", {"room": "Nowhere"}), ("tars.notify", {"level": "loud", "message": "x"}),
@@ -208,9 +285,13 @@ def test_everything_is_still_there_after_a_restart(home):
     before = home.ask({"type": "tars/get"})[0]
     assert home.stop() == 0
     home.start()
+    wait_for(lambda: "automation.old_late_light" in home.states(), 20)
+    assert home.state("automation.old_late_light")["state"] == "off"
     wait_for(lambda: home.states().get("sensor.tars_status", {}).get("state") == "The cellar is damp", 20)
     after = home.ask({"type": "tars/get"})[0]
-    assert after == before
+    assert {key: after[key] for key in ("settings", "revision", "place", "others")} == {
+        key: before[key] for key in ("settings", "revision", "place", "others")
+    }
     assert home.ask({"type": "get_panels"})[0]["tars"]["title"] == "TARS settings"
 
 
@@ -235,5 +316,7 @@ def test_removing_it_leaves_nothing_behind(home):
         assert response.status == 200
     wait_for(lambda: not [key for key in home.states() if ".tars_" in key])
     assert not list((home.folder / ".storage").glob("tars*"))
+    # what TARS had switched off is on again
+    assert home.state("automation.old_late_light")["state"] == "on"
     assert "tars" not in home.ask({"type": "get_panels"})[0]
     assert home.ask({"type": "tars/get"})[0] not in (None, [])

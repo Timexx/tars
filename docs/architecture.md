@@ -31,6 +31,7 @@ These never change, so your own automations keep working:
 | `switch.tars_holiday`, `switch.tars_away`, `switch.tars_guests`, `switch.tars_party` | on, off |
 | `tars.hold` | `room` (one or several), `until`: `hour`, `night`, `morning` or a time. Without it, what is set applies |
 | `tars.release` | `room`, or everything |
+| event `tars_switched` | told whenever TARS switches something by itself: `entity_id`, `on`, `reason`. The changes carry its context |
 | `tars.notify` | `level`: `danger`, `urgent`, `normal`, `quiet`; `message`, `title`, `people`, `tag` |
 
 ## 1 Day phase

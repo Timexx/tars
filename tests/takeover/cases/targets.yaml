@@ -1,0 +1,571 @@
+# Every way of naming a lamp. "For each step it works out which lamps are meant:
+# entity, device, area, floor, label, `all`, light groups, Hue rooms and zones, scenes, sockets with a lamp."
+
+- name: a list of entities
+  why: "Reading: entity, list"
+  automation:
+    id: a1
+    alias: Two lamps at dusk
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id:
+            - light.sofa_strip
+            - light.tv_strip
+  expect:
+    - entity: automation.two_lamps_at_dusk
+      verdict: clash
+      lamps: [light.sofa_strip, light.tv_strip]
+      match: {by: phase, phase: evening}
+
+- name: lamps in one text with commas
+  why: "Reading: list, in the spelling of old forum posts"
+  automation:
+    id: a1
+    alias: Bedside at night
+    trigger: {platform: time, at: "23:30:00"}
+    action:
+      service: light.turn_off
+      entity_id: light.bedside_left, light.bedside_right
+  expect:
+    - entity: automation.bedside_at_night
+      verdict: clash
+      lamps: [light.bedside_left, light.bedside_right]
+      match: {by: phase, phase: night}
+
+- name: entity inside data
+  why: "old spelling: data with entity_id"
+  automation:
+    id: a1
+    alias: Counter in the evening
+    trigger: {platform: time, at: "19:00:00"}
+    action:
+      - service: light.turn_on
+        data:
+          entity_id: [light.kitchen_counter]
+          rgb_color: [255, 147, 41]
+  expect:
+    - entity: automation.counter_in_the_evening
+      verdict: clash
+      lamps: [light.kitchen_counter]
+
+- name: an area means its lamps and no sockets
+  why: "Reading: area. light.turn_on switches lights only, a socket in the area is no lamp for it."
+  automation:
+    id: a1
+    alias: Living room evening
+    triggers: [{trigger: time, at: "18:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {area_id: living_room}
+  expect:
+    - entity: automation.living_room_evening
+      verdict: clash
+      lamps: [$living_area_lights]
+      match: {by: phase, phase: evening}
+      also: 0
+
+- name: two areas in a list
+  why: "Reading: area"
+  automation:
+    id: a1
+    alias: Kitchen and dining off
+    triggers: [{trigger: time, at: "23:15:00"}]
+    actions:
+      - action: light.turn_off
+        target: {area_id: [kitchen, dining_room]}
+  expect:
+    - entity: automation.kitchen_and_dining_off
+      verdict: clash
+      lamps: [light.kitchen_ceiling, light.kitchen_counter, light.dining_pendant_left, light.dining_pendant_right]
+      match: {by: phase, phase: night}
+
+- name: a whole floor
+  why: "Reading: floor"
+  automation:
+    id: a1
+    alias: Upstairs off
+    triggers: [{trigger: time, at: "23:45:00"}]
+    actions:
+      - action: light.turn_off
+        target: {floor_id: upper_floor}
+  expect:
+    - entity: automation.upstairs_off
+      verdict: clash
+      lamps: [$upper_floor_lights]
+      match: {by: phase, phase: night}
+      also: 0
+
+- name: a label with light.turn_on means only the lights
+  why: "Reading: label. The sockets carry the label too, light.turn_on does not switch them."
+  automation:
+    id: a1
+    alias: Christmas lights only
+    triggers: [{trigger: time, at: "17:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {label_id: christmas}
+  expect:
+    - entity: automation.christmas_lights_only
+      verdict: clash
+      lamps: [light.terrace_lantern]
+
+- name: a label with homeassistant.turn_on includes the sockets with a lamp
+  why: "Reading: label, homeassistant.turn_on, socket as a lamp"
+  automation:
+    id: a1
+    alias: Christmas on
+    triggers: [{trigger: time, at: "17:00:00"}]
+    actions:
+      - action: homeassistant.turn_on
+        target: {label_id: christmas}
+  expect:
+    - entity: automation.christmas_on
+      verdict: clash
+      lamps: [light.terrace_lantern, switch.christmas_tree, switch.fairy_lights]
+      also: 0
+
+- name: a label on a device
+  why: "Reading: label. One lamp has it on its device, one on the entity."
+  automation:
+    id: a1
+    alias: Night path
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {label_id: night_path}
+        data: {brightness_pct: 5}
+  expect:
+    - entity: automation.night_path
+      verdict: clash
+      lamps: [light.hallway_ceiling, light.bathroom_mirror]
+      # the sensor is in the hallway, one lamp is in the bathroom: not the same room
+      match: null
+
+- name: all lights off
+  why: "Reading: all. Table: all off -> night of the day"
+  automation:
+    id: a1
+    alias: Everything off
+    triggers: [{trigger: time, at: "00:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+  expect:
+    - entity: automation.everything_off
+      verdict: clash
+      lamps: [$every_light]
+      match: {by: phase, phase: night}
+      also: 0
+
+- name: all lights off in the old spelling
+  why: "Reading: all, inside the step itself"
+  automation:
+    id: a1
+    alias: Alles aus
+    trigger: {platform: time, at: "23:30:00"}
+    action:
+      - service: light.turn_off
+        entity_id: all
+  expect:
+    - entity: automation.alles_aus
+      verdict: clash
+      lamps: [$every_light]
+      match: {by: phase, phase: night}
+
+- name: a room of lamps with homeassistant.turn_off
+  why: "Reading: area with homeassistant.turn_off: lamps and the socket with a lamp, nothing else in the study switches"
+  automation:
+    id: a1
+    alias: Study off
+    triggers: [{trigger: time, at: "22:00:00"}]
+    actions:
+      - action: homeassistant.turn_off
+        target: {area_id: study}
+  expect:
+    - entity: automation.study_off
+      verdict: clash
+      lamps: [light.desk_lamp, light.study_ceiling, switch.study_standing_lamp]
+      match: {by: phase, phase: night}
+      also: 0
+
+- name: homeassistant.turn_off on the living room stops the TV too
+  why: "Does more: besides light it plays music: the area holds a TV, a plain socket and a thermostat"
+  automation:
+    id: a1
+    alias: Living room all off
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: homeassistant.turn_off
+        target: {area_id: living_room}
+  expect:
+    - entity: automation.living_room_all_off
+      verdict: more
+      lamps: [$living_area_lights, switch.christmas_tree, switch.fairy_lights]
+
+- name: homeassistant.turn_off on the hallway silences the siren
+  why: "Safety: action on siren. The area holds a siren, so this switches it off."
+  automation:
+    id: a1
+    alias: Hallway all off
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: homeassistant.turn_off
+        target: {area_id: hallway}
+  expect:
+    - entity: automation.hallway_all_off
+      verdict: safety
+      match: null
+
+- name: device action of a lamp
+  why: "Reading: device. Device actions of the editor name the registry id."
+  automation:
+    id: a1
+    alias: Desk toggle at seven
+    triggers: [{trigger: time, at: "19:00:00"}]
+    actions:
+      - device_id: device:desk_lamp
+        domain: light
+        entity_id: uuid:light.desk_lamp
+        type: toggle
+  expect:
+    - entity: automation.desk_toggle_at_seven
+      verdict: clash
+      lamps: [light.desk_lamp]
+      also: 0
+
+- name: a whole device as target
+  why: "Reading: device"
+  automation:
+    id: a1
+    alias: Counter device off
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {device_id: device:kitchen_counter}
+  expect:
+    - entity: automation.counter_device_off
+      verdict: clash
+      lamps: [light.kitchen_counter]
+
+- name: a registry id as target survives renaming
+  why: "Reading: renamed lamp. The editor may store the registry id instead of the entity id."
+  automation:
+    id: a1
+    alias: Renamed lamp off
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: uuid:light.study_ceiling}
+  expect:
+    - entity: automation.renamed_lamp_off
+      verdict: clash
+      lamps: [light.study_ceiling]
+
+- name: a socket with a lamp
+  why: "Reading: socket as a lamp"
+  automation:
+    id: a1
+    alias: Fairy lights at dusk
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: switch.turn_on
+        target: {entity_id: switch.fairy_lights}
+  expect:
+    - entity: automation.fairy_lights_at_dusk
+      verdict: clash
+      lamps: [switch.fairy_lights]
+      match: {by: phase, phase: evening}
+      also: 0
+
+- name: a socket with a lamp that has a plain name
+  why: "Sockets with a lamp: the setting decides, not the name"
+  automation:
+    id: a1
+    alias: Socket three off
+    triggers: [{trigger: time, at: "22:30:00"}]
+    actions:
+      - action: switch.turn_off
+        target: {entity_id: switch.study_standing_lamp}
+  expect:
+    - entity: automation.socket_three_off
+      verdict: clash
+      lamps: [switch.study_standing_lamp]
+
+- name: a socket the person marked as a lamp
+  why: "Settings: a socket with a lamp in it is treated as a light"
+  settings:
+    devices:
+      switch.coffee_machine: {lamp: true}
+  automation:
+    id: a1
+    alias: Corner socket morning
+    triggers: [{trigger: time, at: "07:00:00"}]
+    actions:
+      - action: switch.turn_on
+        target: {entity_id: switch.coffee_machine}
+  expect:
+    - entity: automation.corner_socket_morning
+      verdict: clash
+      lamps: [switch.coffee_machine]
+
+- name: a socket without a lamp is none of this
+  why: "Only what switches light is listed; this socket has a coffee machine"
+  automation:
+    id: a1
+    alias: Coffee at seven
+    triggers: [{trigger: time, at: "07:00:00"}]
+    actions:
+      - action: switch.turn_on
+        target: {entity_id: switch.coffee_machine}
+  expect:
+    - entity: automation.coffee_at_seven
+      verdict: none
+
+- name: a German socket without a lamp is none of this
+  why: "Names that mislead: Wasserbett is a waterbed, not a lamp and not water"
+  automation:
+    id: a1
+    alias: Wasserbett aus
+    triggers: [{trigger: time, at: "09:00:00"}]
+    actions:
+      - action: homeassistant.turn_off
+        target: {entity_id: switch.waterbed}
+  expect:
+    - entity: automation.wasserbett_aus
+      verdict: none
+
+- name: a lamp and a socket without a lamp
+  why: "Does more: besides light it runs the coffee machine; one other thing would stop"
+  automation:
+    id: a1
+    alias: Morning kitchen
+    triggers: [{trigger: time, at: "06:45:00"}]
+    actions:
+      - action: homeassistant.turn_on
+        target: {entity_id: [light.kitchen_ceiling, switch.coffee_machine]}
+  expect:
+    - entity: automation.morning_kitchen
+      verdict: more
+      lamps: [light.kitchen_ceiling]
+      also: 1
+
+- name: a light group means its lamps
+  why: "Reading: group"
+  automation:
+    id: a1
+    alias: Living group evening
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.living_room_lights}
+  expect:
+    - entity: automation.living_group_evening
+      verdict: clash
+      lamps: [$living_group]
+      match: {by: phase, phase: evening}
+      also: 0
+
+- name: a group in a group
+  why: "Reading: group in a group"
+  automation:
+    id: a1
+    alias: Downstairs off
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.downstairs}
+  expect:
+    - entity: automation.downstairs_off
+      verdict: clash
+      lamps: [$living_group, light.kitchen_ceiling]
+
+- name: an old style group with a socket in it
+  why: "Reading: group. `group.*` with a lamp and a socket with a lamp."
+  automation:
+    id: a1
+    alias: Night lights off
+    trigger: {platform: time, at: "23:00:00"}
+    action:
+      service: homeassistant.turn_off
+      entity_id: group.night_lights
+  expect:
+    - entity: automation.night_lights_off
+      verdict: clash
+      lamps: [light.hallway_ceiling, switch.fairy_lights]
+      match: {by: phase, phase: night}
+
+- name: an old style group in a group
+  why: "Reading: group in a group"
+  automation:
+    id: a1
+    alias: All night off
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: homeassistant.turn_off
+        target: {entity_id: group.all_night}
+  expect:
+    - entity: automation.all_night_off
+      verdict: clash
+      lamps: [light.hallway_ceiling, switch.fairy_lights, light.terrace_wall]
+
+- name: a Hue room is its Hue lamps only
+  why: "Reading: Hue room. The Zigbee lamp in the same area is not in the Hue room."
+  automation:
+    id: a1
+    alias: Hue room evening
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.living_room}
+  expect:
+    - entity: automation.hue_room_evening
+      verdict: clash
+      lamps: [$living_hue_room]
+      match: {by: phase, phase: evening}
+      also: 0
+
+- name: a Hue zone spans rooms
+  why: "Reading: Hue zone"
+  automation:
+    id: a1
+    alias: Zone off
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.evening_zone}
+  expect:
+    - entity: automation.zone_off
+      verdict: clash
+      lamps: [$evening_zone]
+
+- name: a group and one of its lamps name each lamp once
+  why: "Reading: group and entity together"
+  automation:
+    id: a1
+    alias: Corner and arc
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.reading_corner, light.arc_lamp]}
+  expect:
+    - entity: automation.corner_and_arc
+      verdict: clash
+      lamps: [light.reading_lamp, light.arc_lamp]
+
+- name: area and entity in one target
+  why: "Reading: area and entity together"
+  automation:
+    id: a1
+    alias: Kitchen plus hallway
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target:
+          area_id: kitchen
+          entity_id: light.hallway_ceiling
+  expect:
+    - entity: automation.kitchen_plus_hallway
+      verdict: clash
+      lamps: [light.kitchen_ceiling, light.kitchen_counter, light.hallway_ceiling]
+
+- name: motion lights the group of the same room
+  why: "same room, same lamps, same kind of trigger"
+  automation:
+    id: a1
+    alias: Living presence lamps
+    triggers: [{trigger: state, entity_id: binary_sensor.living_occupancy, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.living_room_lights}
+  expect:
+    - entity: automation.living_presence_lamps
+      verdict: clash
+      lamps: [$living_group]
+      match: {by: motion}
+
+- name: motion in one room lights another
+  why: "same room: light by motion in the kitchen does not react to the hallway"
+  automation:
+    id: a1
+    alias: Hallway motion kitchen light
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_ceiling}
+  expect:
+    - entity: automation.hallway_motion_kitchen_light
+      verdict: clash
+      lamps: [light.kitchen_ceiling]
+      match: null
+
+- name: motion lights its own room and the next one
+  why: "same lamps: TARS would not switch the lamp in the other room"
+  automation:
+    id: a1
+    alias: Hallway motion two rooms
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.hallway_ceiling, light.bathroom_mirror]}
+  expect:
+    - entity: automation.hallway_motion_two_rooms
+      verdict: clash
+      lamps: [light.hallway_ceiling, light.bathroom_mirror]
+      match: null
+
+- name: two motion sensors each light both rooms
+  why: "same room, same lamps: by motion TARS would not light the other room"
+  automation:
+    id: a1
+    alias: Ground floor motion
+    triggers:
+      - trigger: state
+        entity_id: [binary_sensor.hallway_motion, binary_sensor.kitchen_motion]
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.hallway_ceiling, light.kitchen_ceiling]}
+  expect:
+    - entity: automation.ground_floor_motion
+      verdict: clash
+      lamps: [light.hallway_ceiling, light.kitchen_ceiling]
+      match: null
+
+- name: the rooms of TARS decide what is the same room
+  why: "Rooms in TARS are its own; the person moved the sensor into the kitchen"
+  settings:
+    devices:
+      binary_sensor.hallway_motion: {room: kitchen}
+  automation:
+    id: a1
+    alias: Moved sensor
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.moved_sensor
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: null
+
+- name: motion match although TARS has light by motion switched off
+  why: "the match names the part of TARS that does the same, whether it is on or not"
+  settings:
+    features: {motion: false}
+    options:
+      motion: {rooms: []}
+  automation:
+    id: a1
+    alias: Terrace motion
+    triggers: [{trigger: state, entity_id: binary_sensor.terrace_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+  expect:
+    - entity: automation.terrace_motion
+      verdict: clash
+      lamps: [light.terrace_wall]
+      match: {by: motion}

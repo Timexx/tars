@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -10,20 +9,13 @@ import pytest
 pytest.importorskip("homeassistant")
 
 from conftest import Clock
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.tars.layers.mode import ModeLayer
 from custom_components.tars.store import Memory, SettingsStore
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
-from homeassistant.util import dt as dt_util
 
 ALL = ("holiday", "away", "guests", "party")
-
-
-@pytest.fixture(autouse=True)
-def utcnow_of_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Home Assistant binds utcnow to the real clock before the test clock is put in place
-    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.now(UTC))
 
 
 @pytest.fixture
@@ -80,7 +72,9 @@ async def test_which_mode_decides_about_the_light(hass: HomeAssistant, home: dic
         assert mode.light_mode == light_mode
 
 
-async def test_guests_and_party_do_not_change_the_state(hass: HomeAssistant, clock: Clock, home: dict[str, Any]) -> None:
+async def test_guests_and_party_do_not_change_the_state(
+    hass: HomeAssistant, clock: Clock, home: dict[str, Any]
+) -> None:
     _, _, mode = await run(hass, home)
     since = mode.attributes["since"]
     told: list[None] = []

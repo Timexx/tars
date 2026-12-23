@@ -13,15 +13,16 @@ import pytest
 pytest.importorskip("homeassistant")
 
 from conftest import BERLIN, Clock
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from custom_components.tars.layers.curve import Glow, light_at
 from custom_components.tars.layers.day import DayLayer, day_of, light_of, moment_at, tars_date
 from custom_components.tars.layers.mode import ModeLayer
 from custom_components.tars.settings import check
 from custom_components.tars.store import Memory, SettingsStore
-from homeassistant.core import HomeAssistant
-from homeassistant.util import dt as dt_util
 
+A_NIGHT = ["day", "evening", "winddown", "night", "early", "waking", "active", "day"]
 PHASES = ("early", "waking", "active", "day", "evening", "winddown", "night")
 WORK = dict(zip(PHASES, (330, 375, 420, 510, 1080, 1290, 1365), strict=True))
 FREE = dict(zip(PHASES, (480, 525, 600, 720, 1140, 1380, 1500), strict=True))
@@ -30,12 +31,6 @@ FREE = dict(zip(PHASES, (480, 525, 600, 720, 1140, 1380, 1500), strict=True))
 def at(day: int, hour: int, minute: int = 0, month: int = 6, second: int = 0) -> datetime:
     """A moment in Berlin in 2026. 2026-06-10 is a Wednesday, the 12th a Friday, the 15th a Monday."""
     return datetime(2026, month, day, hour, minute, second, tzinfo=BERLIN)
-
-
-@pytest.fixture(autouse=True)
-def utcnow_of_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Home Assistant binds utcnow to the real clock before the test clock is put in place
-    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.now(UTC))
 
 
 @pytest.fixture(autouse=True)
@@ -243,7 +238,8 @@ def compare(settings: dict[str, Any], holiday: bool, mode: str) -> None:
     compared = 0
     for moment, phase, day_off, next_phase, next_at, glow in simply(settings, holiday, at(8, 3), 14, mode):
         found = moment_at(settings, holiday, moment)
-        assert (found.phase, found.day_off, found.next_phase, found.next_at) == (phase, day_off, next_phase, next_at), moment
+        said = (found.phase, found.day_off, found.next_phase, found.next_at)
+        assert said == (phase, day_off, next_phase, next_at), moment
         ours = light_of(settings["house"]["curve"], found, moment.timestamp(), mode)
         assert ours is not None
         # one unit of rounding on the warmth
@@ -315,7 +311,7 @@ def test_the_clock_goes_forward(
 ) -> None:
     home["house"]["plan"]["free"].update(winddown=winddown, night=night)
     changes = walk(home, at(28, 12, month=3), at(29, 12, month=3))
-    assert [phase for phase, _ in changes] == ["day", "evening", "winddown", "night", "early", "waking", "active", "day"]
+    assert [phase for phase, _ in changes] == A_NIGHT
     assert dict(changes)["winddown"] == winddown_utc
     assert dict(changes)["night"] == night_utc
     assert dict(changes)["early"] == utc(3, 29, 6)  # 08:00 summer time
@@ -334,7 +330,7 @@ def test_the_clock_goes_back(
 ) -> None:
     home["house"]["plan"]["free"].update(winddown=winddown, night=night)
     changes = walk(home, at(24, 12, month=10), at(25, 12, month=10))
-    assert [phase for phase, _ in changes] == ["day", "evening", "winddown", "night", "early", "waking", "active", "day"]
+    assert [phase for phase, _ in changes] == A_NIGHT
     assert dict(changes)["winddown"] == winddown_utc
     assert dict(changes)["night"] == night_utc
     assert dict(changes)["early"] == utc(10, 25, 7)  # 08:00 winter time
@@ -372,7 +368,9 @@ async def run(hass: HomeAssistant, settings: dict[str, Any] | None) -> tuple[Set
     return store, mode, day
 
 
-async def test_what_the_layer_says(hass: HomeAssistant, home: dict[str, Any], waiting: Callable[[], list[float]]) -> None:
+async def test_what_the_layer_says(
+    hass: HomeAssistant, home: dict[str, Any], waiting: Callable[[], list[float]]
+) -> None:
     _, _, day = await run(hass, home)
     assert day.state == day.phase == "day"
     assert day.day_off is False
@@ -426,7 +424,7 @@ async def test_the_layer_on_a_night_the_clock_changes(
     phases: list[str | None] = [day.state]
     day.async_listen(lambda: phases.append(day.state) if day.state != phases[-1] else None)
     await clock.to(start + timedelta(days=1))
-    assert phases == ["day", "evening", "winddown", "night", "early", "waking", "active", "day"]
+    assert phases == A_NIGHT
     await day.async_stop()
 
 
@@ -456,7 +454,9 @@ async def test_modes_and_settings_change_the_answer(hass: HomeAssistant, home: d
     await day.async_stop()
 
 
-async def test_no_minute_timer_while_away(hass: HomeAssistant, clock: Clock, home: dict[str, Any], waiting: Callable[[], list[float]]) -> None:
+async def test_no_minute_timer_while_away(
+    hass: HomeAssistant, clock: Clock, home: dict[str, Any], waiting: Callable[[], list[float]]
+) -> None:
     _, mode, day = await run(hass, home)
     await clock.to(at(10, 18, 5))
     assert waiting() == [at(10, 18, 6).timestamp()]
@@ -476,7 +476,9 @@ async def test_another_time_zone(hass: HomeAssistant, home: dict[str, Any]) -> N
     await day.async_stop()
 
 
-async def test_stopping_leaves_nothing(hass: HomeAssistant, home: dict[str, Any], waiting: Callable[[], list[float]]) -> None:
+async def test_stopping_leaves_nothing(
+    hass: HomeAssistant, home: dict[str, Any], waiting: Callable[[], list[float]]
+) -> None:
     listening = hass.bus.async_listeners().get("core_config_updated", 0)
     store, mode, day = await run(hass, home)
     told: list[None] = []

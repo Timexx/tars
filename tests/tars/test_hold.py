@@ -12,14 +12,13 @@ pytest.importorskip("homeassistant")
 
 import conftest
 from conftest import BERLIN, Clock
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 
 from custom_components.tars.layers.day import DayLayer
 from custom_components.tars.layers.hold import HoldLayer
 from custom_components.tars.layers.mode import ModeLayer
 from custom_components.tars.store import Memory, SettingsStore
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
-from homeassistant.util import dt as dt_util
 
 PHASES = ("early", "waking", "active", "day", "evening", "winddown", "night")
 WORK = dict(zip(PHASES, (330, 375, 420, 510, 1080, 1290, 1365), strict=True))
@@ -29,12 +28,6 @@ FREE = dict(zip(PHASES, (480, 525, 600, 720, 1140, 1380, 1500), strict=True))
 def at(day: int, hour: int, minute: int = 0, month: int = 6) -> datetime:
     """A moment in Berlin in 2026. 2026-06-10 is a Wednesday, the 12th a Friday, the 15th a Monday."""
     return datetime(2026, month, day, hour, minute, tzinfo=BERLIN)
-
-
-@pytest.fixture(autouse=True)
-def utcnow_of_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Home Assistant binds utcnow to the real clock before the test clock is put in place
-    monkeypatch.setattr(dt_util, "utcnow", lambda: datetime.now(UTC))
 
 
 @pytest.fixture
@@ -154,7 +147,8 @@ async def test_days_without_a_morning(hass: HomeAssistant, home: dict[str, Any])
     home["house"]["skip"]["free"] = ["early", "waking", "active", "day"]
     tars = await run(hass, home)
     await tars.hold.async_hold(["kitchen"], "morning")
-    assert tars.hold.holds == {"kitchen": at(15, 5, 30)}  # Monday has the next first phase of a morning
+    # Saturday has none, but "until the morning" still means Saturday, at the time it would begin
+    assert tars.hold.holds == {"kitchen": at(13, 8)}
     home["house"]["skip"]["free"] = ["early", "waking"]
     await tars.change(home)
     assert tars.hold.holds == {"kitchen": at(13, 10)}
@@ -177,7 +171,9 @@ async def test_the_end_moves_with_the_settings(hass: HomeAssistant, home: dict[s
 
 
 @pytest.mark.parametrize("start", [at(10, 22)])
-async def test_a_night_that_has_begun_under_the_new_plan(hass: HomeAssistant, home: dict[str, Any], waiting: Callable[[], list[float]]) -> None:
+async def test_a_night_that_has_begun_under_the_new_plan(
+    hass: HomeAssistant, home: dict[str, Any], waiting: Callable[[], list[float]]
+) -> None:
     tars = await run(hass, home)
     await tars.hold.async_hold(["kitchen"], "night")
     told: list[int] = []
@@ -255,7 +251,9 @@ async def test_a_room_that_is_removed(hass: HomeAssistant, home: dict[str, Any])
     await tars.stop()
 
 
-async def test_survives_a_restart(hass: HomeAssistant, clock: Clock, home: dict[str, Any], waiting: Callable[[], list[float]]) -> None:
+async def test_survives_a_restart(
+    hass: HomeAssistant, clock: Clock, home: dict[str, Any], waiting: Callable[[], list[float]]
+) -> None:
     tars = await run(hass, home)
     await tars.hold.async_hold(["kitchen"], "hour")
     await tars.hold.async_hold(["bedroom"], "night")
@@ -314,7 +312,9 @@ async def test_when_the_clock_goes_forward(hass: HomeAssistant, home: dict[str, 
     await tars.stop()
 
 
-async def test_stopping_leaves_nothing(hass: HomeAssistant, home: dict[str, Any], waiting: Callable[[], list[float]]) -> None:
+async def test_stopping_leaves_nothing(
+    hass: HomeAssistant, home: dict[str, Any], waiting: Callable[[], list[float]]
+) -> None:
     listening = hass.bus.async_listeners().get("core_config_updated", 0)
     tars = await run(hass, home)
     await tars.hold.async_hold(["kitchen"], "night")

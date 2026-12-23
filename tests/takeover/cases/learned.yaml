@@ -1,0 +1,462 @@
+# "What is there becomes the suggestion." "Only certain values are taken over. No value from a template, none from
+# an automation that is switched off or hasn't run lately." `at` counts minutes after midnight.
+
+- name: minutes without motion from for
+  why: "off after a while without motion -> light on motion, minutes"
+  automation:
+    id: a1
+    alias: Hallway off after
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hallway_motion
+        to: "off"
+        for: "00:03:00"
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.hallway_ceiling}
+  history:
+    - {lamp: light.hallway_ceiling, by: automation.hallway_off_after, at: "08:00", days: 5, "on": false}
+  expect:
+    - entity: automation.hallway_off_after
+      verdict: clash
+      learned: [{what: after, minutes: 3}]
+
+- name: minutes without motion from a delay in seconds
+  why: "off after a while without motion; delay: 180 are three minutes"
+  automation:
+    id: a1
+    alias: Kitchen off delay
+    mode: restart
+    trigger: {platform: state, entity_id: binary_sensor.kitchen_motion, to: "on"}
+    action:
+      - service: light.turn_on
+        target: {entity_id: light.kitchen_ceiling}
+      - delay: 180
+      - service: light.turn_off
+        target: {entity_id: light.kitchen_ceiling}
+  history:
+    - {lamp: light.kitchen_ceiling, by: automation.kitchen_off_delay, at: "07:30", days: 5}
+  expect:
+    - entity: automation.kitchen_off_delay
+      verdict: clash
+      learned: [{what: after, minutes: 3}]
+
+- name: minutes without motion from a wait
+  why: "off after a while without motion, written as wait_for_trigger with for"
+  automation:
+    id: a1
+    alias: Bathroom wait off
+    mode: restart
+    triggers: [{trigger: state, entity_id: binary_sensor.bathroom_occupancy, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_ceiling}
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: binary_sensor.bathroom_occupancy
+            to: "off"
+            for: {minutes: 4}
+      - action: light.turn_off
+        target: {entity_id: light.bathroom_ceiling}
+  history:
+    - {lamp: light.bathroom_ceiling, by: automation.bathroom_wait_off, at: "07:00", days: 5}
+  expect:
+    - entity: automation.bathroom_wait_off
+      verdict: clash
+      learned: [{what: after, minutes: 4}]
+
+- name: no minutes from a template
+  why: "No value from a template"
+  automation:
+    id: a1
+    alias: Template delay off
+    triggers: [{trigger: state, entity_id: binary_sensor.kitchen_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_counter}
+      - delay: {minutes: "{{ 2 if now().hour > 20 else 8 }}"}
+      - action: light.turn_off
+        target: {entity_id: light.kitchen_counter}
+  history:
+    - {lamp: light.kitchen_counter, by: automation.template_delay_off, at: "07:00", days: 5}
+  expect:
+    - entity: automation.template_delay_off
+      verdict: clash
+      learned: []
+
+- name: no minutes from an automation that is switched off
+  why: "none from an automation that is switched off"
+  automation:
+    id: a1
+    alias: Old terrace motion
+    triggers: [{trigger: state, entity_id: binary_sensor.terrace_motion, to: "off", for: {minutes: 10}}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.terrace_wall}
+  disabled: [a1]
+  history:
+    - {lamp: light.terrace_wall, by: automation.old_terrace_motion, at: "-6d 23:00", "on": false}
+  expect:
+    - entity: automation.old_terrace_motion
+      verdict: "off"
+      learned: []
+
+- name: no minutes from an automation that has not run lately
+  why: "none from an automation that hasn't run lately"
+  automation:
+    id: a1
+    alias: Silent terrace motion
+    triggers: [{trigger: state, entity_id: binary_sensor.terrace_motion, to: "off", for: {minutes: 10}}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.terrace_wall}
+  history: []
+  ran: {a1: "-30d 23:00"}
+  expect:
+    - entity: automation.silent_terrace_motion
+      verdict: clash
+      learned: []
+
+- name: of several motion lights the longest time counts
+  why: "Light on motion: with several the longest, so nobody sits in the dark"
+  automation:
+    - id: a1
+      alias: Short hallway
+      triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "off", for: {minutes: 2}}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.hallway_ceiling}
+    - id: a2
+      alias: Long terrace
+      triggers: [{trigger: state, entity_id: binary_sensor.terrace_motion, to: "off", for: {minutes: 9}}]
+      actions:
+        - action: light.turn_off
+          target: {entity_id: light.terrace_wall}
+  history:
+    - {lamp: light.hallway_ceiling, by: automation.short_hallway, at: "08:00", days: 9, "on": false}
+    - {lamp: light.terrace_wall, by: automation.long_terrace, at: "-3d 22:00", "on": false}
+  expect:
+    - entity: automation.long_terrace
+      verdict: clash
+      learned: [{what: after, minutes: 9}]
+    - entity: automation.short_hallway
+      verdict: clash
+
+- name: the evening from a fixed time
+  why: "light at a fixed time in the evening -> Your day: evening"
+  automation:
+    id: a1
+    alias: Lamps at seven
+    triggers: [{trigger: time, at: "19:00:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+  history:
+    - {lamp: light.sofa_strip, by: automation.lamps_at_seven, at: "19:00", days: 7}
+  expect:
+    - entity: automation.lamps_at_seven
+      verdict: clash
+      learned: [{what: time, phase: evening, at: 1140, days: all}]
+
+- name: the evening on workdays from a condition
+  why: "only on workdays: the value counts for workdays"
+  automation:
+    id: a1
+    alias: Workday evening
+    triggers: [{trigger: time, at: "18:15:00"}]
+    conditions:
+      - condition: time
+        weekday: [mon, tue, wed, thu, fri]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+  history:
+    - {lamp: light.arc_lamp, by: automation.workday_evening, at: "-1d 18:15"}
+    - {lamp: light.arc_lamp, by: automation.workday_evening, at: "-2d 18:15"}
+    - {lamp: light.arc_lamp, by: automation.workday_evening, at: "-5d 18:15"}
+  expect:
+    - entity: automation.workday_evening
+      verdict: clash
+      learned: [{what: time, phase: evening, at: 1095, days: work}]
+
+- name: the evening on workdays from the workday sensor
+  why: "only on workdays, said with the workday sensor"
+  automation:
+    id: a1
+    alias: Sensor workday evening
+    triggers: [{trigger: time, at: "18:45:00"}]
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.workday_sensor
+        state: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.reading_lamp}
+  history:
+    - {lamp: light.reading_lamp, by: automation.sensor_workday_evening, at: "-1d 18:45"}
+    - {lamp: light.reading_lamp, by: automation.sensor_workday_evening, at: "-2d 18:45"}
+  expect:
+    - entity: automation.sensor_workday_evening
+      verdict: clash
+      learned: [{what: time, phase: evening, at: 1125, days: work}]
+
+- name: the night from all lights off
+  why: "all off at night -> Your day: night"
+  automation:
+    id: a1
+    alias: All off half past eleven
+    triggers: [{trigger: time, at: "23:30:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+  history:
+    - {lamp: light.sofa_strip, by: automation.all_off_half_past_eleven, at: "23:30", days: 7, "on": false}
+  expect:
+    - entity: automation.all_off_half_past_eleven
+      verdict: clash
+      learned: [{what: time, phase: night, at: 1410, days: all}]
+
+- name: a night after midnight
+  why: "the night may lie after midnight and is then above 1440"
+  automation:
+    id: a1
+    alias: All off after midnight
+    triggers: [{trigger: time, at: "00:30:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+  history:
+    - {lamp: light.sofa_strip, by: automation.all_off_after_midnight, at: "00:30", days: 7, "on": false}
+  expect:
+    - entity: automation.all_off_after_midnight
+      verdict: clash
+      match: {by: phase, phase: night}
+      learned: [{what: time, phase: night, at: 1470, days: all}]
+
+- name: the night from an automation that also stops the TV
+  why: "What a home already does fits better than any default: the time is certain although it does more"
+  automation:
+    id: a1
+    alias: Bedtime with TV
+    triggers: [{trigger: time, at: "22:45:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+      - action: media_player.turn_off
+        target: {entity_id: media_player.living_tv}
+  history:
+    - {lamp: light.sofa_strip, by: automation.bedtime_with_tv, at: "22:45", days: 7, "on": false}
+  expect:
+    - entity: automation.bedtime_with_tv
+      verdict: more
+      learned: [{what: time, phase: night, at: 1365, days: all}]
+
+- name: sunset is not a time
+  why: "Sunset is not a time. Where light follows the sun, TARS keeps its own suggestion."
+  automation:
+    id: a1
+    alias: Sunset learned
+    triggers: [{trigger: sun, event: sunset, offset: "00:20:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+  history:
+    - {lamp: light.sofa_strip, by: automation.sunset_learned, at: "-1d 21:30"}
+  expect:
+    - entity: automation.sunset_learned
+      verdict: clash
+      learned: []
+
+- name: a time trigger made of a template
+  why: "No value from a template"
+  automation:
+    id: a1
+    alias: Template clock
+    triggers:
+      - trigger: template
+        value_template: "{{ now().strftime('%H:%M') == '19:00' }}"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+  history:
+    - {lamp: light.sofa_strip, by: automation.template_clock, at: "19:00", days: 7}
+  expect:
+    - entity: automation.template_clock
+      verdict: clash
+      learned: []
+
+- name: of two evenings the one that ran more often
+  why: "If two automations disagree, TARS takes the one that ran more often"
+  automation:
+    - id: a1
+      alias: Rare evening
+      triggers: [{trigger: time, at: "20:00:00"}]
+      actions:
+        - action: light.turn_on
+          target: {entity_id: light.desk_lamp}
+    - id: a2
+      alias: Usual evening
+      triggers: [{trigger: time, at: "18:00:00"}]
+      actions:
+        - action: light.turn_on
+          target: {entity_id: light.sofa_strip}
+  history:
+    - {lamp: light.desk_lamp, by: automation.rare_evening, at: "20:00", days: 2}
+    - {lamp: light.sofa_strip, by: automation.usual_evening, at: "18:00", days: 9}
+  expect:
+    - entity: automation.usual_evening
+      verdict: clash
+      learned: [{what: time, phase: evening, at: 1080, days: all}]
+    - entity: automation.rare_evening
+      verdict: clash
+      learned: []
+
+- name: of two nights the one that ran more often
+  why: "If two automations disagree, TARS takes the one that ran more often; here it is the first one"
+  automation:
+    - id: a1
+      alias: Usual night
+      triggers: [{trigger: time, at: "23:00:00"}]
+      actions:
+        - action: light.turn_off
+          target: {area_id: living_room}
+    - id: a2
+      alias: Rare night
+      triggers: [{trigger: time, at: "23:55:00"}]
+      actions:
+        - action: light.turn_off
+          target: {area_id: kitchen}
+  history:
+    - {lamp: light.sofa_strip, by: automation.usual_night, at: "23:00", days: 9, "on": false}
+    - {lamp: light.kitchen_ceiling, by: automation.rare_night, at: "23:55", days: 2, "on": false}
+  expect:
+    - entity: automation.usual_night
+      verdict: clash
+      learned: [{what: time, phase: night, at: 1380, days: all}]
+    - entity: automation.rare_night
+      verdict: clash
+      learned: []
+
+- name: the waking light and its lamps on workdays
+  why: "light that slowly gets brighter -> Your day: waking, and the waking light with its lamps"
+  automation:
+    id: a1
+    alias: Weekday sunrise
+    triggers: [{trigger: time, at: "06:30:00", weekday: [mon, tue, wed, thu, fri]}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.bedside_left, light.bedside_right]}
+        data: {brightness_pct: 1}
+      - action: light.turn_on
+        target: {entity_id: [light.bedside_left, light.bedside_right]}
+        data: {brightness_pct: 100, transition: 1800}
+  history:
+    - {lamp: light.bedside_left, by: automation.weekday_sunrise, at: "-1d 06:30"}
+    - {lamp: light.bedside_left, by: automation.weekday_sunrise, at: "-2d 06:30"}
+    - {lamp: light.bedside_right, by: automation.weekday_sunrise, at: "-2d 06:30"}
+  expect:
+    - entity: automation.weekday_sunrise
+      verdict: clash
+      lamps: [light.bedside_left, light.bedside_right]
+      match: {by: wake}
+      learned:
+        - {what: time, phase: waking, at: 390, days: work}
+        - {what: wake, lamps: [light.bedside_left, light.bedside_right]}
+
+- name: the waking light every day
+  why: "Your day: waking; no condition on the day means every day"
+  automation:
+    id: a1
+    alias: Daily sunrise
+    triggers: [{trigger: time, at: "06:45:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.alarm_clock}
+        data: {brightness_pct: 1}
+      - action: light.turn_on
+        target: {entity_id: light.alarm_clock}
+        data: {brightness_pct: 80, transition: 1500}
+  history:
+    - {lamp: light.alarm_clock, by: automation.daily_sunrise, at: "06:45", days: 6}
+  expect:
+    - entity: automation.daily_sunrise
+      verdict: clash
+      match: {by: wake}
+      learned:
+        - {what: time, phase: waking, at: 405, days: all}
+        - {what: wake, lamps: [light.alarm_clock]}
+
+- name: phones quiet at night
+  why: "phones quiet at night -> Messages: quiet hours. It switches no light, so it is not listed."
+  automation:
+    id: a1
+    alias: Phone do not disturb
+    triggers:
+      - {trigger: time, at: "22:00:00", id: quiet}
+      - {trigger: time, at: "07:00:00", id: loud}
+    actions:
+      - choose:
+          - conditions: [{condition: trigger, id: quiet}]
+            sequence:
+              - action: notify.mobile_app_robin_phone
+                data: {message: command_dnd, data: {command: priority_only}}
+          - conditions: [{condition: trigger, id: loud}]
+            sequence:
+              - action: notify.mobile_app_robin_phone
+                data: {message: command_dnd, data: {command: "off"}}
+  ran: {a1: "07:00"}
+  expect:
+    - entity: automation.phone_do_not_disturb
+      verdict: none
+      learned: [{what: quiet, start: 1320, end: 420}]
+
+- name: quiet hours of a switched off automation
+  why: "none from an automation that is switched off"
+  automation:
+    id: a1
+    alias: Old phone quiet
+    triggers:
+      - {trigger: time, at: "21:00:00", id: quiet}
+      - {trigger: time, at: "08:00:00", id: loud}
+    actions:
+      - action: notify.mobile_app_robin_phone
+        data:
+          message: command_dnd
+          data: {command: "{{ 'priority_only' if trigger.id == 'quiet' else 'off' }}"}
+  disabled: [a1]
+  ran: {a1: "-3d 08:00"}
+  expect:
+    - entity: automation.old_phone_quiet
+      verdict: none
+      learned: []
+
+- name: a message at night is not a quiet time
+  why: "Only what makes phones quiet gives quiet hours"
+  automation:
+    id: a1
+    alias: Bedtime reminder
+    triggers: [{trigger: time, at: "22:00:00"}]
+    actions:
+      - action: notify.mobile_app_sam_phone
+        data: {message: Time to sleep}
+  ran: {a1: "-1d 22:00"}
+  expect:
+    - entity: automation.bedtime_reminder
+      verdict: none
+      learned: []
+
+- name: a lamp off in the morning is no night
+  why: "evening and night come from light in the evening and all off at night, this is neither"
+  automation:
+    id: a1
+    alias: Porch off at seven
+    triggers: [{trigger: time, at: "07:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.terrace_wall}
+  history:
+    - {lamp: light.terrace_wall, by: automation.porch_off_at_seven, at: "07:00", days: 7, "on": false}
+  expect:
+    - entity: automation.porch_off_at_seven
+      verdict: clash
+      learned: []

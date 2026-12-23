@@ -6,13 +6,13 @@ import logging
 from typing import Any
 
 import probatio as vol
-
 from homeassistant.components import websocket_api
 from homeassistant.components.light import LightEntityFeature
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
+from .backup import async_backup
 from .const import DOMAIN
 from .inventory import async_inventory
 from .names import name
@@ -22,6 +22,7 @@ from .store import ConflictError
 _LOGGER = logging.getLogger(__name__)
 CONFLICT = "conflict"
 INVALID = "invalid_settings"
+NOT_SAVED = "not_saved"
 PAGE = vol.All(str, vol.Match(r"^[a-z]{2,20}(:[a-z]{2,20})?\Z"))
 
 
@@ -39,15 +40,19 @@ def _saved(tars: Tars) -> dict[str, Any]:
         "settings": store.settings,
         "place": store.place,
         "undo": store.undo_label,
+        "others": tars.others.view(),
     }
 
 
 @websocket_api.websocket_command({vol.Required("type"): "tars/get"})
 @websocket_api.require_admin
-@callback
-def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+@websocket_api.async_response
+async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Everything the panel needs to begin."""
-    connection.send_result(msg["id"], {"inventory": async_inventory(hass), **_saved(_tars(hass))})
+    tars = _tars(hass)
+    inventory = async_inventory(hass)
+    inventory |= await tars.others.async_look(inventory)
+    connection.send_result(msg["id"], {"inventory": inventory, **_saved(tars)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "tars/subscribe"})
@@ -61,7 +66,14 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     def changed() -> None:
         connection.send_event(msg["id"], _saved(tars))
 
-    connection.subscriptions[msg["id"]] = tars.store.async_listen(changed)
+    stops = [tars.store.async_listen(changed), tars.others.async_listen(changed)]
+
+    @callback
+    def leave() -> None:
+        for stop in stops:
+            stop()
+
+    connection.subscriptions[msg["id"]] = leave
     connection.send_result(msg["id"])
 
 
@@ -87,6 +99,10 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         _LOGGER.warning("Settings refused at %s", "/".join(str(part) for part in error.path[:2]) or "the top")
         connection.send_error(msg["id"], INVALID, "The settings do not fit together")
         return
+    except HomeAssistantError:
+        connection.send_error(msg["id"], NOT_SAVED, "Home Assistant could not write the settings")
+        return
+    tars.others.follow(connection.user.id)
     connection.send_result(msg["id"], {"revision": tars.store.revision, "undo": tars.store.undo_label})
 
 
@@ -100,6 +116,7 @@ async def ws_undo(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     except ConflictError:
         connection.send_error(msg["id"], CONFLICT, "Somebody else saved in between")
         return
+    tars.others.follow(connection.user.id)
     connection.send_result(msg["id"], _saved(tars))
 
 
@@ -128,30 +145,26 @@ async def ws_start(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         return
     if settings["backup"] and not tars.store.started:
         try:
-            await _async_backup(hass)
-        except Exception as error:  # noqa: BLE001 - whatever went wrong, the person decides what happens now
+            await async_backup(hass)
+            tars.others.handover.note_backup()
+        except Exception as error:
             _LOGGER.warning("The backup before the start failed: %s", type(error).__name__)
             connection.send_error(msg["id"], "backup_failed", "The backup did not work")
             return
     await tars.store.async_set_place({**tars.store.place, "page": "done", "done": True})
+    tars.others.follow(connection.user.id)
     connection.send_result(msg["id"])
 
 
-async def _async_backup(hass: HomeAssistant) -> None:
-    """Home Assistant without its history, encrypted like all other backups if a key is set."""
-    from homeassistant.components.backup import async_get_manager  # noqa: PLC0415 - not everybody has it loaded
-
-    manager = async_get_manager(hass)
-    await manager.async_create_backup(
-        agent_ids=[next(iter(manager.local_backup_agents))],
-        include_addons=None,
-        include_all_addons=False,
-        include_database=False,
-        include_folders=None,
-        include_homeassistant=True,
-        name="TARS",
-        password=manager.config.data.create_backup.password,
-    )
+@websocket_api.websocket_command(
+    {vol.Required("type"): "tars/replace", vol.Required("found"): vol.All(str, vol.Length(min=1, max=255))}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_replace(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Once more, for one that did not work or was switched on again. The yes itself lies in the settings."""
+    ok = await _tars(hass).others.async_try_again(msg["found"], connection.user.id)
+    connection.send_result(msg["id"], {"ok": ok})
 
 
 @websocket_api.websocket_command(
@@ -166,21 +179,26 @@ async def ws_blink(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         for device in async_inventory(hass)["devices"]
         if device["kind"] == "light" and device["id"] in msg["devices"]
     ]
+    context = connection.context(msg)  # in the name of the person, so that history doesn't show a stranger
     for entity_id in entities:
         state = hass.states.get(entity_id)
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             continue
         if state.attributes.get(ATTR_SUPPORTED_FEATURES, 0) & LightEntityFeature.FLASH:
-            await hass.services.async_call("light", "turn_on", {ATTR_ENTITY_ID: entity_id, "flash": "short"})
+            await hass.services.async_call(
+                "light", "turn_on", {ATTR_ENTITY_ID: entity_id, "flash": "short"}, context=context
+            )
         else:
-            await hass.services.async_call("light", "toggle", {ATTR_ENTITY_ID: entity_id}, blocking=True)
-            hass.loop.call_later(0.9, _toggle_back, hass, entity_id)
+            await hass.services.async_call(
+                "light", "toggle", {ATTR_ENTITY_ID: entity_id}, blocking=True, context=context
+            )
+            hass.loop.call_later(0.9, _toggle_back, hass, entity_id, context)
     connection.send_result(msg["id"], {"lamps": len(entities)})
 
 
 @callback
-def _toggle_back(hass: HomeAssistant, entity_id: str) -> None:
-    hass.async_create_task(hass.services.async_call("light", "toggle", {ATTR_ENTITY_ID: entity_id}))
+def _toggle_back(hass: HomeAssistant, entity_id: str, context: Context) -> None:
+    hass.async_create_task(hass.services.async_call("light", "toggle", {ATTR_ENTITY_ID: entity_id}, context=context))
 
 
 @websocket_api.websocket_command({vol.Required("type"): "tars/test_message"})
@@ -200,5 +218,5 @@ async def ws_test_message(hass: HomeAssistant, connection: websocket_api.ActiveC
 
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    for command in (ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_blink, ws_test_message):
+    for command in (ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_replace, ws_blink, ws_test_message):
         websocket_api.async_register_command(hass, command)

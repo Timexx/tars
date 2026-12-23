@@ -1,0 +1,116 @@
+# "An automation with initial_state: true comes back after every restart. TARS sees this beforehand and says it."
+
+- name: comes back after a restart
+  why: "initial_state: true comes back after every restart"
+  automation:
+    id: a1
+    alias: Always on motion
+    initial_state: true
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.always_on_motion
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      returns: true
+      enabled: true
+
+- name: written as yes in the old way
+  why: "initial_state: true, written as YAML lets people write it"
+  automation:
+    id: a1
+    alias: Yes it returns
+    initial_state: yes
+    trigger: {platform: time, at: "23:00:00"}
+    action:
+      service: light.turn_off
+      entity_id: light.kitchen_ceiling
+  expect:
+    - entity: automation.yes_it_returns
+      verdict: clash
+      returns: true
+
+- name: no initial state
+  why: "the border: without initial_state the switch-off stays after a restart"
+  automation:
+    id: a1
+    alias: Plain restart
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.kitchen_ceiling}
+  expect:
+    - entity: automation.plain_restart
+      verdict: clash
+      returns: false
+
+- name: initial state false is off and stays off
+  why: "A disabled automation is listed as already off; initial_state false does not bring it back"
+  automation:
+    id: a1
+    alias: Off from the start
+    initial_state: false
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.kitchen_ceiling}
+  expect:
+    - entity: automation.off_from_the_start
+      verdict: "off"
+      match: null
+      enabled: false
+      returns: false
+
+- name: switched off by hand but it will return
+  why: "off now, and initial_state: true brings it back at the next restart; TARS says it"
+  automation:
+    id: a1
+    alias: Off for now
+    initial_state: true
+    triggers: [{trigger: state, entity_id: binary_sensor.kitchen_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_counter}
+  disabled: [a1]
+  expect:
+    - entity: automation.off_for_now
+      verdict: "off"
+      match: null
+      enabled: false
+      returns: true
+
+- name: an automation that does more and returns
+  why: "initial_state: true comes back, whatever the kind"
+  automation:
+    id: a1
+    alias: Returning message
+    initial_state: true
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+      - action: notify.family
+        data: {message: Door}
+  expect:
+    - entity: automation.returning_message
+      verdict: more
+      returns: true
+
+- name: a button automation that returns
+  why: "initial_state: true comes back, whatever the kind"
+  automation:
+    id: a1
+    alias: Returning button
+    initial_state: true
+    triggers: [{trigger: state, entity_id: input_button.good_night}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.returning_button
+      verdict: hand
+      returns: true
+      match: null

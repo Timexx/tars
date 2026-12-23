@@ -65,6 +65,7 @@ export class TarsPanel extends LitElement {
       if (!(await this.sync!.settled())) return "failed";
       try { await this.hass!.connection.sendMessagePromise({ type: "tars/start" }); return "ok"; } catch (e) { return (e as { code?: string })?.code === "backup_failed" ? "backup" : "failed"; }
     },
+    tryAgain: (found) => this.hass!.connection.sendMessagePromise<{ ok: boolean }>({ type: "tars/replace", found }).then((r) => r.ok, () => false),
     leave: () => this.leave(),
   };
   render() {

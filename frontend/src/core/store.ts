@@ -1,4 +1,4 @@
-import type { Inventory, Settings } from "./model";
+import type { Inventory, Settings, Standing } from "./model";
 import type { PageId } from "./flow";
 
 export interface Place {
@@ -10,6 +10,8 @@ export interface Place {
 /** Settings with undo. Every change is handed to `save` at once, so nothing depends on this browser tab. */
 export class Store extends EventTarget {
   private past: { s: Settings; label: string }[] = [];
+  /** how far each replacement really is, by the id of what was found */
+  standing: Record<string, Standing> = {};
   constructor(
     readonly inv: Inventory,
     public s: Settings,
@@ -40,6 +42,12 @@ export class Store extends EventTarget {
   /** Somebody else changed it. Older steps no longer fit, so they can't be undone here any more. */
   adopt(s: Settings) {
     this.s = s; this.past = [];
+    this.dispatchEvent(new CustomEvent("change", { detail: "" }));
+  }
+  /** News from Home Assistant about the replacements. */
+  stand(standing: Record<string, Standing>) {
+    if (JSON.stringify(standing) === JSON.stringify(this.standing)) return;
+    this.standing = standing;
     this.dispatchEvent(new CustomEvent("change", { detail: "" }));
   }
   go(place: Partial<Place>) {

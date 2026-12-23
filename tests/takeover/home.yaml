@@ -1,0 +1,441 @@
+# The invented home of the takeover cases. Sam and Robin live here.
+#
+# devices:  key -> one device. Cases name it as "device:<key>".
+# entities: entity_id -> one entity. It takes platform and area from its device.
+#   name        the name Home Assistant shows
+#   class       device class
+#   modes       supported colour modes of a lamp
+#   lamp        a socket with a lamp in it (TARS setting)
+#   optional    only there when a case lists it under "with"
+#   registry    false: only a state, no registry entry
+# Cases may write "uuid:<entity_id>" for the registry id of an entity.
+
+floors:
+  ground_floor: {name: Ground floor, level: 0}
+  upper_floor: {name: Upper floor, level: 1}
+  outside: {name: Outside, level: -1}
+
+areas:
+  living_room: {name: Living room, floor: ground_floor}
+  dining_room: {name: Dining room, floor: ground_floor}
+  kitchen: {name: Kitchen, floor: ground_floor}
+  hallway: {name: Hallway, floor: ground_floor}
+  bedroom: {name: Bedroom, floor: upper_floor}
+  study: {name: Study, floor: upper_floor}
+  bathroom: {name: Bathroom, floor: upper_floor}
+  terrace: {name: Terrace, floor: outside}
+
+labels: [Christmas, Night path]
+
+# actions of other integrations that automations here call
+services:
+  - notify.mobile_app_sam_phone
+  - notify.mobile_app_robin_phone
+  - notify.family
+
+devices:
+  # lamps
+  sofa_strip: {platform: hue, area: living_room, name: Sofa strip}
+  tv_strip: {platform: hue, area: living_room, name: TV strip}
+  reading_lamp: {platform: hue, area: living_room, name: Reading lamp}
+  arc_lamp: {platform: hue, area: living_room, name: Arc lamp}
+  fireplace_light: {platform: zha, area: living_room, name: Fire place light}
+  rauchglas_lampe: {platform: zha, area: living_room, name: Rauchglaslampe}
+  dining_pendant_left: {platform: hue, area: dining_room, name: Pendant left}
+  dining_pendant_right: {platform: hue, area: dining_room, name: Pendant right}
+  kitchen_ceiling: {platform: zha, area: kitchen, name: Kitchen ceiling}
+  kitchen_counter: {platform: wled, area: kitchen, name: Kitchen counter}
+  hallway_ceiling: {platform: hue, area: hallway, name: Hallway ceiling, labels: [night_path]}
+  hallway_wall: {platform: shelly, area: hallway, name: Hallway wall light}
+  bedside_left: {platform: hue, area: bedroom, name: Bedside left}
+  bedside_right: {platform: hue, area: bedroom, name: Bedside right}
+  bedroom_ceiling: {platform: hue, area: bedroom, name: Bedroom ceiling}
+  alarm_clock: {platform: matter, area: bedroom, name: Alarm clock}
+  desk_lamp: {platform: tasmota, area: study, name: Desk lamp}
+  study_ceiling: {platform: zha, area: study, name: Study ceiling}
+  bathroom_mirror: {platform: zha, area: bathroom, name: Bathroom mirror}
+  bathroom_ceiling: {platform: zha, area: bathroom, name: Bathroom ceiling}
+  terrace_wall: {platform: shelly, area: terrace, name: Terrace wall light}
+  terrace_lantern: {platform: tasmota, area: terrace, name: Gas lantern}
+  schlossgarten: {platform: zha, area: terrace, name: Schlossgarten Licht}
+  # sockets
+  fairy_lights: {platform: shelly, area: living_room, name: Fairy lights}
+  christmas_tree: {platform: shelly, area: living_room, name: Christmas tree}
+  tv_socket: {platform: shelly, area: living_room, name: TV socket}
+  standing_lamp_socket: {platform: tasmota, area: study, name: Socket 3}
+  coffee_machine: {platform: shelly, area: kitchen, name: Coffee machine}
+  waterbed: {platform: shelly, area: bedroom, name: Wasserbett}
+  # things that are not lamps
+  living_tv: {platform: androidtv_remote, area: living_room, name: TV}
+  kitchen_speaker: {platform: sonos, area: kitchen, name: Kitchen speaker}
+  living_thermostat: {platform: zha, area: living_room, name: Living room thermostat}
+  bedroom_ac: {platform: daikin, area: bedroom, name: Bedroom air conditioner}
+  bathroom_fan: {platform: zha, area: bathroom, name: Bathroom fan}
+  living_blind: {platform: zha, area: living_room, name: Living room blind}
+  bedroom_blind: {platform: zha, area: bedroom, name: Bedroom blind}
+  garage_door: {platform: shelly, area: terrace, name: Garage door}
+  robot: {platform: roborock, area: hallway, name: Robot vacuum}
+  front_door_lock: {platform: nuki, area: hallway, name: Front door lock}
+  hallway_siren: {platform: zha, area: hallway, name: Hallway siren}
+  home_alarm: {platform: alarmo, area: hallway, name: Home alarm}
+  # safety sensors
+  kitchen_smoke: {platform: zha, area: kitchen, name: Kitchen smoke detector}
+  kitchen_gas: {platform: zha, area: kitchen, name: Kitchen gas detector}
+  bathroom_leak: {platform: zha, area: bathroom, name: Washing machine leak sensor}
+  bedroom_co: {platform: zha, area: bedroom, name: Bedroom CO detector}
+  living_air: {platform: zha, area: living_room, name: Living room air sensor}
+  terrace_tamper: {platform: zha, area: terrace, name: Terrace sensor}
+  door_lock_contact: {platform: zha, area: hallway, name: Door bolt sensor}
+  hallway_smoke_detector: {platform: nest, area: hallway, name: Hallway smoke detector}
+  plant_sensor: {platform: mqtt, area: living_room, name: Plant sensor}
+  # motion, doors and light
+  hallway_motion: {platform: hue, area: hallway, name: Hallway motion sensor}
+  kitchen_motion: {platform: zha, area: kitchen, name: Kitchen motion sensor}
+  bathroom_presence: {platform: mqtt, area: bathroom, name: Bathroom presence sensor}
+  living_presence: {platform: mqtt, area: living_room, name: Living room presence sensor}
+  terrace_motion: {platform: shelly, area: terrace, name: Terrace motion sensor}
+  front_door: {platform: zha, area: hallway, name: Front door}
+  terrace_door: {platform: zha, area: living_room, name: Terrace door}
+  bedroom_window: {platform: zha, area: bedroom, name: Bedroom window}
+  smoker_balcony_door: {platform: zha, area: bedroom, name: Raucherbalkon Tür}
+  # remotes and buttons
+  hue_dimmer: {platform: hue, area: living_room, name: Hue dimmer switch, model: Hue dimmer switch}
+  ikea_remote: {platform: zha, area: bedroom, name: IKEA remote, manufacturer: IKEA of Sweden, model: TRADFRI remote control}
+  study_remote: {platform: mqtt, area: study, name: Study remote, manufacturer: IKEA, model: Remote control}
+  shelly_button: {platform: shelly, area: kitchen, name: Shelly button, model: Shelly Button1}
+  deconz_switch: {platform: deconz, area: living_room, name: Living room wall remote}
+  bedroom_button: {platform: matter, area: bedroom, name: Bedroom button}
+  doorbell: {platform: unifiprotect, area: hallway, name: Doorbell}
+  hall_wall_switch: {platform: shelly, area: hallway, name: Hallway wall switch}
+  kitchen_wall_switch: {platform: shelly, area: kitchen, name: Kitchen wall switch}
+  # other
+  sam_phone: {platform: mobile_app, name: Sam's phone}
+  hue_bridge: {platform: hue, name: Hue bridge}
+  living_room_hue_room: {platform: hue, area: living_room, name: Living room, service: true}
+  bedroom_hue_room: {platform: hue, area: bedroom, name: Bedroom, service: true}
+  evening_hue_zone: {platform: hue, name: Evening zone, service: true}
+
+entities:
+  # ------------------------------------------------------------- lamps
+  light.sofa_strip: {device: sofa_strip, name: Sofa strip, modes: [color_temp, xy]}
+  light.tv_strip: {device: tv_strip, name: TV strip, modes: [color_temp, xy]}
+  light.reading_lamp: {device: reading_lamp, name: Reading lamp, modes: [color_temp, xy]}
+  light.arc_lamp: {device: arc_lamp, name: Arc lamp, modes: [color_temp, xy]}
+  light.fireplace_light: {device: fireplace_light, name: Fire place light, modes: [brightness]}
+  light.rauchglas_lampe: {device: rauchglas_lampe, name: Rauchglaslampe, modes: [brightness]}
+  light.dining_pendant_left: {device: dining_pendant_left, name: Pendant left, modes: [color_temp]}
+  light.dining_pendant_right: {device: dining_pendant_right, name: Pendant right, modes: [color_temp]}
+  light.kitchen_ceiling: {device: kitchen_ceiling, name: Kitchen ceiling, modes: [brightness]}
+  light.kitchen_counter: {device: kitchen_counter, name: Kitchen counter, modes: [rgb]}
+  light.hallway_ceiling: {device: hallway_ceiling, name: Hallway ceiling, modes: [color_temp]}
+  light.hallway_wall: {device: hallway_wall, name: Hallway wall light, modes: [onoff]}
+  light.bedside_left: {device: bedside_left, name: Bedside left, modes: [color_temp, xy]}
+  light.bedside_right: {device: bedside_right, name: Bedside right, modes: [color_temp, xy]}
+  light.bedroom_ceiling: {device: bedroom_ceiling, name: Bedroom ceiling, modes: [color_temp]}
+  light.alarm_clock: {device: alarm_clock, name: Alarm clock, modes: [color_temp]}
+  light.desk_lamp: {device: desk_lamp, name: Desk lamp, modes: [color_temp]}
+  light.study_ceiling: {device: study_ceiling, name: Study ceiling, modes: [brightness]}
+  light.bathroom_mirror: {device: bathroom_mirror, name: Bathroom mirror, modes: [color_temp], labels: [night_path]}
+  light.bathroom_ceiling: {device: bathroom_ceiling, name: Bathroom ceiling, modes: [brightness]}
+  light.terrace_wall: {device: terrace_wall, name: Terrace wall light, modes: [onoff]}
+  light.terrace_lantern: {device: terrace_lantern, name: Gas lantern, modes: [brightness], labels: [christmas]}
+  light.schlossgarten: {device: schlossgarten, name: Schlossgarten Licht, modes: [brightness]}
+
+  # ------------------------------------------------------------- Hue rooms, zone and their scenes
+  light.living_room:
+    device: living_room_hue_room
+    name: Living room
+    modes: [color_temp, xy]
+    translation_key: hue_grouped_light
+    attributes:
+      is_hue_group: true
+      hue_type: room
+      hue_scenes: [Relax]
+      lights: [Sofa strip, TV strip, Reading lamp, Arc lamp]
+      entity_id: [light.sofa_strip, light.tv_strip, light.reading_lamp, light.arc_lamp]
+      dynamics: false
+  light.bedroom:
+    device: bedroom_hue_room
+    name: Bedroom
+    modes: [color_temp, xy]
+    translation_key: hue_grouped_light
+    attributes:
+      is_hue_group: true
+      hue_type: room
+      hue_scenes: [Sunrise]
+      lights: [Bedside left, Bedside right, Bedroom ceiling]
+      entity_id: [light.bedside_left, light.bedside_right, light.bedroom_ceiling]
+      dynamics: false
+  light.evening_zone:
+    device: evening_hue_zone
+    name: Evening zone
+    modes: [color_temp, xy]
+    translation_key: hue_grouped_light
+    attributes:
+      is_hue_group: true
+      hue_type: zone
+      hue_scenes: [Dinner]
+      lights: [Arc lamp, Pendant left, Pendant right]
+      entity_id: [light.arc_lamp, light.dining_pendant_left, light.dining_pendant_right]
+      dynamics: false
+  scene.living_room_relax:
+    device: living_room_hue_room
+    name: Living room Relax
+    attributes: {group_name: Living room, group_type: room, name: Relax, brightness: 144, is_dynamic: false}
+    state: unknown
+  scene.bedroom_sunrise:
+    device: bedroom_hue_room
+    name: Bedroom Sunrise
+    attributes: {group_name: Bedroom, group_type: room, name: Sunrise, brightness: 200, is_dynamic: false}
+    state: unknown
+  scene.evening_zone_dinner:
+    device: evening_hue_zone
+    name: Evening zone Dinner
+    attributes: {group_name: Evening zone, group_type: zone, name: Dinner, brightness: 120, is_dynamic: false}
+    state: unknown
+
+  # ------------------------------------------------------------- sockets
+  switch.fairy_lights: {device: fairy_lights, name: Fairy lights, class: outlet, lamp: true, labels: [christmas]}
+  switch.christmas_tree: {device: christmas_tree, name: Christmas tree, class: outlet, lamp: true, labels: [christmas]}
+  switch.study_standing_lamp: {device: standing_lamp_socket, name: Socket 3, class: outlet, lamp: true}
+  switch.tv_socket: {device: tv_socket, name: TV socket, class: outlet}
+  switch.coffee_machine: {device: coffee_machine, name: Coffee machine, class: outlet}
+  switch.waterbed: {device: waterbed, name: Wasserbett, class: outlet}
+
+  # ------------------------------------------------------------- things that are not lamps
+  media_player.living_tv: {device: living_tv, name: TV, class: tv}
+  media_player.kitchen_speaker: {device: kitchen_speaker, name: Kitchen speaker, class: speaker}
+  climate.living_thermostat: {device: living_thermostat, name: Living room thermostat, state: heat}
+  climate.bedroom_ac: {device: bedroom_ac, name: Bedroom air conditioner}
+  fan.bathroom_fan: {device: bathroom_fan, name: Bathroom fan}
+  cover.living_blind: {device: living_blind, name: Living room blind, class: blind, state: open}
+  cover.bedroom_blind: {device: bedroom_blind, name: Bedroom blind, class: blind, state: closed}
+  cover.garage_door: {device: garage_door, name: Garage door, class: garage, state: closed}
+  vacuum.robot: {device: robot, name: Robot vacuum, state: docked}
+  lock.front_door: {device: front_door_lock, name: Front door lock, state: locked}
+  siren.hallway_siren: {device: hallway_siren, name: Hallway siren}
+  alarm_control_panel.home_alarm: {device: home_alarm, name: Home alarm, state: disarmed}
+  tts.speech: {platform: wyoming, name: Speech, state: unknown}
+  calendar.family: {platform: local_calendar, name: Family}
+
+  # ------------------------------------------------------------- safety sensors
+  binary_sensor.kitchen_smoke: {device: kitchen_smoke, name: Kitchen smoke, class: smoke}
+  binary_sensor.kitchen_gas: {device: kitchen_gas, name: Kitchen gas, class: gas}
+  binary_sensor.bathroom_leak: {device: bathroom_leak, name: Washing machine leak, class: moisture}
+  binary_sensor.bedroom_co: {device: bedroom_co, name: Bedroom carbon monoxide, class: carbon_monoxide}
+  sensor.living_co: {device: living_air, name: Living room CO, class: carbon_monoxide, unit: ppm, state: "1"}
+  sensor.living_co2: {device: living_air, name: Living room CO2, class: carbon_dioxide, unit: ppm, state: "600"}
+  binary_sensor.terrace_tamper: {device: terrace_tamper, name: Terrace sensor tamper, class: tamper}
+  binary_sensor.door_bolt: {device: door_lock_contact, name: Door bolt, class: lock}
+  binary_sensor.hallway_smoke_detector_smoke: {device: hallway_smoke_detector, name: Hallway smoke detector smoke, class: smoke}
+  binary_sensor.hallway_smoke_detector_occupancy:
+    {device: hallway_smoke_detector, name: Hallway smoke detector occupancy, class: occupancy}
+  sensor.plant_moisture: {device: plant_sensor, name: Plant soil moisture, class: moisture, unit: "%", state: "35"}
+  sensor.water_meter: {platform: mqtt, name: Water meter, class: water, unit: L, state: "1200"}
+
+  # ------------------------------------------------------------- motion, doors, brightness
+  binary_sensor.hallway_motion: {device: hallway_motion, name: Hallway motion, class: motion}
+  sensor.hallway_illuminance: {device: hallway_motion, name: Hallway illuminance, class: illuminance, unit: lx, state: "9"}
+  binary_sensor.kitchen_motion: {device: kitchen_motion, name: Kitchen motion, class: motion}
+  binary_sensor.bathroom_occupancy: {device: bathroom_presence, name: Bathroom occupancy, class: occupancy}
+  binary_sensor.living_occupancy: {device: living_presence, name: Living room occupancy, class: occupancy}
+  sensor.living_illuminance: {device: living_presence, name: Living room illuminance, class: illuminance, unit: lx, state: "40"}
+  binary_sensor.terrace_motion: {device: terrace_motion, name: Terrace motion, class: motion}
+  binary_sensor.front_door: {device: front_door, name: Front door, class: door}
+  binary_sensor.terrace_door: {device: terrace_door, name: Terrace door, class: door}
+  binary_sensor.bedroom_window: {device: bedroom_window, name: Bedroom window, class: window}
+  binary_sensor.smoker_balcony_door: {device: smoker_balcony_door, name: Raucherbalkon Tür, class: door}
+  binary_sensor.workday_sensor: {platform: workday, name: Workday sensor, state: "on"}
+
+  # ------------------------------------------------------------- remotes, buttons, wall switches
+  event.hue_dimmer_button_1: {device: hue_dimmer, name: Hue dimmer switch Button 1, class: button, state: unknown}
+  event.hue_dimmer_button_4: {device: hue_dimmer, name: Hue dimmer switch Button 4, class: button, state: unknown}
+  sensor.ikea_remote_battery: {device: ikea_remote, name: IKEA remote battery, class: battery, unit: "%", state: "80"}
+  sensor.study_remote_action: {device: study_remote, name: Study remote action, state: ""}
+  sensor.study_remote_battery: {device: study_remote, name: Study remote battery, class: battery, unit: "%", state: "90"}
+  event.shelly_button: {device: shelly_button, name: Shelly button, class: button, state: unknown}
+  sensor.deconz_switch_battery: {device: deconz_switch, name: Wall remote battery, class: battery, unit: "%", state: "70"}
+  event.bedroom_button: {device: bedroom_button, name: Bedroom button, class: button, state: unknown}
+  event.doorbell: {device: doorbell, name: Doorbell, class: doorbell, state: unknown}
+  switch.hall_wall_switch: {device: hall_wall_switch, name: Hallway wall switch, class: switch}
+  binary_sensor.kitchen_wall_switch_input: {device: kitchen_wall_switch, name: Kitchen wall switch input}
+
+  # ------------------------------------------------------------- helpers
+  input_button.good_night: {platform: input_button, name: Good night, state: unknown}
+  input_button.gassi: {platform: input_button, name: Gassi, state: unknown}
+  input_boolean.movie_mode: {platform: input_boolean, name: Movie mode}
+  input_boolean.guest_mode: {platform: input_boolean, name: Guest mode}
+  input_datetime.wake_time:
+    {platform: input_datetime, name: Wake time, state: "06:30:00", attributes: {has_date: false, has_time: true}}
+  input_select.house_mode:
+    {platform: input_select, name: House mode, state: Home, attributes: {options: [Home, Night, Cinema]}}
+  input_number.hallway_brightness: {platform: input_number, name: Hallway brightness, state: "60.0"}
+  input_text.next_action: {platform: input_text, name: Next action, state: light.turn_on}
+  timer.stairs: {platform: timer, name: Stairs, state: idle}
+  schedule.evening_lights: {platform: schedule, name: Evening lights}
+
+  # ------------------------------------------------------------- people and phones
+  person.sam: {platform: person, name: Sam, state: home}
+  person.robin: {platform: person, name: Robin, state: not_home}
+  zone.home: {registry: false, name: Home, state: "1"}
+  zone.work: {registry: false, name: Work, state: "0"}
+  sun.sun: {registry: false, name: Sun, state: above_horizon, attributes: {elevation: 35.0}}
+  sensor.sam_phone_next_alarm:
+    {device: sam_phone, name: Sam's phone next alarm, class: timestamp, state: "2026-06-11T06:30:00+02:00"}
+
+  # ------------------------------------------------------------- only when a case asks for them
+  switch.automation_wake_up:
+    optional: true
+    state: "on"
+    device: hue_bridge
+    name: "Automation: Wake up"
+    class: switch
+    category: config
+  switch.automation_go_to_sleep:
+    optional: true
+    state: "off"
+    device: hue_bridge
+    name: "Automation: Go to sleep"
+    class: switch
+    category: config
+  switch.automation_mimic_presence:
+    optional: true
+    state: "off"
+    device: hue_bridge
+    name: "Automation: Mimic presence"
+    class: switch
+    category: config
+  switch.hallway_motion_sensor_enabled:
+    optional: true
+    state: "on"
+    device: hallway_motion
+    name: Hallway motion sensor Motion sensor enabled
+    original_name: Motion sensor enabled
+    translation_key: motion_sensor_enabled
+    class: switch
+    category: config
+  switch.adaptive_lighting_living_room:
+    optional: true
+    state: "on"
+    platform: adaptive_lighting
+    name: "Adaptive Lighting: Living room"
+  switch.adaptive_lighting_sleep_mode_living_room:
+    optional: true
+    state: "off"
+    platform: adaptive_lighting
+    name: "Adaptive Lighting Sleep Mode: Living room"
+  switch.adaptive_lighting_bedroom:
+    optional: true
+    state: "off"
+    platform: adaptive_lighting
+    name: "Adaptive Lighting: Bedroom"
+  switch.flux:
+    optional: true
+    state: "on"
+    platform: flux
+    name: Flux
+
+# light groups made as helpers (integration group, platform light)
+light_groups:
+  light.living_room_lights:
+    name: Living room lights
+    members: [light.sofa_strip, light.tv_strip, light.reading_lamp, light.arc_lamp, light.fireplace_light]
+  light.reading_corner:
+    name: Reading corner
+    members: [light.reading_lamp, light.arc_lamp]
+  light.downstairs:  # a group in a group
+    name: Downstairs
+    members: [light.living_room_lights, light.kitchen_ceiling]
+
+# old style groups of the `group:` integration
+groups:
+  group.night_lights:
+    name: Night lights
+    members: [light.hallway_ceiling, switch.fairy_lights]
+  group.all_night:
+    name: All night
+    members: [group.night_lights, light.terrace_wall]
+
+# Names for lists that cases expect, written out by hand. A case writes "$name".
+lamp_sets:
+  every_light:  # every lamp of the light domain, sockets are not in it
+    - light.sofa_strip
+    - light.tv_strip
+    - light.reading_lamp
+    - light.arc_lamp
+    - light.fireplace_light
+    - light.rauchglas_lampe
+    - light.dining_pendant_left
+    - light.dining_pendant_right
+    - light.kitchen_ceiling
+    - light.kitchen_counter
+    - light.hallway_ceiling
+    - light.hallway_wall
+    - light.bedside_left
+    - light.bedside_right
+    - light.bedroom_ceiling
+    - light.alarm_clock
+    - light.desk_lamp
+    - light.study_ceiling
+    - light.bathroom_mirror
+    - light.bathroom_ceiling
+    - light.terrace_wall
+    - light.terrace_lantern
+    - light.schlossgarten
+  living_area_lights:
+    - light.sofa_strip
+    - light.tv_strip
+    - light.reading_lamp
+    - light.arc_lamp
+    - light.fireplace_light
+    - light.rauchglas_lampe
+  living_group:
+    - light.sofa_strip
+    - light.tv_strip
+    - light.reading_lamp
+    - light.arc_lamp
+    - light.fireplace_light
+  living_hue_room:
+    - light.sofa_strip
+    - light.tv_strip
+    - light.reading_lamp
+    - light.arc_lamp
+  bedroom_hue_room:
+    - light.bedside_left
+    - light.bedside_right
+    - light.bedroom_ceiling
+  evening_zone:
+    - light.arc_lamp
+    - light.dining_pendant_left
+    - light.dining_pendant_right
+  upper_floor_lights:
+    - light.bedside_left
+    - light.bedside_right
+    - light.bedroom_ceiling
+    - light.alarm_clock
+    - light.desk_lamp
+    - light.study_ceiling
+    - light.bathroom_mirror
+    - light.bathroom_ceiling
+
+# The settings of TARS for this home, on top of tests/shared/settings.json. Entity ids stand for registry ids.
+settings:
+  options:
+    motion:
+      rooms: [living_room, kitchen, hallway, bathroom, terrace]
+      minutes: 4
+    wake:
+      room: bedroom
+      lamps: [light.bedside_left, light.bedside_right]
+    timer:
+      devices: [switch.tv_socket]
+    climate:
+      rooms: [living_room, bedroom]
+      from: 40
+      to: 60
+    simulation:
+      lamps: [light.sofa_strip]
+    guard:
+      sensors: [binary_sensor.front_door, binary_sensor.hallway_motion]
+      robot: true
+      calm: 10

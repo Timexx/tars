@@ -24,7 +24,8 @@ export type GroupSource = "hue_room" | "hue_zone" | "light_group";
  * hand, safety, off: stay as they are · other: something outside Home Assistant
  */
 export type Verdict = "clash" | "more" | "unsure" | "hand" | "safety" | "off" | "other";
-export type Match = { by: "motion" } | { by: "wake" } | { by: "phase"; phase: Phase };
+/** `until`: it also switches off, at the beginning of that one */
+export type Match = { by: "motion" } | { by: "wake" } | { by: "phase"; phase: Phase; until?: Phase };
 export interface Found {
   id: string;
   name: string;
@@ -42,6 +43,8 @@ export interface Found {
   runs?: number;
   /** is on again after every restart */
   returns?: boolean;
+  /** changes with every change of the automation */
+  fingerprint?: string;
 }
 /** What this home already does, taken over as a suggestion. `from` is the name people know it by. */
 export type Learned = { from: string } & (
@@ -60,9 +63,11 @@ export interface Inventory {
   people: { id: string; name: string; phone?: "ios" | "android" }[];
   found: Found[];
   learned: Learned[];
+  /** TARS couldn't read what else switches the light. That must never look like "nothing". */
+  blind?: boolean;
   /** a Hue Bridge is connected to Home Assistant */
   hue: boolean;
-  /** what the network looks like, for the guest remote */
+  /** what the network looks like, for the secure guest access */
   outside: { https: boolean; proxy: boolean };
 }
 
@@ -96,10 +101,14 @@ export interface Placed {
 export const LEVELS = ["danger", "urgent", "normal", "quiet"] as const;
 export type Level = (typeof LEVELS)[number];
 
+/** How far a replacement really is, told by Home Assistant. Nothing here: it has not begun. */
+export type Standing = { now: "switching" | "replaced" | "restoring" | "on_again" | "changed" | "gone" | "failed"; problem?: string };
 export interface Decision {
   do: "keep" | "replace";
   /** confirmed although TARS has nothing that does the same */
   alone?: boolean;
+  /** the fingerprint of what the person saw. If it is another one by now, nothing is switched off. */
+  seen?: string;
   /** lamps the person named because TARS couldn't read them */
   lamps?: string[];
   /** what was switched on in TARS for this, so that it can be taken back */
@@ -296,11 +305,14 @@ export function missing(f: Feature, inv: Inventory): "sensors" | "air" | "plug" 
 
 /** Only these can be decided about. By hand, safety and what is off already are never touched. */
 export const canDecide = (f: Found) => f.verdict === "clash" || f.verdict === "more" || f.verdict === "unsure" || f.verdict === "other";
+/** The time of the day it would need, if that was left out */
+export const leftOut = (s: Settings, m: { phase: Phase; until?: Phase }) =>
+  [m.phase, m.until].find((p) => p && (s.house.skip.work.includes(p) || s.house.skip.free.includes(p)));
 /** Whether TARS does the same right now: "off" = it could, but is switched off · "skipped" = the time of the day was left out */
 export type Cover = "yes" | "off" | "skipped" | "none";
 export function cover(inv: Inventory, s: Settings, f: Found): Cover {
   if (!f.match || f.verdict === "unsure" || f.verdict === "other") return "none";
-  if (f.match.by === "phase") return s.house.skip.work.includes(f.match.phase) || s.house.skip.free.includes(f.match.phase) ? "skipped" : "yes";
+  if (f.match.by === "phase") return leftOut(s, f.match) ? "skipped" : "yes";
   const rooms = f.lamps.map((id) => roomOf(s, id));
   if (!rooms.length || rooms.some((r) => !r || !s.rooms.some((x) => x.id === r))) return "none";
   if (f.match.by === "motion") {
@@ -317,7 +329,7 @@ export const needsSecond = (inv: Inventory, s: Settings, f: Found) =>
 /** Says yes to exactly this one. What TARS needs for it is switched on along with it. */
 export function takeOver(inv: Inventory, s: Settings, f: Found, alone = false) {
   if (!canDecide(f)) return;
-  const d: Decision = { do: "replace", lamps: s.others[f.id]?.lamps };
+  const d: Decision = { do: "replace", seen: f.fingerprint, lamps: s.others[f.id]?.lamps };
   if (cover(inv, s, f) === "off") {
     const by = f.match!.by as "motion" | "wake", rooms = [...new Set(f.lamps.map((id) => roomOf(s, id)!))];
     d.brought = { feature: s.features[by] ? undefined : by };
@@ -338,11 +350,14 @@ export function keep(s: Settings, f: Found) {
   }
   s.others[f.id] = { do: "keep", lamps };
 }
-/** What really happens at the start. "waiting": confirmed, but TARS doesn't do the same any more, so it stays on. */
-export function outcome(inv: Inventory, s: Settings, f: Found): "keep" | "replace" | "waiting" {
+/** What really happens at the start. "waiting": confirmed, but TARS doesn't do the same any more, so it stays on.
+ *  "changed": it is not what the person said yes to any more. */
+export function outcome(inv: Inventory, s: Settings, f: Found): "keep" | "replace" | "waiting" | "changed" {
   const d = s.others[f.id];
   if (!d || d.do === "keep" || !canDecide(f)) return "keep";
-  return f.verdict === "other" || d.alone || cover(inv, s, f) === "yes" ? "replace" : "waiting";
+  if (f.verdict === "other") return "replace";
+  if (d.seen !== f.fingerprint) return "changed";
+  return d.alone || cover(inv, s, f) === "yes" ? "replace" : "waiting";
 }
 /** Others that stay on and switch some of the same lamps. There TARS stays out, even if this one is replaced. */
 export const rivals = (inv: Inventory, s: Settings, f: Found) => {

@@ -1,0 +1,275 @@
+# "a template is not evaluated. Entity names inside it are a hint, never proof."
+# "only a hint, or a template | lamp was switched by it -> certain for this lamp, others stay open"
+# "only a hint, or a template | nothing -> unsure: TARS asks"
+
+- name: the lamp is a template
+  why: "only a hint, nothing happened: unsure"
+  automation:
+    id: a1
+    alias: Template lamp
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: "{{ 'light.desk_lamp' }}"}
+  expect:
+    - entity: automation.template_lamp
+      verdict: unsure
+      lamps: []
+
+- name: the lamp is a template and history shows it
+  why: "only a template, lamp was switched by it: certain for this lamp, others stay open"
+  automation:
+    id: a1
+    alias: Template lamp seen
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: "{{ 'light.desk_lamp' if is_state('person.sam', 'home') else 'light.study_ceiling' }}"}
+  history:
+    - {lamp: light.desk_lamp, by: automation.template_lamp_seen, at: "18:30", days: 5}
+  expect:
+    - entity: automation.template_lamp_seen
+      verdict: unsure
+      lamps: [light.desk_lamp]
+
+- name: the template shows nothing about lamps but history does
+  why: "a template, lamp was switched by it: certain for these lamps, others stay open"
+  automation:
+    id: a1
+    alias: Whatever is on goes off
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: >
+            {{ states.light | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}
+  history:
+    - {lamp: light.sofa_strip, by: automation.whatever_is_on_goes_off, at: "-1d 23:00", "on": false}
+    - {lamp: light.kitchen_counter, by: automation.whatever_is_on_goes_off, at: "-2d 23:00", "on": false}
+  expect:
+    - entity: automation.whatever_is_on_goes_off
+      verdict: unsure
+      lamps: [light.sofa_strip, light.kitchen_counter]
+
+- name: the whole target is a template
+  why: "Reading: template for the whole target"
+  automation:
+    id: a1
+    alias: Target template
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: "{{ {'entity_id': 'light.desk_lamp'} }}"
+  expect:
+    - entity: automation.target_template
+      verdict: unsure
+      lamps: []
+
+- name: data_template of old forum posts
+  why: "a template for the lamp, in the old spelling with data_template"
+  automation:
+    id: a1
+    alias: Old template
+    trigger:
+      - platform: state
+        entity_id: [binary_sensor.hallway_motion, binary_sensor.kitchen_motion]
+        to: "on"
+    action:
+      - service: light.turn_on
+        data_template:
+          entity_id: >-
+            {% if trigger.entity_id == 'binary_sensor.hallway_motion' %}light.hallway_ceiling{% else %}light.kitchen_ceiling{% endif %}
+  expect:
+    - entity: automation.old_template
+      verdict: unsure
+      lamps: []
+
+- name: the lamps of the trigger
+  why: "a template is not evaluated: which lamps the trigger names is for the person to say"
+  automation:
+    id: a1
+    alias: Off after an hour
+    triggers:
+      - trigger: state
+        entity_id: [light.desk_lamp, light.study_ceiling]
+        to: "on"
+        for: {hours: 1}
+    actions:
+      - action: light.turn_off
+        target: {entity_id: "{{ trigger.entity_id }}"}
+  expect:
+    - entity: automation.off_after_an_hour
+      verdict: unsure
+      lamps: []
+
+- name: area_entities in a template
+  why: "a template is not evaluated, even when it is easy to guess"
+  automation:
+    id: a1
+    alias: Kitchen template
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: "{{ area_entities('kitchen') | select('match', 'light.') | list }}"}
+  expect:
+    - entity: automation.kitchen_template
+      verdict: unsure
+      lamps: []
+
+- name: expand a group in a template
+  why: "a template is not evaluated; the group name inside is only a hint"
+  automation:
+    id: a1
+    alias: Expand template
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: "{{ expand('light.living_room_lights') | map(attribute='entity_id') | list }}"}
+  expect:
+    - entity: automation.expand_template
+      verdict: unsure
+      lamps: []
+
+- name: an area that is a template
+  why: "a template for the target: nothing is certain"
+  automation:
+    id: a1
+    alias: Area template
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {area_id: "{{ 'kitchen' if is_state('person.sam', 'home') else 'study' }}"}
+  expect:
+    - entity: automation.area_template
+      verdict: unsure
+      lamps: []
+
+- name: one lamp written and one templated
+  why: "lamp is named: certain. The template stays open, so not every lamp is certain."
+  automation:
+    id: a1
+    alias: Half written
+    variables:
+      second: light.tv_strip
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+      - action: light.turn_on
+        target: {entity_id: "{{ second }}"}
+  expect:
+    - entity: automation.half_written
+      verdict: unsure
+      lamps: [light.sofa_strip]
+
+- name: the action itself is a template
+  why: "Reading: template for the action. If TARS can't tell what something does, it says so."
+  automation:
+    id: a1
+    alias: Unknown action
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: "{{ states('input_text.next_action') }}"
+        target: {entity_id: light.desk_lamp}
+  expect:
+    - entity: automation.unknown_action
+      verdict: unsure
+
+- name: on or off chosen by a template with service_template
+  why: "Reading: template for the action, old spelling"
+  automation:
+    id: a1
+    alias: Template service
+    trigger: {platform: state, entity_id: binary_sensor.front_door}
+    action:
+      - service_template: >
+          {% if trigger.to_state.state == 'on' %} light.turn_on {% else %} homeassistant.toggle {% endif %}
+        entity_id: light.hallway_ceiling
+  expect:
+    - entity: automation.template_service
+      verdict: unsure
+
+- name: a template for the brightness leaves the lamp certain
+  why: "lamp is named: certain. Templates in values change nothing about which lamp."
+  automation:
+    id: a1
+    alias: Template brightness
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+        data:
+          brightness_pct: "{{ states('input_number.hallway_brightness') | int(50) }}"
+          transition: "{{ 1 if now().hour > 7 else 5 }}"
+  expect:
+    - entity: automation.template_brightness
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      also: 0
+
+- name: a template condition leaves the lamp certain
+  why: "the lamp is written down; a condition switches nothing"
+  automation:
+    id: a1
+    alias: Template condition
+    triggers: [{trigger: time, at: "18:30:00"}]
+    conditions:
+      - "{{ is_state('person.sam', 'home') or is_state('person.robin', 'home') }}"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.template_condition
+      verdict: clash
+      lamps: [light.arc_lamp]
+      match: {by: phase, phase: evening}
+
+- name: a template delay leaves the lamp certain
+  why: "the lamp is written down; how long it waits does not matter for the lamp"
+  automation:
+    id: a1
+    alias: Random delay
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - delay: "00:{{ '%02d' % (range(1, 30) | random) }}:00"
+      - action: light.turn_on
+        target: {entity_id: light.schlossgarten}
+  expect:
+    - entity: automation.random_delay
+      verdict: clash
+      lamps: [light.schlossgarten]
+
+- name: a template text in a message is just a message
+  why: "Does more: besides light it sends a message"
+  automation:
+    id: a1
+    alias: Door message text
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+      - action: notify.mobile_app_sam_phone
+        data:
+          message: "{{ state_attr('binary_sensor.front_door', 'friendly_name') }} opened at {{ now().strftime('%H:%M') }}"
+  expect:
+    - entity: automation.door_message_text
+      verdict: more
+      lamps: [light.hallway_wall]
+      also: 1
+
+- name: a templated lamp and a message
+  why: "Does more needs every lamp to be certain. If one stays unknown, two could switch it, so it is unsure"
+  automation:
+    id: a1
+    alias: Template lamp and message
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: "{{ 'light.desk_lamp' }}"}
+      - action: notify.mobile_app_sam_phone
+        data: {message: Light is on}
+  expect:
+    - entity: automation.template_lamp_and_message
+      verdict: unsure
+      lamps: []

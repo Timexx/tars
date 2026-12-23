@@ -26,6 +26,7 @@ VALID: dict[str, dict[str, Any]] = {
     "tars/undo": {"revision": 0},
     "tars/place": {"page": "rooms"},
     "tars/start": {},
+    "tars/replace": {"found": "automation.demo"},
     "tars/blink": {"devices": ["light.demo"]},
     "tars/test_message": {},
 }
@@ -167,7 +168,7 @@ async def test_without_the_backup_nothing_starts(
         if not works:
             raise OSError("disk full")
 
-    monkeypatch.setattr(websocket, "_async_backup", backup)
+    monkeypatch.setattr(websocket, "async_backup", backup)
     settings["backup"] = True
     await panel.ask("tars/save", settings=settings, revision=0)
     assert await panel.ask("tars/start") == (None if works else "backup_failed")

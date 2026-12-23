@@ -29,6 +29,11 @@ REMINDER = {
     "de": ("Einrichtung von TARS fortsetzen", "TARS merkt sich jeden Schritt. [Hier geht es weiter](/tars)"),
 }
 
+LOST = {
+    "en": ("Please have a look", "TARS had replaced these and couldn't switch them on again: {}"),
+    "de": ("Bitte sieh kurz nach", "Diese hatte TARS abgelöst und konnte sie nicht wieder einschalten: {}"),
+}
+
 
 def _fingerprint() -> str:
     """Changes with every new build, so no browser and no proxy shows an old one."""
@@ -78,3 +83,11 @@ def async_show(hass: HomeAssistant, store: SettingsStore, module: str) -> None:
 def async_hide(hass: HomeAssistant) -> None:
     frontend.async_remove_panel(hass, DOMAIN, warn_if_unknown=False)
     persistent_notification.async_dismiss(hass, NOTICE)
+
+
+@callback
+def async_tell_lost(hass: HomeAssistant, store: SettingsStore, names: list[str]) -> None:
+    """Name what TARS had switched off and could not bring back, because somebody has to know."""
+    if names:
+        title, message = LOST[store.language or "en"]
+        persistent_notification.async_create(hass, message.format(", ".join(names)), title, f"{DOMAIN}_lost")

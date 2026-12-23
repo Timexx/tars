@@ -47,12 +47,14 @@ out which lamps are meant:
 
 **2. What really happened.** Every change in Home Assistant carries its origin. From the last ten days of history and from
 then on live, TARS sees which automation changed which lamp, even with templates. It also sees changes that belong to
-nobody it knows: "Something else switches this lamp, mostly around 22:00."
+nobody it knows: "Something else switches this lamp, mostly around 22:00." TARS signs its own changes (event `tars_switched`),
+so it never takes itself for a stranger. If history is missing or incomplete, nothing is concluded from it.
 
 | Written | Happened | Result |
 |---|---|---|
 | lamp is named | same lamp | **certain** |
 | lamp is named | never ran in ten days | **certain**, with "hasn't run lately" |
+| lamp is named | another lamp too | **unsure**, with both lamps: it does more than TARS understands |
 | only a hint, or a template | lamp was switched by it | **certain** for this lamp, others stay open |
 | only a hint, or a template | nothing | **unsure**: TARS asks |
 | nothing | unknown origin | **something else**: TARS names lamp and time |
@@ -63,12 +65,12 @@ Checked in this order, the first match counts:
 
 | # | Kind | Recognised by | What TARS offers |
 |---|---|---|---|
-| 1 | **Safety** | trigger or condition with smoke, gas, water, carbon monoxide, tamper, alarm panel, siren, lock; action on siren, lock or alarm | nothing. "Stays on." |
+| 1 | **Safety** | trigger or condition with smoke, gas, water (meters too), carbon monoxide, tamper, alarm panel, siren, lock; action on siren, lock or alarm | nothing. "Stays on." |
 | 2 | **By hand** | every trigger is a button, remote, switch, dimmer, voice or dashboard | nothing. "Stays as it is. What you switch by hand always comes first." |
-| 3 | **Does more** | besides light it moves a cover, sends a message, heats, plays music … | keep, or switch off after a second question that names everything that would stop |
+| 3 | **Does more** | every lamp is certain, and besides light it moves a cover, sends a message, heats, plays music … | keep, or switch off after a second question that names everything that would stop |
 | 4 | **In the way** | only light, and every lamp is certain | TARS takes over, with the function that does the same |
-| 5 | **Partly by hand** | buttons and automatic triggers in one | like 3. The second question names the buttons |
-| 6 | **Unsure** | anything else | keep, or look at it together: the person names the lamps, TARS leaves them alone. Switching off only after a second question that says TARS can't read everything |
+| 5 | **Partly by hand** | every lamp is certain, buttons and automatic triggers in one | like 3. The second question names the buttons |
+| 6 | **Unsure** | anything else | keep, or look at it together: the person names the lamps, TARS leaves them alone. Switching off only after a second question that says TARS can't read everything and names what else would stop |
 
 "The function that does the same" is a comparison, not a guess: same room, same lamps, same kind of trigger.
 
@@ -77,6 +79,8 @@ Checked in this order, the first match counts:
 | motion turns light on, off after a while | light by motion, same room, with the same time until it goes off |
 | light at sunset or at a fixed time | evening of the day |
 | off at a fixed time, all off | night of the day |
+| on in the evening and off at night, in one | evening and night. Both have to be part of the day |
+| any of these, but only on some days of the week | no match. TARS has every evening, not only some |
 | slowly brighter in the morning | waking light |
 | on and off at random while away | looks lived in |
 | warmer and dimmer in the evening | the light of the day itself |
@@ -105,7 +109,7 @@ the source beside them: "Taken from your 'Good night'". Everything can be change
 | light at random while away | Looks lived in: these lamps |
 | message on motion or an open door while away | Guard: these sensors |
 
-- Only certain values are taken over. No value from a template, none from an automation that is switched off or hasn't run lately.
+- Only certain values are taken over. No value from a template, none from an automation that is switched off or hasn't run in the last ten days.
 - Sunset is not a time. Where light follows the sun, TARS keeps its own suggestion for the evening.
 - If two automations disagree, TARS takes the one that ran more often and names it.
 - Suggesting is not replacing. The automation stays on until there is a yes on the page "What already switches your light?".
@@ -128,7 +132,8 @@ unfinished one is taken back, not continued.
 - **Restart.** An automation with `initial_state: true` comes back after every restart. TARS sees this beforehand and says
   it. After a restart it compares with its notes and switches off again what the person had replaced.
 - **Somebody switches it on again.** TARS doesn't fight. It steps back from these lamps and asks once which of the two it should be.
-- **Somebody changes it.** Different fingerprint: TARS asks again.
+- **Somebody changes it**, or a script it calls. Different fingerprint: TARS asks again. If it has become something else,
+  above all an alarm or a button, TARS switches it on again at once and says so.
 - **A new automation** appears in the interface or after a reload: checked like in the beginning, a quiet note, no alarm.
 - **Settings → What else switches** always shows the state: replaced, kept, unsure. With "Switch on again".
 - **TARS is switched off or removed:** everything it had replaced is switched on again, if it still exists and nobody changed it since.
@@ -170,7 +175,8 @@ two people at once · Hue bridge not reachable · taking back one, all, by remov
 - never two automatic masters for a lamp, at any moment
 - never a lamp that TARS stays away from without naming it
 
-The rules of the page itself are already checked this way in `frontend/src/core/model.test.ts`. Reading, judging and
-switching follow with the integration.
+Where: the cases are in `tests/takeover/cases/`, with `decided.yaml` for the questions this text leaves open. Reading,
+history, deciding and switching are in `tests/tars/test_takeover_*.py` and `test_others.py`, the way through a real Home
+Assistant is in `tests/dev/test_real_tars.py`, the rules of the page in `frontend/src/core/model.test.ts`.
 
 A single false "certain" or a missed safety case stops the release.

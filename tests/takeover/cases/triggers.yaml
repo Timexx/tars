@@ -1,0 +1,703 @@
+# Every way of triggering. All of these switch only light, with every lamp written down.
+# "What is it for?" 4: "only light, and every lamp is certain" -> clash. The match follows the table
+# "The function that does the same is a comparison, not a guess: same room, same lamps, same kind of trigger."
+
+- name: motion turns the hallway light on and off
+  why: "Table: motion turns light on, off after a while -> light by motion. Kind 4, only light and certain."
+  automation:
+    id: a1
+    alias: Hallway motion light
+    description: ""
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hallway_motion
+        to: "on"
+        id: "on"
+      - trigger: state
+        entity_id: binary_sensor.hallway_motion
+        to: "off"
+        for: {hours: 0, minutes: 2, seconds: 0}
+        id: "off"
+    conditions: []
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: "on"
+            sequence:
+              - action: light.turn_on
+                metadata: {}
+                data: {}
+                target: {entity_id: light.hallway_ceiling}
+          - conditions:
+              - condition: trigger
+                id: "off"
+            sequence:
+              - action: light.turn_off
+                metadata: {}
+                data: {}
+                target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.hallway_motion_light
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      also: 0
+      returns: false
+      from: ha
+      enabled: true
+
+- name: motion in the old spelling with platform and service
+  why: "old and new spelling: trigger/platform and action/service mean the same"
+  automation:
+    id: a1
+    alias: Kitchen motion on
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.kitchen_motion
+        from: "off"
+        to: "on"
+    action:
+      - service: light.turn_on
+        entity_id: light.kitchen_ceiling
+  expect:
+    - entity: automation.kitchen_motion_on
+      verdict: clash
+      lamps: [light.kitchen_ceiling]
+      match: {by: motion}
+      also: 0
+
+- name: light goes off after three minutes without motion
+  why: "the 'off after a while' half of light by motion is the same kind of trigger"
+  automation:
+    id: a1
+    alias: Terrace off without motion
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.terrace_motion
+        from: "on"
+        to: "off"
+        for: "00:03:00"
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.terrace_wall}
+  expect:
+    - entity: automation.terrace_off_without_motion
+      verdict: clash
+      lamps: [light.terrace_wall]
+      match: {by: motion}
+
+- name: a presence sensor counts as motion
+  why: "Reading: motion, presence. An occupancy sensor is how light by motion sees a room."
+  automation:
+    id: a1
+    alias: Bathroom presence light
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.bathroom_occupancy
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_ceiling}
+        data: {brightness_pct: 80}
+  expect:
+    - entity: automation.bathroom_presence_light
+      verdict: clash
+      lamps: [light.bathroom_ceiling]
+      match: {by: motion}
+
+- name: the motion trigger of the new editor with an area
+  why: "Home Assistant 2026.12 writes motion.detected with a target; it is the same motion"
+  automation:
+    id: a1
+    alias: Kitchen motion detected
+    triggers:
+      - trigger: motion.detected
+        target: {area_id: kitchen}
+        options: {behavior: first}
+    actions:
+      - action: light.turn_on
+        target: {area_id: kitchen}
+  expect:
+    - entity: automation.kitchen_motion_detected
+      verdict: clash
+      lamps: [light.kitchen_ceiling, light.kitchen_counter]
+      match: {by: motion}
+      also: 0
+
+- name: occupancy detected and cleared of the new editor
+  why: "occupancy.detected and occupancy.cleared are motion in the sense of the table"
+  automation:
+    id: a1
+    alias: Bathroom occupancy
+    triggers:
+      - trigger: occupancy.detected
+        target: {entity_id: binary_sensor.bathroom_occupancy}
+        id: in
+      - trigger: occupancy.cleared
+        target: {entity_id: binary_sensor.bathroom_occupancy}
+        options: {for: {minutes: 5}}
+        id: out
+    actions:
+      - if:
+          - condition: trigger
+            id: in
+        then:
+          - action: light.turn_on
+            target: {entity_id: light.bathroom_mirror}
+        else:
+          - action: light.turn_off
+            target: {entity_id: light.bathroom_mirror}
+  expect:
+    - entity: automation.bathroom_occupancy
+      verdict: clash
+      lamps: [light.bathroom_mirror]
+      match: {by: motion}
+
+- name: device trigger of a motion sensor and device action
+  why: "Reading: device triggers and device actions, as the editor wrote them for years"
+  automation:
+    id: a1
+    alias: Hallway device motion
+    triggers:
+      - trigger: device
+        domain: binary_sensor
+        device_id: device:hallway_motion
+        entity_id: uuid:binary_sensor.hallway_motion
+        type: motion
+    conditions: []
+    actions:
+      - type: turn_on
+        device_id: device:hallway_ceiling
+        entity_id: uuid:light.hallway_ceiling
+        domain: light
+        brightness_pct: 100
+  expect:
+    - entity: automation.hallway_device_motion
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      also: 0
+
+- name: light at sunset with an offset
+  why: "Table: light at sunset or at a fixed time -> evening of the day"
+  automation:
+    id: a1
+    alias: Lantern at sunset
+    triggers:
+      - trigger: sun
+        event: sunset
+        offset: "-00:30:00"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_lantern}
+  expect:
+    - entity: automation.lantern_at_sunset
+      verdict: clash
+      lamps: [light.terrace_lantern]
+      match: {by: phase, phase: evening}
+      also: 0
+
+- name: light at sunset, the trigger of the new editor
+  why: "sun.sunset is sunset: evening of the day"
+  automation:
+    id: a1
+    alias: Sofa at dusk
+    triggers:
+      - trigger: sun.sunset
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.sofa_strip, light.arc_lamp]}
+  expect:
+    - entity: automation.sofa_at_dusk
+      verdict: clash
+      lamps: [light.sofa_strip, light.arc_lamp]
+      match: {by: phase, phase: evening}
+
+- name: light when the sun is low
+  why: "only light and every lamp written down; how TARS matches an elevation is not asked here"
+  automation:
+    id: a1
+    alias: Sun low
+    triggers:
+      - trigger: numeric_state
+        entity_id: sun.sun
+        attribute: elevation
+        below: 3
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+  expect:
+    - entity: automation.sun_low
+      verdict: clash
+      lamps: [light.terrace_wall]
+      also: 0
+
+- name: light at a fixed time in the evening
+  why: "Table: light at a fixed time -> evening of the day"
+  automation:
+    id: a1
+    alias: Sofa at half past six
+    trigger:
+      platform: time
+      at: "18:30:00"
+    action:
+      service: light.turn_on
+      data:
+        entity_id: light.sofa_strip
+        brightness_pct: 60
+  expect:
+    - entity: automation.sofa_at_half_past_six
+      verdict: clash
+      lamps: [light.sofa_strip]
+      match: {by: phase, phase: evening}
+      also: 0
+
+- name: light off at a fixed time at night
+  why: "Table: off at a fixed time -> night of the day"
+  automation:
+    id: a1
+    alias: Sofa off at eleven
+    triggers:
+      - trigger: time
+        at: "23:00:00"
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.sofa_strip}
+  expect:
+    - entity: automation.sofa_off_at_eleven
+      verdict: clash
+      lamps: [light.sofa_strip]
+      match: {by: phase, phase: night}
+
+- name: light when it gets dark inside
+  why: "Reading: brightness. Only light, lamps written down."
+  automation:
+    id: a1
+    alias: Dark living room
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.living_illuminance
+        below: 20
+    conditions:
+      - condition: time
+        after: "07:00:00"
+        before: "22:00:00"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.reading_lamp}
+  expect:
+    - entity: automation.dark_living_room
+      verdict: clash
+      lamps: [light.reading_lamp]
+      also: 0
+
+- name: illuminance trigger of the new editor
+  why: "Reading: brightness, in the spelling of Home Assistant 2026.12"
+  automation:
+    id: a1
+    alias: Dim living room
+    triggers:
+      - trigger: illuminance.crossed_threshold
+        target: {entity_id: sensor.living_illuminance}
+        options:
+          threshold: {type: below, value: {number: 20}}
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.dim_living_room
+      verdict: clash
+      lamps: [light.arc_lamp]
+
+- name: door opens and the light goes on
+  why: "a door is not motion: not the same kind of trigger, so TARS has no match"
+  automation:
+    id: a1
+    alias: Front door light
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.front_door
+        from: "off"
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.front_door_light
+      verdict: clash
+      lamps: [light.hallway_wall]
+      match: null
+      also: 0
+
+- name: door trigger of the new editor
+  why: "door.opened is a door, not motion"
+  automation:
+    id: a1
+    alias: Terrace door light
+    triggers:
+      - trigger: door.opened
+        target: {entity_id: binary_sensor.terrace_door}
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+  expect:
+    - entity: automation.terrace_door_light
+      verdict: clash
+      lamps: [light.terrace_wall]
+      match: null
+
+- name: lamps dim when the TV plays
+  why: "Reading: state. TARS has nothing that follows the TV."
+  automation:
+    id: a1
+    alias: Cinema dimming
+    triggers:
+      - trigger: state
+        entity_id: media_player.living_tv
+        to: playing
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.arc_lamp, light.tv_strip]}
+        data: {brightness_pct: 10, transition: 3}
+  expect:
+    - entity: automation.cinema_dimming
+      verdict: clash
+      lamps: [light.arc_lamp, light.tv_strip]
+      match: null
+      also: 0
+
+- name: somebody comes home
+  why: "Table: on when somebody comes home -> not part of TARS. Better kept."
+  automation:
+    id: a1
+    alias: Welcome Sam
+    triggers:
+      - trigger: state
+        entity_id: person.sam
+        from: not_home
+        to: home
+    conditions:
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.welcome_sam
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: null
+
+- name: somebody enters the home zone
+  why: "Reading: zone. Coming home is not part of TARS."
+  automation:
+    id: a1
+    alias: Arrival
+    triggers:
+      - trigger: zone
+        entity_id: person.robin
+        zone: zone.home
+        event: enter
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.arrival
+      verdict: clash
+      lamps: [light.hallway_wall]
+      match: null
+
+- name: calendar event starts
+  why: "Reading: calendar. Only light, no function of TARS follows a calendar."
+  automation:
+    id: a1
+    alias: Calendar light
+    triggers:
+      - trigger: calendar
+        entity_id: calendar.family
+        event: start
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.calendar_light
+      verdict: clash
+      lamps: [light.study_ceiling]
+      match: null
+
+- name: webhook switches the light
+  why: "Reading: webhook. A webhook is not in the list of by hand, so only light and certain."
+  automation:
+    id: a1
+    alias: Webhook light
+    triggers:
+      - trigger: webhook
+        webhook_id: desk-on
+        allowed_methods: [POST]
+        local_only: true
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.desk_lamp}
+  expect:
+    - entity: automation.webhook_light
+      verdict: clash
+      lamps: [light.desk_lamp]
+      match: null
+
+- name: MQTT message of a gate switches the light
+  why: "Reading: MQTT. Nothing says a person is behind the topic."
+  automation:
+    id: a1
+    alias: Gate message
+    triggers:
+      - trigger: mqtt
+        topic: garden/gate/state
+        payload: open
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.schlossgarten}
+  expect:
+    - entity: automation.gate_message
+      verdict: clash
+      lamps: [light.schlossgarten]
+      match: null
+
+- name: own event switches the light
+  why: "Reading: event. An event of one's own is neither a button nor a time."
+  automation:
+    id: a1
+    alias: Meeting event
+    triggers:
+      - trigger: event
+        event_type: meeting_started
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.study_ceiling}
+        data: {brightness_pct: 100}
+  expect:
+    - entity: automation.meeting_event
+      verdict: clash
+      lamps: [light.study_ceiling]
+      match: null
+
+- name: template trigger with written lamps
+  why: "a template in the trigger does not make the lamp uncertain; it matches nothing of TARS"
+  automation:
+    id: a1
+    alias: Cold evening
+    trigger:
+      - platform: template
+        value_template: "{{ state_attr('climate.living_thermostat', 'current_temperature') | float(20) < 18 }}"
+    action:
+      - service: light.turn_on
+        target:
+          entity_id: light.fireplace_light
+  expect:
+    - entity: automation.cold_evening
+      verdict: clash
+      lamps: [light.fireplace_light]
+      match: null
+      also: 0
+
+- name: sunset and a door together have no single match
+  why: "same kind of trigger: the evening of TARS would lose the door, so there is no match"
+  automation:
+    id: a1
+    alias: Lantern sunset or door
+    triggers:
+      - trigger: sun
+        event: sunset
+      - trigger: state
+        entity_id: binary_sensor.terrace_door
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_lantern}
+  expect:
+    - entity: automation.lantern_sunset_or_door
+      verdict: clash
+      lamps: [light.terrace_lantern]
+      match: null
+
+- name: motion and a door together have no single match
+  why: "same kind of trigger: light by motion does not watch the door"
+  automation:
+    id: a1
+    alias: Hallway motion or door
+    triggers:
+      - trigger: state
+        entity_id: [binary_sensor.hallway_motion, binary_sensor.front_door]
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.hallway_motion_or_door
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: null
+
+- name: motion after dark only
+  why: "a condition on the sun does not change that motion turns the light on"
+  automation:
+    id: a1
+    alias: Hallway motion after dark
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hallway_motion
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+      - condition: numeric_state
+        entity_id: sensor.hallway_illuminance
+        below: 30
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+        data: {brightness_pct: 30}
+  expect:
+    - entity: automation.hallway_motion_after_dark
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+
+- name: start of Home Assistant switches lamps off
+  why: "only light and certain; TARS has no function for a restart"
+  automation:
+    id: a1
+    alias: After a restart
+    triggers:
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: light.turn_off
+        target: {entity_id: [light.kitchen_counter, light.desk_lamp]}
+  expect:
+    - entity: automation.after_a_restart
+      verdict: clash
+      lamps: [light.kitchen_counter, light.desk_lamp]
+      match: null
+
+- name: time pattern sets the warmth
+  why: "templates in the values do not touch the lamps; only light and certain"
+  automation:
+    id: a1
+    alias: Circadian
+    triggers:
+      - trigger: time_pattern
+        minutes: "/5"
+    conditions:
+      - condition: state
+        entity_id: light.sofa_strip
+        state: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.sofa_strip}
+        data:
+          color_temp_kelvin: "{{ 6500 - (now().hour * 180) }}"
+          transition: 30
+  expect:
+    - entity: automation.circadian
+      verdict: clash
+      lamps: [light.sofa_strip]
+      also: 0
+
+- name: schedule helper turns the light on
+  why: "Schedules only as triggers; written lamps, only light"
+  automation:
+    id: a1
+    alias: Schedule start
+    triggers:
+      - trigger: schedule.block_started
+        target: {entity_id: schedule.evening_lights}
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.reading_lamp}
+  expect:
+    - entity: automation.schedule_start
+      verdict: clash
+      lamps: [light.reading_lamp]
+      also: 0
+
+- name: timer finished switches the light off
+  why: "Schedules, timers and helpers: only as triggers of the automation"
+  automation:
+    id: a1
+    alias: Stairs timer done
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data: {entity_id: timer.stairs}
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.stairs_timer_done
+      verdict: clash
+      lamps: [light.hallway_wall]
+      also: 0
+
+- name: light off after it was on for half an hour
+  why: "off after a while without motion is motion; this has no motion and TARS has no match"
+  automation:
+    id: a1
+    alias: Mirror auto off
+    triggers:
+      - trigger: state
+        entity_id: light.bathroom_mirror
+        to: "on"
+        for: {minutes: 30}
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.bathroom_mirror}
+  expect:
+    - entity: automation.mirror_auto_off
+      verdict: clash
+      lamps: [light.bathroom_mirror]
+      match: null
+      also: 0
+
+- name: one lamp follows another
+  why: "Reading: state. Only light, both lamps written down, only the switched one counts."
+  automation:
+    id: a1
+    alias: Follow the desk lamp
+    triggers:
+      - trigger: state
+        entity_id: light.desk_lamp
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.follow_the_desk_lamp
+      verdict: clash
+      lamps: [light.study_ceiling]
+      match: null
+
+- name: morning ramp from the alarm of the phone
+  why: "Table: slowly brighter in the morning -> waking light. 'light that slowly gets brighter, alarm times'"
+  automation:
+    id: a1
+    alias: Phone alarm sunrise
+    triggers:
+      - trigger: time
+        at: sensor.sam_phone_next_alarm
+    actions:
+      - action: light.turn_on
+        target: {entity_id: [light.bedside_left, light.bedside_right]}
+        data: {brightness_pct: 1}
+      - action: light.turn_on
+        target: {entity_id: [light.bedside_left, light.bedside_right]}
+        data: {brightness_pct: 70, transition: 1200}
+  expect:
+    - entity: automation.phone_alarm_sunrise
+      verdict: clash
+      lamps: [light.bedside_left, light.bedside_right]
+      match: {by: wake}
+      also: 0

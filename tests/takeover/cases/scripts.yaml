@@ -1,0 +1,410 @@
+# Scripts are "followed from whoever calls them", "with a stop for circles". Only the caller can be switched off,
+# so a script itself never appears.
+
+- name: script.turn_on
+  why: "Reading: script"
+  scripts:
+    evening_lamps:
+      alias: Evening lamps
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: [light.sofa_strip, light.arc_lamp]}
+  automation:
+    id: a1
+    alias: Evening by script
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: script.turn_on
+        target: {entity_id: script.evening_lamps}
+  expect:
+    - entity: automation.evening_by_script
+      verdict: clash
+      lamps: [light.sofa_strip, light.arc_lamp]
+      match: {by: phase, phase: evening}
+      also: 0
+
+- name: a script called like an action
+  why: "Reading: script, the other way of calling it"
+  scripts:
+    hallway_off:
+      sequence:
+        - service: light.turn_off
+          entity_id: light.hallway_ceiling
+  automation:
+    id: a1
+    alias: Hallway off by script
+    trigger: {platform: time, at: "23:00:00"}
+    action:
+      - service: script.hallway_off
+  expect:
+    - entity: automation.hallway_off_by_script
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: phase, phase: night}
+      also: 0
+
+- name: script in a script
+  why: "Reading: script in a script"
+  scripts:
+    outer:
+      sequence:
+        - action: light.turn_off
+          target: {entity_id: light.kitchen_ceiling}
+        - action: script.inner
+    inner:
+      sequence:
+        - action: script.turn_on
+          target: {entity_id: script.innermost}
+    innermost:
+      sequence:
+        - action: light.turn_off
+          target: {entity_id: light.study_ceiling}
+  automation:
+    id: a1
+    alias: Nested scripts
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: script.outer
+  expect:
+    - entity: automation.nested_scripts
+      verdict: clash
+      lamps: [light.kitchen_ceiling, light.study_ceiling]
+
+- name: scripts that call each other in a circle
+  why: "with a stop for circles: it ends, and the lamps of both are found"
+  scripts:
+    ping:
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: light.desk_lamp}
+        - action: script.pong
+    pong:
+      sequence:
+        - action: light.turn_off
+          target: {entity_id: light.study_ceiling}
+        - action: script.ping
+  automation:
+    id: a1
+    alias: Ping pong
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: script.ping
+  expect:
+    - entity: automation.ping_pong
+      verdict: clash
+      lamps: [light.desk_lamp, light.study_ceiling]
+
+- name: a script that calls itself
+  why: "with a stop for circles"
+  scripts:
+    again:
+      sequence:
+        - action: light.toggle
+          target: {entity_id: light.desk_lamp}
+        - action: script.turn_on
+          target: {entity_id: script.again}
+  automation:
+    id: a1
+    alias: Again and again
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: script.again
+  expect:
+    - entity: automation.again_and_again
+      verdict: clash
+      lamps: [light.desk_lamp]
+
+- name: a message inside a script
+  why: "Does more: the script sends a message"
+  scripts:
+    warn_and_light:
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: light.hallway_ceiling}
+        - action: notify.mobile_app_robin_phone
+          data: {message: Somebody is at the door}
+  automation:
+    id: a1
+    alias: Door by script
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: script.warn_and_light
+  expect:
+    - entity: automation.door_by_script
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      also: 1
+
+- name: motion light that also starts a script with a message
+  why: "Does more, one level away: the script has no lamp at all"
+  scripts:
+    tell_sam:
+      sequence:
+        - action: notify.mobile_app_sam_phone
+          data: {message: Movement}
+  automation:
+    id: a1
+    alias: Motion and tell
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+      - action: script.turn_on
+        target: {entity_id: script.tell_sam}
+  expect:
+    - entity: automation.motion_and_tell
+      verdict: more
+      lamps: [light.hallway_ceiling]
+      also: 1
+
+- name: a lock inside a script
+  why: "Safety: action on a lock, reached through a script"
+  scripts:
+    bed_time:
+      sequence:
+        - action: light.turn_off
+          target: {area_id: living_room}
+        - action: lock.lock
+          target: {entity_id: lock.front_door}
+  automation:
+    id: a1
+    alias: Bed time
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: script.bed_time
+  expect:
+    - entity: automation.bed_time
+      verdict: safety
+      lamps: [$living_area_lights]
+      match: null
+
+- name: a siren two scripts down
+  why: "Safety: action on a siren, reached through two scripts"
+  scripts:
+    first:
+      sequence:
+        - action: script.second
+    second:
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: light.hallway_ceiling}
+        - action: siren.turn_on
+          target: {entity_id: siren.hallway_siren}
+  automation:
+    id: a1
+    alias: Door after midnight
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on"}]
+    actions:
+      - action: script.first
+  expect:
+    - entity: automation.door_after_midnight
+      verdict: safety
+      match: null
+
+- name: a script that only sends a message
+  why: "Nothing to do with light: it must not appear"
+  scripts:
+    only_message:
+      sequence:
+        - action: notify.family
+          data: {message: Dinner}
+  automation:
+    id: a1
+    alias: Dinner call
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: script.only_message
+  expect:
+    - entity: automation.dinner_call
+      verdict: none
+
+- name: a script with the lamp as a field
+  why: "A template is not evaluated; the lamp in the call is a hint, never proof"
+  scripts:
+    lamp_on:
+      fields:
+        target_light:
+          selector: {entity: {domain: light}}
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: "{{ target_light }}"}
+  automation:
+    id: a1
+    alias: Field lamp
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: script.lamp_on
+        data: {target_light: light.desk_lamp}
+  expect:
+    - entity: automation.field_lamp
+      verdict: unsure
+      lamps: []
+
+- name: a script field that history confirms
+  why: "only a hint, lamp was switched by it: certain for this lamp, others stay open"
+  scripts:
+    lamp_toggle:
+      fields:
+        which:
+          selector: {entity: {domain: light}}
+      sequence:
+        - action: light.toggle
+          target: {entity_id: "{{ which }}"}
+  automation:
+    id: a1
+    alias: Field lamp seen
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: script.turn_on
+        target: {entity_id: script.lamp_toggle}
+        data:
+          variables: {which: light.desk_lamp}
+  history:
+    - {lamp: light.desk_lamp, by: automation.field_lamp_seen, at: "18:30", days: 4}
+  expect:
+    - entity: automation.field_lamp_seen
+      verdict: unsure
+      lamps: [light.desk_lamp]
+
+- name: a script field that only sets the brightness
+  why: "the lamp is written down; a template for a value leaves it certain"
+  scripts:
+    desk_at:
+      fields:
+        level:
+          selector: {number: {min: 1, max: 100}}
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: light.desk_lamp}
+          data: {brightness_pct: "{{ level }}"}
+  automation:
+    id: a1
+    alias: Desk level
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: script.desk_at
+        data: {level: 40}
+  expect:
+    - entity: automation.desk_level
+      verdict: clash
+      lamps: [light.desk_lamp]
+
+- name: a disabled step inside a script
+  why: "steps that are disabled don't count, in scripts too"
+  scripts:
+    half:
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: light.arc_lamp}
+        - action: cover.close_cover
+          enabled: false
+          target: {entity_id: cover.living_blind}
+        - action: light.turn_on
+          enabled: false
+          target: {entity_id: light.reading_lamp}
+  automation:
+    id: a1
+    alias: Half a script
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - action: script.half
+  expect:
+    - entity: automation.half_a_script
+      verdict: clash
+      lamps: [light.arc_lamp]
+      also: 0
+
+- name: a disabled call of a script
+  why: "steps that are disabled don't count: the script and its lock are not reached"
+  scripts:
+    lock_up:
+      sequence:
+        - action: lock.lock
+          target: {entity_id: lock.front_door}
+        - action: light.turn_off
+          target: {entity_id: light.hallway_wall}
+  automation:
+    id: a1
+    alias: Call disabled
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.hallway_ceiling}
+      - action: script.lock_up
+        enabled: false
+  expect:
+    - entity: automation.call_disabled
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+
+- name: a script nobody calls does not matter
+  why: "Scripts are followed from whoever calls them"
+  scripts:
+    unused_panic:
+      sequence:
+        - action: siren.turn_on
+          target: {entity_id: siren.hallway_siren}
+        - action: light.turn_on
+          target: {entity_id: light.hallway_wall}
+  automation:
+    id: a1
+    alias: Hallway evening
+    triggers: [{trigger: time, at: "18:30:00"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.hallway_evening
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+
+- name: stopping a script does not call it
+  why: "never certain for a lamp the automation can't switch: script.turn_off runs nothing"
+  scripts:
+    blink_desk:
+      sequence:
+        - repeat:
+            count: 100
+            sequence:
+              - action: light.toggle
+                target: {entity_id: light.desk_lamp}
+              - delay: 1
+  automation:
+    id: a1
+    alias: Stop blinking
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: script.turn_off
+        target: {entity_id: script.blink_desk}
+      - action: light.turn_off
+        target: {entity_id: light.study_ceiling}
+  expect:
+    - entity: automation.stop_blinking
+      verdict: clash
+      lamps: [light.study_ceiling]
+
+- name: two scripts started at once
+  why: "Reading: script, several in one step"
+  scripts:
+    left:
+      sequence:
+        - action: light.turn_on
+          target: {entity_id: light.bedside_left}
+    right:
+      sequence:
+        - choose:
+            - conditions: [{condition: state, entity_id: person.robin, state: home}]
+              sequence:
+                - action: light.turn_on
+                  target: {entity_id: light.bedside_right}
+  automation:
+    id: a1
+    alias: Both bedsides
+    triggers: [{trigger: time, at: "21:30:00"}]
+    actions:
+      - action: script.turn_on
+        target: {entity_id: [script.left, script.right]}
+  expect:
+    - entity: automation.both_bedsides
+      verdict: clash
+      lamps: [light.bedside_left, light.bedside_right]

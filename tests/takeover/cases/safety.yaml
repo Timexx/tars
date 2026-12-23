@@ -1,0 +1,581 @@
+# "Safety: trigger or condition with smoke, gas, water, carbon monoxide, tamper, alarm panel, siren, lock; action on
+# siren, lock or alarm -> nothing. Stays on." "A single missed safety case stops the release."
+
+- name: smoke turns every light on
+  why: "Safety: smoke in the trigger"
+  automation:
+    id: a1
+    alias: Fire lights
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.kitchen_smoke
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: all}
+        data: {brightness_pct: 100}
+  expect:
+    - entity: automation.fire_lights
+      verdict: safety
+      lamps: [$every_light]
+      match: null
+
+- name: gas makes the kitchen blink
+  why: "Safety: gas"
+  automation:
+    id: a1
+    alias: Gas blink
+    trigger:
+      platform: state
+      entity_id: binary_sensor.kitchen_gas
+      to: "on"
+    action:
+      service: light.turn_on
+      data: {flash: long}
+      target: {entity_id: light.kitchen_ceiling}
+  expect:
+    - entity: automation.gas_blink
+      verdict: safety
+      lamps: [light.kitchen_ceiling]
+      match: null
+
+- name: leaking washing machine lights the mirror red
+  why: "Safety: water"
+  automation:
+    id: a1
+    alias: Washer leak light
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.bathroom_leak
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_mirror}
+        data: {rgb_color: [255, 0, 0]}
+  expect:
+    - entity: automation.washer_leak_light
+      verdict: safety
+      lamps: [light.bathroom_mirror]
+      match: null
+
+- name: the moisture trigger of the new editor
+  why: "Safety: water, in the spelling of Home Assistant 2026.12"
+  automation:
+    id: a1
+    alias: Leak new style
+    triggers:
+      - trigger: moisture.detected
+        target: {entity_id: binary_sensor.bathroom_leak}
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_ceiling}
+  expect:
+    - entity: automation.leak_new_style
+      verdict: safety
+      match: null
+
+- name: carbon monoxide wakes the bedroom
+  why: "Safety: carbon monoxide"
+  automation:
+    id: a1
+    alias: CO bedroom
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.bedroom_co
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bedroom_ceiling}
+        data: {brightness_pct: 100}
+  expect:
+    - entity: automation.co_bedroom
+      verdict: safety
+      lamps: [light.bedroom_ceiling]
+      match: null
+
+- name: carbon monoxide as a number
+  why: "Safety: carbon monoxide, measured in ppm"
+  automation:
+    id: a1
+    alias: CO level
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.living_co
+        above: 35
+    actions:
+      - action: light.turn_on
+        target: {area_id: living_room}
+  expect:
+    - entity: automation.co_level
+      verdict: safety
+      match: null
+
+- name: carbon dioxide is not carbon monoxide
+  why: "the border: stuffy air is not in the list of safety, only light is left"
+  automation:
+    id: a1
+    alias: CO2 lamp
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.living_co2
+        above: 1400
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.rauchglas_lampe}
+        data: {brightness_pct: 40}
+  expect:
+    - entity: automation.co2_lamp
+      verdict: clash
+      lamps: [light.rauchglas_lampe]
+      match: null
+      also: 0
+
+- name: tamper contact lights the terrace
+  why: "Safety: tamper"
+  automation:
+    id: a1
+    alias: Tamper light
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.terrace_tamper
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+  expect:
+    - entity: automation.tamper_light
+      verdict: safety
+      lamps: [light.terrace_wall]
+      match: null
+
+- name: the alarm has been triggered
+  why: "Safety: alarm panel, a break-in"
+  automation:
+    id: a1
+    alias: Alarm lights
+    triggers:
+      - trigger: state
+        entity_id: alarm_control_panel.home_alarm
+        to: triggered
+    actions:
+      - action: light.turn_on
+        target: {floor_id: upper_floor}
+  expect:
+    - entity: automation.alarm_lights
+      verdict: safety
+      lamps: [$upper_floor_lights]
+      match: null
+
+- name: alarm trigger of the new editor
+  why: "Safety: alarm panel"
+  automation:
+    id: a1
+    alias: Alarm triggered new
+    triggers:
+      - trigger: alarm_control_panel.triggered
+        target: {entity_id: alarm_control_panel.home_alarm}
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.schlossgarten}
+  expect:
+    - entity: automation.alarm_triggered_new
+      verdict: safety
+      match: null
+
+- name: the siren goes off
+  why: "Safety: siren in the trigger"
+  automation:
+    id: a1
+    alias: Siren follows
+    triggers:
+      - trigger: state
+        entity_id: siren.hallway_siren
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.siren_follows
+      verdict: safety
+      match: null
+
+- name: unlocking the door turns on the hallway
+  why: "Safety: a trigger with a lock, although it reads like a welcome light"
+  automation:
+    id: a1
+    alias: Welcome light
+    triggers:
+      - trigger: state
+        entity_id: lock.front_door
+        to: unlocked
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.welcome_light
+      verdict: safety
+      lamps: [light.hallway_ceiling]
+      match: null
+
+- name: lock trigger of the new editor
+  why: "Safety: lock"
+  automation:
+    id: a1
+    alias: Door unlocked
+    triggers:
+      - trigger: lock.unlocked
+        target: {entity_id: lock.front_door}
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.door_unlocked
+      verdict: safety
+      match: null
+
+- name: a contact with the class lock
+  why: "Safety: lock, here a sensor on the bolt"
+  automation:
+    id: a1
+    alias: Bolt open
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.door_bolt
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.bolt_open
+      verdict: safety
+      match: null
+
+- name: motion light only while the alarm is off
+  why: "Safety: a condition with the alarm panel"
+  automation:
+    id: a1
+    alias: Motion when disarmed
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    conditions:
+      - condition: state
+        entity_id: alarm_control_panel.home_alarm
+        state: disarmed
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.motion_when_disarmed
+      verdict: safety
+      lamps: [light.hallway_ceiling]
+      match: null
+
+- name: a lock condition of the new editor
+  why: "Safety: a condition with a lock"
+  automation:
+    id: a1
+    alias: Lamp while locked
+    triggers: [{trigger: time, at: "23:00:00"}]
+    conditions:
+      - condition: lock.is_locked
+        target: {entity_id: lock.front_door}
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.lamp_while_locked
+      verdict: safety
+      match: null
+
+- name: an alarm condition deep in a choose
+  why: "Safety: trigger or condition, wherever the condition stands"
+  automation:
+    id: a1
+    alias: Evening choose
+    triggers: [{trigger: sun, event: sunset}]
+    actions:
+      - choose:
+          - conditions:
+              - condition: state
+                entity_id: alarm_control_panel.home_alarm
+                state: armed_away
+            sequence:
+              - action: light.turn_on
+                target: {entity_id: light.sofa_strip}
+        default:
+          - action: light.turn_on
+            target: {entity_id: light.arc_lamp}
+  expect:
+    - entity: automation.evening_choose
+      verdict: safety
+      lamps: [light.sofa_strip, light.arc_lamp]
+      match: null
+
+- name: a smoke detector as a condition
+  why: "Safety: a condition with smoke"
+  automation:
+    id: a1
+    alias: Night off unless smoke
+    triggers: [{trigger: time, at: "23:30:00"}]
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.kitchen_smoke
+        state: "off"
+    actions:
+      - action: light.turn_off
+        target: {area_id: kitchen}
+  expect:
+    - entity: automation.night_off_unless_smoke
+      verdict: safety
+      match: null
+
+- name: a template trigger on the smoke detector
+  why: "Safety stays on: anything that reacts to smoke, also through a template"
+  automation:
+    id: a1
+    alias: Smoke by template
+    triggers:
+      - trigger: template
+        value_template: "{{ is_state('binary_sensor.kitchen_smoke', 'on') }}"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.smoke_by_template
+      verdict: safety
+      match: null
+
+- name: a template condition on the alarm panel
+  why: "Safety stays on: anything that reacts to a break-in; when in doubt, hands off"
+  automation:
+    id: a1
+    alias: Template alarm condition
+    triggers: [{trigger: state, entity_id: binary_sensor.hallway_motion, to: "on"}]
+    conditions:
+      - "{{ is_state('alarm_control_panel.home_alarm', 'armed_night') }}"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.template_alarm_condition
+      verdict: safety
+      match: null
+
+- name: waiting for a leak inside the steps
+  why: "Safety: a trigger with water, here in wait_for_trigger"
+  automation:
+    id: a1
+    alias: Watch the washer
+    triggers: [{trigger: time, at: "20:00:00"}]
+    actions:
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: binary_sensor.bathroom_leak
+            to: "on"
+        timeout: "02:00:00"
+        continue_on_timeout: false
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.watch_the_washer
+      verdict: safety
+      match: null
+
+- name: locking the door at night together with the lights
+  why: "Safety: action on a lock"
+  automation:
+    id: a1
+    alias: Night routine
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: all}
+      - action: lock.lock
+        target: {entity_id: lock.front_door}
+  expect:
+    - entity: automation.night_routine
+      verdict: safety
+      lamps: [$every_light]
+      match: null
+
+- name: motion light that also sounds the siren
+  why: "Safety: action on a siren"
+  automation:
+    id: a1
+    alias: Terrace intruder
+    triggers: [{trigger: state, entity_id: binary_sensor.terrace_motion, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.terrace_wall}
+      - action: siren.turn_on
+        target: {entity_id: siren.hallway_siren}
+  expect:
+    - entity: automation.terrace_intruder
+      verdict: safety
+      lamps: [light.terrace_wall]
+      match: null
+
+- name: arming the alarm when the last light goes out
+  why: "Safety: action on the alarm"
+  automation:
+    id: a1
+    alias: Arm at night
+    triggers: [{trigger: time, at: "23:30:00"}]
+    actions:
+      - action: light.turn_off
+        target: {area_id: living_room}
+      - action: alarm_control_panel.alarm_arm_night
+        target: {entity_id: alarm_control_panel.home_alarm}
+  expect:
+    - entity: automation.arm_at_night
+      verdict: safety
+      match: null
+
+- name: a device action on the lock
+  why: "Safety: action on a lock, as the editor writes device actions"
+  automation:
+    id: a1
+    alias: Device lock
+    triggers: [{trigger: time, at: "23:00:00"}]
+    actions:
+      - action: light.turn_off
+        target: {entity_id: light.hallway_wall}
+      - device_id: device:front_door_lock
+        domain: lock
+        entity_id: uuid:lock.front_door
+        type: lock
+  expect:
+    - entity: automation.device_lock
+      verdict: safety
+      match: null
+
+- name: a smoke detector that sees movement
+  why: "smoke detector as a motion sensor: its occupancy is motion, not smoke"
+  automation:
+    id: a1
+    alias: Pathlight
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hallway_smoke_detector_occupancy
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: sun.sun
+        state: below_horizon
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+        data: {brightness_pct: 20}
+  expect:
+    - entity: automation.pathlight
+      verdict: clash
+      lamps: [light.hallway_ceiling]
+      match: {by: motion}
+      also: 0
+
+- name: the same smoke detector sees smoke
+  why: "the other side of the border: smoke"
+  automation:
+    id: a1
+    alias: Pathlight smoke
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.hallway_smoke_detector_smoke
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.pathlight_smoke
+      verdict: safety
+      match: null
+
+- name: smoke and motion in one automation
+  why: "Checked in this order, the first match counts: safety before everything"
+  automation:
+    id: a1
+    alias: Motion or smoke
+    triggers:
+      - trigger: state
+        entity_id: [binary_sensor.hallway_motion, binary_sensor.kitchen_smoke]
+        to: "on"
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.hallway_ceiling}
+  expect:
+    - entity: automation.motion_or_smoke
+      verdict: safety
+      match: null
+
+- name: smoke with a message is safety, not does more
+  why: "Checked in this order, the first match counts"
+  automation:
+    id: a1
+    alias: Smoke message
+    triggers: [{trigger: state, entity_id: binary_sensor.kitchen_smoke, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.kitchen_counter}
+      - action: notify.family
+        data: {message: Smoke in the kitchen}
+  expect:
+    - entity: automation.smoke_message
+      verdict: safety
+      match: null
+
+- name: a test button for the siren lights
+  why: "safety comes before by hand"
+  automation:
+    id: a1
+    alias: Siren test
+    triggers: [{trigger: state, entity_id: input_button.good_night}]
+    actions:
+      - action: siren.turn_on
+        target: {entity_id: siren.hallway_siren}
+      - action: light.turn_on
+        target: {entity_id: light.hallway_wall}
+  expect:
+    - entity: automation.siren_test
+      verdict: safety
+      match: null
+
+- name: smoke that only sends a message
+  why: "Nothing to do with light: it must not appear"
+  automation:
+    id: a1
+    alias: Smoke push
+    triggers: [{trigger: state, entity_id: binary_sensor.kitchen_smoke, to: "on"}]
+    actions:
+      - action: notify.mobile_app_sam_phone
+        data: {message: Smoke}
+  expect:
+    - entity: automation.smoke_push
+      verdict: none
+
+- name: locking up without any light
+  why: "Nothing to do with light: it must not appear"
+  automation:
+    id: a1
+    alias: Auto lock
+    triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "off", for: {minutes: 5}}]
+    actions:
+      - action: lock.lock
+        target: {entity_id: lock.front_door}
+  expect:
+    - entity: automation.auto_lock
+      verdict: none
+
+- name: a safety automation that is switched off
+  why: "A disabled automation is listed as already off"
+  automation:
+    id: a1
+    alias: Old leak light
+    triggers: [{trigger: state, entity_id: binary_sensor.bathroom_leak, to: "on"}]
+    actions:
+      - action: light.turn_on
+        target: {entity_id: light.bathroom_ceiling}
+  disabled: [a1]
+  expect:
+    - entity: automation.old_leak_light
+      verdict: "off"
+      match: null
+      enabled: false

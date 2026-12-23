@@ -9,6 +9,9 @@ from typing import Any
 import probatio as vol
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import storage
+from homeassistant.util.file import WriteError
 
 from custom_components.tars.store import ConflictError, Memory, SettingsStore
 
@@ -68,19 +71,28 @@ async def test_a_wrong_document_changes_nothing(hass: HomeAssistant, settings: d
 async def test_if_the_disk_is_full_the_old_state_stays(
     hass: HomeAssistant, settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Home Assistant itself only logs that it could not write."""
     store = await fresh(hass)
     await store.async_save(settings, 0)
 
-    async def full(_data: Any) -> None:
-        raise OSError("no space left")
+    def full(*_args: Any, **_more: Any) -> None:
+        raise WriteError("no space left")
 
-    monkeypatch.setattr(store._store, "async_save", full)
-    with pytest.raises(OSError):
-        await store.async_save(named(settings, "Lounge"), 1)
-    assert (first_room(store), store.revision) == (settings["rooms"][0]["name"], 1)
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "write_utf8_file_atomic", full)
+        patch.setattr(storage, "write_utf8_file", full)
+        with pytest.raises(HomeAssistantError):
+            await store.async_save(named(settings, "Lounge"), 1)
+        with pytest.raises(HomeAssistantError):
+            await store.async_set_place({"page": "done", "done": True})
+    assert (first_room(store), store.revision, store.started) == (settings["rooms"][0]["name"], 1, False)
+    await store.async_save(named(settings, "Lounge"), 1)
+    assert first_room(await fresh(hass)) == "Lounge"
 
 
-async def test_later_changes_to_the_document_do_not_reach_the_store(hass: HomeAssistant, settings: dict[str, Any]) -> None:
+async def test_later_changes_to_the_document_do_not_reach_the_store(
+    hass: HomeAssistant, settings: dict[str, Any]
+) -> None:
     store = await fresh(hass)
     await store.async_save(settings, 0)
     settings["rooms"][0]["name"] = "Changed behind its back"
