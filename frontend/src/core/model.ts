@@ -69,6 +69,8 @@ export interface Settings {
     /** 0 = Monday */
     freeDays: number[];
     plan: { work: DayPlan; free: DayPlan };
+    /** days off have times of their own. Until then they are the same as on workdays. */
+    freeOwn: boolean;
     modes: { holiday: boolean; away: boolean; guests: boolean; party: boolean };
     /** how long something set by hand wins over the automatic */
     hold: "hour" | "night" | "morning";
@@ -102,29 +104,41 @@ export const clock = (min: number) => {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
 
-/** Begin of the drawn day: 4 o'clock. Everything before belongs to the evening before. */
-export const DAY_START = 240;
+/** Begin of the drawn day: 3 o'clock. Everything before belongs to the evening before. */
+export const DAY_START = 180;
+const DAY_END = DAY_START + 1440;
 
-/** Moves one phase and pushes its neighbours along, so the order never breaks. */
-export function movePhase(plan: DayPlan, phase: Phase, to: number, gap = 15): DayPlan {
-  const next = { ...plan }, i = PHASES.indexOf(phase);
-  const low = DAY_START + 15 + i * gap, high = DAY_START + 1440 - 15 - (PHASES.length - 1 - i) * gap;
+export interface Move { phase: Phase; to: number }
+const GAP = 15;
+
+/** How early and how late a time can be, so that the others still fit beside it. */
+export function limits(phase: Phase): [number, number] {
+  const i = PHASES.indexOf(phase);
+  return [DAY_START + (i + 1) * GAP, DAY_END - (PHASES.length - i) * GAP];
+}
+/** Moves one time. Neighbours only make room when it reaches them, everything else stays. */
+export function movePhase(plan: DayPlan, { phase, to }: Move): DayPlan {
+  const next = { ...plan }, i = PHASES.indexOf(phase), [low, high] = limits(phase);
+  // two times that already sit closer together may stay that close
+  const room = (k: number) => Math.min(GAP, plan[PHASES[k + 1]] - plan[PHASES[k]]);
   next[phase] = Math.min(high, Math.max(low, Math.round(to / 5) * 5));
-  for (let k = i - 1; k >= 0; k--) next[PHASES[k]] = Math.min(next[PHASES[k]], next[PHASES[k + 1]] - gap);
-  for (let k = i + 1; k < PHASES.length; k++) next[PHASES[k]] = Math.max(next[PHASES[k]], next[PHASES[k - 1]] + gap);
+  for (let k = i - 1; k >= 0 && next[PHASES[k]] > next[PHASES[k + 1]] - room(k); k--) next[PHASES[k]] = next[PHASES[k + 1]] - room(k);
+  for (let k = i + 1; k < PHASES.length && next[PHASES[k]] < next[PHASES[k - 1]] + room(k - 1); k++) next[PHASES[k]] = next[PHASES[k - 1]] + room(k - 1);
   return next;
 }
-export function phaseAt(plan: DayPlan, minute: number): Phase {
-  const m = minute < DAY_START ? minute + 1440 : minute;
-  let found: Phase = "night";
-  for (const p of PHASES) if (m >= plan[p]) found = p;
-  return found;
-}
+/**
+ * The plan after a row of moves. Each time counts with its last move only, always starting from the same plan:
+ * whoever had to make room goes back to its place as soon as there is space again.
+ */
+export const replay = (start: DayPlan, moves: Move[]): DayPlan => moves.reduce(movePhase, start);
 
 const LAMP_WORDS = /lamp|light|leuchte|licht/i;
 /** Rooms that exist already: areas in Home Assistant, and Hue rooms that have no area of their own there. */
 export const knownRooms = (inv: Inventory): Inventory["areas"] =>
   [...inv.areas, ...inv.groups.filter((g) => g.source === "hue_room" && !inv.areas.some((a) => a.id === g.area)).map((g) => ({ id: g.id, name: g.name, icon: g.icon ?? "mdi:home-outline" }))];
+
+/** Fits most people: surveys see most of them get up between 6 and 8 and go to bed around 11 on workdays. */
+const DAY: DayPlan = { early: 330, waking: 390, active: 420, day: 510, evening: 1080, winddown: 1290, night: 1380 };
 
 /** The first proposal: everything that is already known, nothing invented. */
 export function suggest(inv: Inventory, language: Lang): Settings {
@@ -157,10 +171,8 @@ export function suggest(inv: Inventory, language: Lang): Settings {
     huePaired: false,
     house: {
       freeDays: [5, 6],
-      plan: {
-        work: { early: 375, waking: 405, active: 435, day: 480, evening: 1200, winddown: 1305, night: 1380 },
-        free: { early: 465, waking: 510, active: 540, day: 600, evening: 1230, winddown: 1350, night: 1440 },
-      },
+      plan: { work: { ...DAY }, free: { ...DAY } },
+      freeOwn: false,
       modes: { holiday: true, away: true, guests: false, party: false },
       hold: "night",
     },
@@ -174,7 +186,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
     },
     options: {
       motion: { rooms: [...new Set(sensors.map((d) => devices[d.id].room!))], minutes: 3 },
-      wake: { room: bedroom?.id, at: 405, lamps: lampsIn(bedroom?.id).map((d) => d.id) },
+      wake: { room: bedroom?.id, at: DAY.waking, lamps: lampsIn(bedroom?.id).map((d) => d.id) },
       timer: { devices: inv.devices.filter((d) => d.kind === "plug" && !devices[d.id].lamp && devices[d.id].room).map((d) => d.id) },
       climate: { rooms: [...new Set(has("air").map((d) => devices[d.id].room!))], from: 40, to: 60 },
       simulation: { lamps: inv.devices.filter((d) => d.kind === "light" && /sofa|bed|pot/.test(list.find((r) => r.id === devices[d.id].room)?.icon ?? "")).slice(0, 6).map((d) => d.id) },
