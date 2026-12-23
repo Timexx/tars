@@ -633,7 +633,7 @@ export class TarsPage extends LitElement {
     if (st?.now === "restoring") return { text: t("others.st.restoring"), tone: "keep", busy: true };
     if (now === "changed" || st?.now === "changed") return { text: t(st?.now === "changed" && now === "keep" ? "others.st.changed.keep" : "others.changed"), tone: "waiting" };
     if (st?.now === "gone") return { text: t("others.st.gone"), tone: "keep" };
-    if (st?.now === "on_again") return { text: t("others.st.onagain"), tone: "waiting", again: "others.st.again.tars" };
+    if (st?.now === "on_again") return { text: t("others.st.onagain"), tone: "waiting", again: ["yes", "off"].includes(cover(this.inv, this.s, f)) ? "others.st.again.tars" : "others.st.again.off" };
     if (now !== "replace") return st?.now === "replaced" && now === "waiting" ? { text: t("others.st.needed"), tone: "waiting" } : undefined;
     if (st?.now === "failed") {
       const why: Key = st.problem === "not_served" ? "others.st.notserved" : st.problem === "still_running" ? "others.st.running" : st.problem === "interrupted" ? "others.st.interrupted" : st.problem === "given_back" ? "others.st.givenback" : "others.st.failed";
@@ -649,7 +649,7 @@ export class TarsPage extends LitElement {
   private foundCard(f: Found) {
     const t = this.t, s = this.s, now = outcome(this.inv, s, f), out = f.verdict === "other", ids = [...new Set([...f.lamps, ...(s.others[f.id]?.lamps ?? [])])], c = cover(this.inv, s, f);
     const st = this.standing(f, now);
-    const state = st ? st.text : now === "waiting" ? t("others.waiting") : now === "changed" ? t("others.changed") : now === "keep" ? t(out ? "others.kept.outside" : "others.kept") : t(out ? "others.replaced.outside" : this.inSettings ? "others.replaced.now" : "others.replaced");
+    const state = st ? st.text : now === "waiting" ? t("others.waiting") : now === "changed" ? t("others.changed") : now === "keep" ? t(out ? "others.kept.outside" : ids.length ? "others.kept" : "others.kept.unknown") : t(out ? "others.replaced.outside" : this.inSettings ? "others.replaced.now" : "others.replaced");
     return html`<section class="card fd ${st?.tone ?? now}"><div class="fh"><span class="disc ${(st?.tone ?? now) === "replace" ? "on" : ""}">${icon(f.icon as IconName)}</span><span class="t"><h2>${this.called(f)}</h2><small>${t(`others.from.${f.from}`)}${f.runs === undefined ? "" : `, ${f.runs ? t("others.runs", f.runs) : t("others.runs.0")}`}</small></span></div>
       <dl><div><dt>${t("others.now")}</dt><dd>${f.does}${f.also ? html` ${t("others.also", listed(f.also, s.language))}.` : nothing}<small>${this.lampList(ids)}</small></dd></div><div><dt>${t("others.then")}</dt><dd class=${["none", "skipped"].includes(c) ? "no" : ""}>${this.instead(f)}${f.match && (c === "yes" || c === "off") ? html`<small class="plus">${t(`others.plus.${f.match.by}`)}</small>` : nothing}</dd></div></dl>
       <div class="fe">${f.verdict === "unsure" ? html`<button class="btn small" @click=${() => { this._about = f.id; this.open("look"); }}>${icon("bulb", 20)}${t("others.look")}</button>`

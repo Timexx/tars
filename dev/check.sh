@@ -1,6 +1,6 @@
 #!/bin/sh
 # Every check that needs no running Home Assistant, in parts at the same time. Takes less than a minute.
-# With "all" as well: the real test instances, one after the other.
+# With "all" as well: the real test instances.
 cd "$(dirname "$0")/.." || exit 1
 out=$(mktemp -d)
 python=.local/venv-ha/bin/python
@@ -37,7 +37,12 @@ part types sh -c "cd frontend && npx tsc --noEmit" &
 part page sh -c "cd frontend && npx vitest run" &
 part privacy python3 tools/privacy/check.py tree &
 wait
-[ "$1" = all ] && tests homes tests/dev
+if [ "$1" = all ]; then
+  for file in tests/dev/test_*.py; do
+    tests "$(basename "$file" .py)" "$file" &
+  done
+  wait
+fi
 if [ -e "$out/failed" ]; then
   echo "details in $out"
   exit 1

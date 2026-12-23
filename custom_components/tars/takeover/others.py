@@ -95,7 +95,8 @@ class Others:
         self._past_at: float | None = None
         self._looking_back: asyncio.Task[None] | None = None
         self._names: dict[str, str] = {}
-        self._tried: dict[str, dict[str, str | None]] = {}
+        self._tried: dict[str, dict[str, Any]] = {}
+        self._once_more: set[str] = set()
         self._by: str | None = None
         self._following: asyncio.Task[None] | None = None
         self._again = False
@@ -312,13 +313,18 @@ class Others:
                 if not result["ok"]:
                     self._failed(finding_id, None, result["problem"])
             for finding_id, seen in self._to_replace():
-                if not self._is_wanted(finding_id, seen):
+                again = finding_id in self._once_more
+                self._once_more.discard(finding_id)
+                if not self._is_wanted(finding_id, seen, again):
                     continue  # changed their mind while another one was under way
+                alone = self._is_alone(finding_id)
                 result = await self.handover.async_replace(finding_id, seen, self._by or "")
                 if result["problem"] == "busy":
                     busy = True
+                    if again:
+                        self._once_more.add(finding_id)
                 elif not result["ok"]:
-                    self._failed(finding_id, seen, result["problem"])
+                    self._failed(finding_id, seen, result["problem"], alone)
             self.review()
             if busy:
                 await asyncio.sleep(BUSY_PAUSE)
@@ -327,18 +333,17 @@ class Others:
                 self._remember()
                 return
 
-    async def async_try_again(self, finding_id: str, user_id: str) -> bool:
-        """A new yes to one that did not work, or that somebody switched on again."""
+    @callback
+    def try_again(self, finding_id: str, user_id: str) -> bool:
+        """A new yes to one that did not work, or that somebody switched on again. It waits for its turn."""
         found = next((each for each in self._read() if each["id"] == finding_id), None)
         if found is None or not self._is_wanted(finding_id, found["fingerprint"], again=True):
             return False
+        self._once_more.add(finding_id)
         self._tried.pop(finding_id, None)
-        self._by = user_id
-        result = await self.handover.async_replace(finding_id, found["fingerprint"], user_id)
-        if not result["ok"]:
-            self._failed(finding_id, found["fingerprint"], result["problem"])
-        self.review()
-        return result["ok"]
+        self.follow(user_id)
+        self._say()
+        return True
 
     def _to_restore(self) -> list[str]:
         """Switched off by TARS, but the person wants it back."""
@@ -361,7 +366,8 @@ class Others:
         return [
             (each["id"], each["fingerprint"])
             for each in found
-            if each["verdict"] != "other" and self._is_wanted(each["id"], each["fingerprint"])
+            if each["verdict"] != "other"
+            and self._is_wanted(each["id"], each["fingerprint"], each["id"] in self._once_more)
         ]
 
     def _is_wanted(self, finding_id: str, seen: str, again: bool = False) -> bool:
@@ -371,13 +377,19 @@ class Others:
             return False
         note = self.handover.notes.get(finding_id)
         if not again:
-            if finding_id in self._tried and self._tried[finding_id]["seen"] == seen:
+            tried = self._tried.get(finding_id)
+            # "even if nobody does it any more" is a new yes, and stronger than the one before
+            if tried and tried["seen"] == seen and tried.get("alone", False) == self._is_alone(finding_id):
                 return False
             if note and note["phase"] != "restored" and note["fingerprint"] == seen:
                 return False  # done, under way, or waiting for an answer
         found = next((each for each in self._read() if each["id"] == finding_id), None)
         kinds = _kinds(self.hass)
         return found is not None and found["verdict"] != "other" and outcome(settings, found, kinds) == "replace"
+
+    def _is_alone(self, finding_id: str) -> bool:
+        settings = self.store.settings
+        return bool(settings and settings["others"].get(finding_id, {}).get("alone"))
 
     async def _serve(self, finding: Finding) -> bool:
         """Whether TARS really does the work now. If not, the old one is switched on again."""
@@ -397,8 +409,10 @@ class Others:
         return note["fingerprint"] if note else None
 
     @callback
-    def _failed(self, finding_id: str, seen: str | None, problem: str | None) -> None:
-        self._tried[finding_id] = {"seen": seen, "problem": problem}
+    def _failed(self, finding_id: str, seen: str | None, problem: str | None, alone: bool | None = None) -> None:
+        """`alone` is how the yes was that did not work. By now there may be another one."""
+        alone = self._is_alone(finding_id) if alone is None else alone
+        self._tried[finding_id] = {"seen": seen, "problem": problem, "alone": alone}
         self._remember()
 
     @callback
@@ -407,6 +421,7 @@ class Others:
         finding_id = data["id"]
         if event in ("replaced", "restored"):
             self._tried.pop(finding_id, None)
+            self._once_more.discard(finding_id)
         elif event == "failed":
             # without a problem it was a restart in the middle, which is taken back and not continued
             self._failed(finding_id, self._seen(finding_id), data.get("problem") or "interrupted")

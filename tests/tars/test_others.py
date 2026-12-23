@@ -167,9 +167,62 @@ async def test_what_tars_cannot_do_stays_on(hass: HomeAssistant, house: House, t
     assert "automation.hall_light" not in calls
     # until there is a new yes
     serving(tars)
-    assert await tars.others.async_try_again(found(tars, "Hall light")["id"], "robin")
+    assert tars.others.try_again(found(tars, "Hall light")["id"], "robin")
+    await done(hass, tars)
     assert not on(hass, "hall_light")
     assert tars.others.view() == {found(tars, "Hall light")["id"]: {"now": "replaced"}}
+
+
+async def test_a_yes_while_it_is_still_trying_is_not_lost(hass: HomeAssistant, house: House, tars: Tars) -> None:
+    """The first try is just failing. The person has already changed something and says yes once more."""
+    asked = []
+
+    def answer(finding: dict[str, Any]) -> bool:
+        asked.append(finding["id"])
+        if len(asked) == 1:
+            assert tars.others.try_again(finding["id"], "robin")
+            return False
+        return True
+
+    serving(tars, answer)
+    await tars.store.async_save(house.settings, 0)
+    await begin(hass, tars, say_yes(tars, house.settings, "Hall light"))
+    each = found(tars, "Hall light")["id"]
+    assert asked == [each, each]
+    assert not on(hass, "hall_light")
+    assert tars.others.view() == {each: {"now": "replaced"}}
+
+
+async def test_once_more_is_only_once(hass: HomeAssistant, house: House, tars: Tars) -> None:
+    asked = []
+    serving(tars, lambda finding: bool(asked.append(finding["id"])))
+    await tars.store.async_save(house.settings, 0)
+    await begin(hass, tars, say_yes(tars, house.settings, "Hall light"))
+    each = found(tars, "Hall light")["id"]
+    for times in (2, 3):
+        assert tars.others.try_again(each, "robin")
+        await done(hass, tars)
+        tars.others.follow("robin")
+        await done(hass, tars)
+        assert len(asked) == times
+    assert on(hass, "hall_light")
+    assert tars.others.view() == {each: {"now": "failed", "problem": "not_served"}}
+
+
+async def test_even_if_nobody_does_it_is_a_new_yes(hass: HomeAssistant, house: House, tars: Tars) -> None:
+    """TARS could not do it. Now the person leaves it out, and says that nobody has to do it any more."""
+    await tars.store.async_save(house.settings, 0)
+    await begin(hass, tars, say_yes(tars, house.settings, "Hall light"))
+    each = found(tars, "Hall light")["id"]
+    assert tars.others.view() == {each: {"now": "failed", "problem": "not_served"}}
+    without = say_yes(tars, house.settings, "Hall light", alone=True)
+    without["features"]["motion"] = False
+    without["options"]["motion"]["rooms"] = []
+    await tars.store.async_save(without, tars.store.revision)
+    tars.others.follow("robin")
+    await done(hass, tars)
+    assert not on(hass, "hall_light")
+    assert tars.others.view() == {each: {"now": "replaced"}}
 
 
 async def test_a_yes_to_something_else_does_not_count(hass: HomeAssistant, house: House, tars: Tars) -> None:
@@ -188,7 +241,7 @@ async def test_safety_can_never_be_replaced(hass: HomeAssistant, house: House, t
     settings = say_yes(tars, house.settings, "Smoke", alone=True)
     await begin(hass, tars, settings)
     assert on(hass, "smoke")
-    assert not await tars.others.async_try_again(found(tars, "Smoke")["id"], "robin")
+    assert not tars.others.try_again(found(tars, "Smoke")["id"], "robin")
     assert on(hass, "smoke")
 
 
@@ -199,7 +252,7 @@ async def test_before_the_start_nothing_is_switched(hass: HomeAssistant, house: 
     tars.others.follow("robin")
     await done(hass, tars)
     assert on(hass, "hall_light")
-    assert not await tars.others.async_try_again(found(tars, "Hall light")["id"], "robin")
+    assert not tars.others.try_again(found(tars, "Hall light")["id"], "robin")
     assert on(hass, "hall_light")
 
 
@@ -231,7 +284,8 @@ async def test_somebody_switches_it_on_again(hass: HomeAssistant, clock: Any, ho
     tars.others.follow("robin")
     await done(hass, tars)
     assert on(hass, "hall_light")
-    assert await tars.others.async_try_again(each, "robin")
+    assert tars.others.try_again(each, "robin")
+    await done(hass, tars)
     assert not on(hass, "hall_light")
     assert house.ids["hall"] not in tars.automatic.kept
 

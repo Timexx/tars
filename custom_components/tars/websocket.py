@@ -160,10 +160,10 @@ async def ws_start(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     {vol.Required("type"): "tars/replace", vol.Required("found"): vol.All(str, vol.Length(min=1, max=255))}
 )
 @websocket_api.require_admin
-@websocket_api.async_response
-async def ws_replace(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+@callback
+def ws_replace(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Once more, for one that did not work or was switched on again. The yes itself lies in the settings."""
-    ok = await _tars(hass).others.async_try_again(msg["found"], connection.user.id)
+    ok = _tars(hass).others.try_again(msg["found"], connection.user.id)
     connection.send_result(msg["id"], {"ok": ok})
 
 
