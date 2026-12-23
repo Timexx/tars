@@ -47,7 +47,7 @@ class Preview extends LitElement {
     const old = inventory(this.home, this.lang, this.bridge), fresh = inventory(this.home, s.language, this.bridge), rooms = (x: typeof old) => knownRooms(x);
     this.lang = s.language;
     const put = (list: { id: string; name: string }[], a: { id: string; name: string }[], b: { id: string; name: string }[]) => { for (const x of list) { const i = a.findIndex((y) => y.id === x.id); if (i >= 0 && x.name === a[i].name) x.name = b[i].name; } };
-    put(this.store.inv.devices, old.devices, fresh.devices); put(this.store.inv.automations, old.automations, fresh.automations);
+    put(this.store.inv.devices, old.devices, fresh.devices); this.store.inv.found = fresh.found; this.store.inv.learned = fresh.learned;
     put(this.store.inv.groups, old.groups, fresh.groups); put(s.rooms, rooms(old), rooms(fresh)); put(s.floors, old.floors, fresh.floors);
     for (const r of s.rooms) for (const g of r.groups) { const i = old.groups.findIndex((x) => g.id.startsWith(x.id)); if (i >= 0 && g.name === old.groups[i].name) g.name = fresh.groups[i].name; }
   }

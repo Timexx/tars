@@ -58,6 +58,7 @@ The reader is someone who has no interest in technology. They stand in the kitch
 | by hand | von Hand | manual override |
 | light choreography | Licht-Choreo | sequence, transition |
 | backup | Sicherung | snapshot |
+| automation | Automation | rule, routine, trigger |
 
 Technical names appear only where people have to find them elsewhere, and then once and explained:
 "The entrance is called MCP server in Home Assistant."

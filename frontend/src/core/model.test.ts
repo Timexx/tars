@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { inventory } from "../../preview/homes";
 import { flow } from "./flow";
 import { minuteAt, xOf } from "./ribbon";
-import { DAY_START, PHASES, adopt, devicesIn, homeless, limits, movePhase, phaseAt, replay, suggest, type DayPlan, type Move, type Phase } from "./model";
+import {
+  DAY_START, FEATURES, PHASES, adopt, canDecide, cover, devicesIn, homeless, keep, keptLamps, limits, movePhase, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
+  type DayPlan, type Found, type Move, type Phase, type Verdict,
+} from "./model";
 
 describe("Hue is a step of its own in every home", () => {
   for (const home of ["house", "flat", "empty"] as const)
@@ -79,5 +82,86 @@ describe("the times of the day", () => {
   it("draws every minute where it is found again", () => {
     for (let m = DAY_START; m <= DAY_START + 1440; m += 5) expect(minuteAt(xOf(m))).toBeCloseTo(m, 6);
     expect([xOf(DAY_START), xOf(DAY_START + 1440), minuteAt(-1), minuteAt(2)]).toEqual([0, 1, DAY_START, DAY_START + 1440]);
+  });
+});
+
+describe("what the home already does becomes the suggestion", () => {
+  const inv = inventory("house", "en"), s = suggest(inv, "en");
+  it("takes over times, minutes, lamps and quiet hours", () => {
+    expect([s.house.plan.work.waking, s.house.plan.work.night, s.options.motion.minutes, s.messages.quiet.from]).toEqual([375, 1365, 4, 1335]);
+    expect(s.features.wake).toBe(true);
+    expect(s.options.wake).toEqual({ room: "bedroom", lamps: ["bedside_left", "bedside_right"] });
+  });
+  it("lets people sleep in where the alarm only rang on workdays", () => {
+    expect(s.house.skip).toEqual({ work: [], free: ["waking"] });
+    expect(s.house.freeOwn).toBe(false);
+  });
+  it("stays with what suits most people where nothing is found", () => {
+    const plain = suggest(inventory("empty", "en"), "en");
+    expect([plain.house.plan.work.waking, plain.house.plan.work.night, plain.options.motion.minutes, plain.features.wake]).toEqual([390, 1380, 3, false]);
+  });
+});
+
+describe("replacing what already switches follows docs/takeover.md", () => {
+  const inv = inventory("house", "en"), by = (id: string) => inv.found.find((f) => f.id === id)!;
+  it("changes nothing without a yes", () => {
+    const s = suggest(inv, "en");
+    expect(s.others).toEqual({});
+    expect(inv.found.map((f) => outcome(inv, s, f)).every((o) => o === "keep")).toBe(true);
+  });
+  it("switches on what is needed, and takes it back", () => {
+    const s = suggest(inv, "en"), before = () => { const { others: _, ...rest } = s; return structuredClone(rest); };
+    s.features.motion = false; s.options.motion.rooms = ["bathroom"];
+    const was = before();
+    takeOver(inv, s, by("hue_hallway"));
+    expect(s.features.motion).toBe(true);
+    expect(s.options.motion.rooms).toEqual(["bathroom", "hallway"]);
+    expect(outcome(inv, s, by("hue_hallway"))).toBe("replace");
+    keep(s, by("hue_hallway"));
+    expect(before()).toEqual(was);
+  });
+  it("leaves it on when TARS stops doing the same later", () => {
+    const s = suggest(inv, "en");
+    takeOver(inv, s, by("hue_hallway")); takeOver(inv, s, by("wake_up"));
+    s.features.motion = false; s.house.skip.work = ["waking"];
+    expect([outcome(inv, s, by("hue_hallway")), outcome(inv, s, by("wake_up"))]).toEqual(["waiting", "waiting"]);
+    expect(keptLamps(inv, s).has("hallway_ceiling")).toBe(true);
+  });
+  it("asks twice where more would stop or nobody would do it any more", () => {
+    const s = suggest(inv, "en");
+    expect(inv.found.filter((f) => canDecide(f) && needsSecond(inv, s, f)).map((f) => f.id)).toEqual(["good_night", "coming_home", "weather"]);
+    s.house.skip.work = ["waking"];
+    expect(needsSecond(inv, s, by("wake_up"))).toBe(true);
+  });
+  it("leaves alone the lamps the person names", () => {
+    const s = suggest(inv, "en");
+    s.others.weather = { do: "keep", lamps: ["arc_lamp"] };
+    expect(["living_spot_1", "arc_lamp"].every((id) => keptLamps(inv, s).has(id))).toBe(true);
+  });
+  it("keeps its promises with thousands of random homes", () => {
+    let seed = 7; const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n, some = <T,>(list: readonly T[]) => list[rnd(list.length)];
+    const verdicts: Verdict[] = ["clash", "more", "unsure", "hand", "safety", "off", "other"], lamps = inv.devices.filter((d) => d.kind === "light").map((d) => d.id);
+    for (let i = 0; i < 4000; i++) {
+      const found: Found[] = Array.from({ length: 1 + rnd(5) }, (_, k) => ({ id: `f${k}`, name: "x", verdict: some(verdicts), from: "ha", icon: "help", does: "", lamps: Array.from({ length: rnd(4) }, () => some(lamps)), match: some([undefined, { by: "motion" as const }, { by: "wake" as const }, { by: "phase" as const, phase: some(PHASES) }]) }));
+      const home = { ...inv, found }, s = suggest(home, "en"), yes = new Set<string>();
+      for (let k = 0; k < 8; k++) {
+        const f = some(found);
+        if (rnd(3) === 0) { keep(s, f); yes.delete(f.id); }
+        else if (rnd(2)) { const second = needsSecond(home, s, f); takeOver(home, s, f, second); if (canDecide(f)) yes.add(f.id); }
+        else if (rnd(2)) s.features[some(FEATURES)] = !!rnd(2);
+        else s.house.skip.work = rnd(2) ? [some(PHASES)] : [];
+      }
+      const kept = keptLamps(home, s);
+      for (const f of found) {
+        const o = outcome(home, s, f);
+        if (!canDecide(f)) expect(o).toBe("keep"); // safety, by hand and off are never touched
+        if (o === "replace") {
+          expect(yes.has(f.id)).toBe(true); // never without a yes
+          if (f.verdict !== "other" && !s.others[f.id].alone) expect(cover(home, s, f)).toBe("yes"); // never none
+          const told = rivals(home, s, f).flatMap((x) => x.lamps);
+          expect(f.lamps.every((id) => !kept.has(id) || told.includes(id))).toBe(true); // a lamp TARS stays away from is named
+        } else if (canDecide(f)) expect(f.lamps.every((id) => kept.has(id))).toBe(true); // never two at once
+      }
+    }
   });
 });

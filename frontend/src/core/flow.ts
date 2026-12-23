@@ -5,7 +5,7 @@ import type { Place } from "./store";
 export const ASKS = ["motion", "wake", "timer", "climate", "simulation", "guard", "guests"] as const satisfies readonly Feature[];
 export type Ask = (typeof ASKS)[number];
 export type PageId =
-  | "language" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "overview" | "done";
+  | "language" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "others" | "overview" | "done";
 
 export const CHAPTERS = ["start", "home", "rules", "features", "finish"] as const;
 export type Chapter = (typeof CHAPTERS)[number];
@@ -19,7 +19,7 @@ export function chapter(page: PageId): Chapter {
 }
 
 /** The pages this person will see, in order. Only what was chosen is asked. */
-export function flow(s: Settings, place: Place): PageId[] {
+export function flow(s: Settings, place: Place, found = false): PageId[] {
   const asks = FEATURES.filter((f): f is Ask => s.features[f] && (ASKS as readonly string[]).includes(f));
   return [
     "language", "way",
@@ -28,6 +28,8 @@ export function flow(s: Settings, place: Place): PageId[] {
     "hue", "rooms", "devices",
     "house", "messages", "features",
     ...asks.map((f) => `ask:${f}` as const),
+    // only now is it clear what TARS can do instead
+    ...(found ? (["others"] as const) : []),
     "overview", "done",
   ];
 }
@@ -39,6 +41,7 @@ export const SECTIONS: { id: string; icon: string; pages: PageId[] }[] = [
   { id: "house", icon: "clock", pages: ["house"] },
   { id: "messages", icon: "bell", pages: ["messages"] },
   { id: "features", icon: "grid", pages: ["features"] },
+  { id: "others", icon: "swap", pages: ["others"] },
   { id: "hue", icon: "bridge", pages: ["hue"] },
   { id: "ai", icon: "ai", pages: ["ai"] },
   { id: "language", icon: "language", pages: ["language"] },

@@ -17,7 +17,7 @@ export class TarsSetup extends LitElement {
   act!: Actions;
   protected follow = new Follow(this, () => this.store, () => this.requestUpdate());
 
-  private get pages() { return flow(this.store.s, this.store.place); }
+  private get pages() { return flow(this.store.s, this.store.place, this.store.inv.found.length > 0); }
   private go(place: Partial<Place>) {
     this.store.go(place);
     this.updateComplete.then(() => { const m = this.renderRoot.querySelector("main"); m?.scrollTo(0, 0); m?.focus({ preventScroll: true }); });

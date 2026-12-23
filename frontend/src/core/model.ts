@@ -18,6 +18,38 @@ export interface Device {
   power?: boolean;
 }
 export type GroupSource = "hue_room" | "hue_zone" | "light_group";
+/**
+ * What TARS makes of something that already switches light, see docs/takeover.md.
+ * clash: only light, every lamp certain · more: does other things as well · unsure: can't be read for certain ·
+ * hand, safety, off: stay as they are · other: something outside Home Assistant
+ */
+export type Verdict = "clash" | "more" | "unsure" | "hand" | "safety" | "off" | "other";
+export type Match = { by: "motion" } | { by: "wake" } | { by: "phase"; phase: Phase };
+export interface Found {
+  id: string;
+  name: string;
+  verdict: Verdict;
+  from: "ha" | "hue" | "outside";
+  icon: string;
+  /** what it does today, one sentence in the person's language */
+  does: string;
+  lamps: string[];
+  /** what would stop as well */
+  also?: string[];
+  /** the part of TARS that does the same */
+  match?: Match;
+  /** how often it ran in the last ten days */
+  runs?: number;
+  /** is on again after every restart */
+  returns?: boolean;
+}
+/** What this home already does, taken over as a suggestion. `from` is the name people know it by. */
+export type Learned = { from: string } & (
+  | { what: "time"; phase: Phase; at: number; days: "all" | "work" }
+  | { what: "after"; minutes: number }
+  | { what: "wake"; lamps: string[] }
+  | { what: "quiet"; start: number; end: number }
+);
 export interface Inventory {
   name: string;
   floors: { id: string; name: string; level: number }[];
@@ -25,7 +57,8 @@ export interface Inventory {
   devices: Device[];
   groups: { id: string; name: string; source: GroupSource; area?: string; icon?: string; members: string[] }[];
   people: { id: string; name: string; phone: "ios" | "android" }[];
-  automations: { id: string; name: string; lamp: string }[];
+  found: Found[];
+  learned: Learned[];
   /** a Hue Bridge is connected to Home Assistant */
   hue: boolean;
   /** what the network looks like, for the guest remote */
@@ -58,6 +91,15 @@ export interface Placed {
 export const LEVELS = ["danger", "urgent", "normal", "quiet"] as const;
 export type Level = (typeof LEVELS)[number];
 
+export interface Decision {
+  do: "keep" | "replace";
+  /** confirmed although TARS has nothing that does the same */
+  alone?: boolean;
+  /** lamps the person named because TARS couldn't read them */
+  lamps?: string[];
+  /** what was switched on in TARS for this, so that it can be taken back */
+  brought?: { feature?: Feature; rooms?: string[]; lamps?: string[] };
+}
 export interface Settings {
   version: 1;
   language: Lang;
@@ -89,8 +131,8 @@ export interface Settings {
     guard: { sensors: string[]; robot: boolean; calm: number };
     guests: { rooms: string[]; shared: string[]; wifi: string };
   };
-  /** automations of the person that switch the same lamp: "leave" = TARS keeps its hands off that lamp */
-  overlaps: Record<string, "leave" | "mine">;
+  /** what the person decided about things that already switch light. Without an entry they stay on. */
+  others: Record<string, Decision>;
   backup: boolean;
 }
 
@@ -171,6 +213,11 @@ export function suggest(inv: Inventory, language: Lang): Settings {
   const sensors = has("motion", "presence");
   const bedroom = list.find((r) => /bed/.test(r.icon));
   const lampsIn = (room?: string) => inv.devices.filter((d) => d.kind === "light" && room && devices[d.id]?.room === room);
+  // what the home already does comes before what suits most people
+  const learned = <W extends Learned["what"]>(what: W) => inv.learned.filter((l): l is Extract<Learned, { what: W }> => l.what === what);
+  const times = learned("time"), wake = learned("wake")[0], quiet = learned("quiet")[0], after = learned("after").map((l) => l.minutes);
+  const plan = times.reduce((p, l) => movePhase(p, { phase: l.phase, to: l.at }), { ...DAY } as DayPlan);
+  const wakeLamps = wake?.lamps.filter((id) => devices[id]?.room) ?? [], wakeRoom = (wakeLamps.length && devices[wakeLamps[0]].room) || bedroom?.id;
   return {
     version: 1,
     language,
@@ -180,30 +227,30 @@ export function suggest(inv: Inventory, language: Lang): Settings {
     huePaired: false,
     house: {
       freeDays: [5, 6],
-      plan: { work: { ...DAY }, free: { ...DAY } },
+      plan: { work: plan, free: { ...plan } },
       freeOwn: false,
-      skip: { work: [], free: [] },
+      skip: { work: [], free: times.filter((l) => l.phase === "waking" && l.days === "work").map((l) => l.phase) },
       modes: { holiday: true, away: true, guests: false, party: false },
       hold: "night",
     },
     messages: {
       people: Object.fromEntries(inv.people.map((p) => [p.id, ["danger", "urgent", "normal"] as Level[]])),
-      quiet: { from: 1350, to: 420 },
+      quiet: { from: quiet?.start ?? 1350, to: quiet?.end ?? 420 },
     },
     features: {
-      motion: sensors.length > 0, wake: false, timer: inv.devices.some((d) => d.kind === "plug" && !devices[d.id].lamp),
+      motion: sensors.length > 0, wake: wakeLamps.length > 0, timer: inv.devices.some((d) => d.kind === "plug" && !devices[d.id].lamp),
       climate: has("air").length > 0, simulation: false, guard: false, choreo: false, guests: false, sound: false,
     },
     options: {
-      motion: { rooms: [...new Set(sensors.map((d) => devices[d.id].room!))], minutes: 3 },
-      wake: { room: bedroom?.id, lamps: lampsIn(bedroom?.id).map((d) => d.id) },
+      motion: { rooms: [...new Set(sensors.map((d) => devices[d.id].room!))], minutes: after.length ? Math.max(...after) : 3 },
+      wake: { room: wakeRoom, lamps: wakeLamps.length ? wakeLamps : lampsIn(wakeRoom).map((d) => d.id) },
       timer: { devices: inv.devices.filter((d) => d.kind === "plug" && !devices[d.id].lamp && devices[d.id].room).map((d) => d.id) },
       climate: { rooms: [...new Set(has("air").map((d) => devices[d.id].room!))], from: 40, to: 60 },
       simulation: { lamps: inv.devices.filter((d) => d.kind === "light" && /sofa|bed|pot/.test(list.find((r) => r.id === devices[d.id].room)?.icon ?? "")).slice(0, 6).map((d) => d.id) },
       guard: { sensors: [...sensors, ...has("contact")].map((d) => d.id), robot: inv.devices.some((d) => d.kind === "vacuum"), calm: 10 },
       guests: { rooms: [], shared: [], wifi: "" },
     },
-    overlaps: Object.fromEntries(inv.automations.map((a) => [a.id, "leave" as const])),
+    others: {},
     backup: true,
   };
 }
@@ -230,3 +277,64 @@ export function missing(f: Feature, inv: Inventory): "sensors" | "air" | "plug" 
   if (["wake", "simulation", "choreo"].includes(f) && !any("light")) return "lamps";
   return undefined;
 }
+
+// ------------------------------------------------------------------ what already switches
+
+/** Only these can be decided about. By hand, safety and what is off already are never touched. */
+export const canDecide = (f: Found) => f.verdict === "clash" || f.verdict === "more" || f.verdict === "unsure" || f.verdict === "other";
+/** Whether TARS does the same right now: "off" = it could, but is switched off · "skipped" = the time of the day was left out */
+export type Cover = "yes" | "off" | "skipped" | "none";
+export function cover(inv: Inventory, s: Settings, f: Found): Cover {
+  if (!f.match || f.verdict === "unsure" || f.verdict === "other") return "none";
+  if (f.match.by === "phase") return s.house.skip.work.includes(f.match.phase) || s.house.skip.free.includes(f.match.phase) ? "skipped" : "yes";
+  const rooms = f.lamps.map((id) => roomOf(s, id));
+  if (!rooms.length || rooms.some((r) => !r || !s.rooms.some((x) => x.id === r))) return "none";
+  if (f.match.by === "motion") {
+    if (rooms.some((r) => !devicesIn(inv, s, r!).some((d) => d.kind === "motion" || d.kind === "presence"))) return "none";
+    return s.features.motion && rooms.every((r) => s.options.motion.rooms.includes(r!)) ? "yes" : "off";
+  }
+  if (s.house.skip.work.includes("waking")) return "skipped";
+  return s.features.wake && f.lamps.every((id) => s.options.wake.lamps.includes(id)) ? "yes" : "off";
+}
+/** Whether a second question is needed before it can be switched off. */
+export const needsSecond = (inv: Inventory, s: Settings, f: Found) =>
+  f.verdict === "more" || f.verdict === "unsure" || (f.verdict !== "other" && ["none", "skipped"].includes(cover(inv, s, f)));
+
+/** Says yes to exactly this one. What TARS needs for it is switched on along with it. */
+export function takeOver(inv: Inventory, s: Settings, f: Found, alone = false) {
+  if (!canDecide(f)) return;
+  const d: Decision = { do: "replace", lamps: s.others[f.id]?.lamps };
+  if (cover(inv, s, f) === "off") {
+    const by = f.match!.by as "motion" | "wake", rooms = [...new Set(f.lamps.map((id) => roomOf(s, id)!))];
+    d.brought = { feature: s.features[by] ? undefined : by };
+    s.features[by] = true;
+    if (by === "motion") { d.brought.rooms = rooms.filter((r) => !s.options.motion.rooms.includes(r)); s.options.motion.rooms.push(...d.brought.rooms); }
+    else { d.brought.lamps = f.lamps.filter((id) => !s.options.wake.lamps.includes(id)); s.options.wake.lamps.push(...d.brought.lamps); s.options.wake.room ??= rooms[0]; }
+  }
+  if (alone && cover(inv, s, f) !== "yes") d.alone = true;
+  s.others[f.id] = d;
+}
+/** Keeps it after all, and takes back what was switched on only for it. */
+export function keep(s: Settings, f: Found) {
+  const { brought, lamps } = s.others[f.id] ?? {};
+  if (brought) {
+    s.options.motion.rooms = s.options.motion.rooms.filter((r) => !brought.rooms?.includes(r));
+    s.options.wake.lamps = s.options.wake.lamps.filter((id) => !brought.lamps?.includes(id));
+    if (brought.feature) s.features[brought.feature] = false;
+  }
+  s.others[f.id] = { do: "keep", lamps };
+}
+/** What really happens at the start. "waiting": confirmed, but TARS doesn't do the same any more, so it stays on. */
+export function outcome(inv: Inventory, s: Settings, f: Found): "keep" | "replace" | "waiting" {
+  const d = s.others[f.id];
+  if (!d || d.do === "keep" || !canDecide(f)) return "keep";
+  return f.verdict === "other" || d.alone || cover(inv, s, f) === "yes" ? "replace" : "waiting";
+}
+/** Others that stay on and switch some of the same lamps. There TARS stays out, even if this one is replaced. */
+export const rivals = (inv: Inventory, s: Settings, f: Found) => {
+  const mine = [...f.lamps, ...(s.others[f.id]?.lamps ?? [])];
+  return inv.found.filter((o) => o.id !== f.id && canDecide(o) && outcome(inv, s, o) !== "replace").map((by) => ({ by, lamps: mine.filter((id) => by.lamps.includes(id) || s.others[by.id]?.lamps?.includes(id)) })).filter((x) => x.lamps.length);
+};
+/** Lamps that TARS never switches by itself, because something else stays in charge of them. */
+export const keptLamps = (inv: Inventory, s: Settings) =>
+  new Set(inv.found.filter((f) => canDecide(f) && outcome(inv, s, f) !== "replace").flatMap((f) => [...f.lamps, ...(s.others[f.id]?.lamps ?? [])]));

@@ -2,8 +2,8 @@
 // they only put a different frame around them.
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import {
-  FEATURES, LEVELS, PHASES, adopt, clock, devicesIn, homeless, isLamp, knownRooms, limits, missing, nameOf, phaseAt, replay, suggest,
-  type DayPlan, type Device, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
+  FEATURES, LEVELS, PHASES, adopt, canDecide, clock, cover, devicesIn, homeless, isLamp, keep, knownRooms, limits, missing, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
+  type DayPlan, type Device, type Found, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
 } from "../core/model";
 import type { Ask, PageId } from "../core/flow";
 import { Follow } from "../core/follow";
@@ -29,7 +29,7 @@ export interface Actions {
   example?(): string;
 }
 
-type Sheet = "" | "room" | "new" | "merge" | "move" | "device" | "group" | "samba";
+type Sheet = "" | "room" | "new" | "merge" | "move" | "device" | "group" | "samba" | "sure" | "look";
 const ROOM_TYPES: [Key, string][] = [
   ["type.living", "mdi:sofa"], ["type.kitchen", "mdi:pot-steam-outline"], ["type.dining", "mdi:silverware-fork-knife"], ["type.bedroom", "mdi:bed"],
   ["type.child", "mdi:baby-face-outline"], ["type.study", "mdi:desk"], ["type.bath", "mdi:shower"], ["type.hall", "mdi:door"],
@@ -50,6 +50,8 @@ export class TarsPage extends LitElement {
   inSettings = false;
 
   private _sheet: Sheet = "";
+  /** the automation that is being decided about */
+  private _about = "";
   private _room = "";
   private _sel = new Set<string>();
   private _toast: { text: string; undo: boolean } | null = null;
@@ -129,6 +131,8 @@ export class TarsPage extends LitElement {
   private segment<V extends string | number>(label: string, options: [V, string][], value: V, pick: (v: V) => void) {
     return html`<div class="seg" role="radiogroup" aria-label=${label}>${options.map(([v, text]) => html`<button role="radio" aria-checked=${v === value} @click=${() => pick(v)}>${text}</button>`)}</div>`;
   }
+  /** Says where a suggestion comes from, as long as it is still the one that was taken over. */
+  private taken(from?: string) { return from ? html`<p class="taken">${icon("check", 18)}<span>${this.t("learned.from", from)}</span></p>` : nothing; }
   private pick(name: string, on: boolean, flip: () => void, image?: TemplateResult) {
     return html`<button class="chip" aria-pressed=${on} @click=${flip}>${image ?? nothing}${name}</button>`;
   }
@@ -453,11 +457,11 @@ export class TarsPage extends LitElement {
   }
   /** Workdays go back to the suggestion, days off to the times of the workday. */
   private resetPlan() {
-    const free = this._free, plan = suggest(this.inv, this.s.language).house.plan.work;
+    const free = this._free, fresh = suggest(this.inv, this.s.language).house;
     delete this._moves[free ? "free" : "work"];
     this.store.change(({ house: h }) => {
-      if (free) h.freeOwn = false; else { h.plan.work = plan; h.skip.work = []; }
-      if (!h.freeOwn) { h.plan.free = { ...h.plan.work }; h.skip.free = [...h.skip.work]; }
+      if (free) h.freeOwn = false; else { h.plan.work = fresh.plan.work; h.skip.work = fresh.skip.work; }
+      if (!h.freeOwn) { h.plan.free = { ...h.plan.work }; h.skip.free = free ? [...h.skip.work] : fresh.skip.free; }
     }, this.t(free ? "house.followdone" : "house.resetdone"));
   }
   /** Leaves one time of the day out, or takes it in again. At least two stay, otherwise there is no day. */
@@ -465,23 +469,25 @@ export class TarsPage extends LitElement {
     const off = this.s.house.skip[key].includes(p);
     if (!off && this.s.house.skip[key].length >= PHASES.length - 2) return;
     this.store.change(({ house: h }) => {
-      h.skip[key] = off ? h.skip[key].filter((x) => x !== p) : [...h.skip[key], p];
-      if (key === "free") h.freeOwn = true; else if (!h.freeOwn) h.skip.free = [...h.skip.work];
+      // a day off without times of its own goes along, but keeps what it leaves out on top
+      for (const k of key === "work" && !h.freeOwn ? (["work", "free"] as const) : [key]) h.skip[k] = [...h.skip[k].filter((x) => x !== p), ...(off ? [] : [p])];
+      if (key === "free") h.freeOwn = true;
     }, this.t(off ? "house.back" : "house.skipped", this.t(`phase.${p}`)));
   }
   private house() {
     const t = this.t, h = this.s.house, key = this._free ? "free" : "work", plan = h.plan[key], skip = h.skip[key];
     const first = suggest(this.inv, this.s.language).house.plan.work, moved = this._free ? h.freeOwn : skip.length > 0 || PHASES.some((p) => plan[p] !== first[p]);
+    const times = this.inv.learned.filter((l) => l.what === "time"), only = h.skip.free.filter((p) => !h.skip.work.includes(p));
     const now = this._pass ?? this._look, out = skip.includes(now), name = (p: Phase) => t(`phase.${p}`), next = PHASES.filter((p) => !skip.includes(p)).find((p) => plan[p] > plan[now]) ?? PHASES.find((p) => !skip.includes(p))!, show = (p: Phase) => { this._look = p; this._pass = undefined; this.requestUpdate(); };
     const mode = (m: keyof typeof h.modes, i: IconName) => this.toggle({ on: h.modes[m], title: t(`mode.${m}`), sub: t(`mode.${m}.sub`), icon: icon(i), flip: () => this.store.change((s) => (s.house.modes[m] = !s.house.modes[m])) });
     return html`<div class="top">${this.head(t("house.title"), t("house.lead"))}
       ${this.segment(t("house.title"), [["work", t("house.work")], ["free", t("house.free")]], this._free ? "free" : "work", (v) => (this._free = v === "free"))}</div>
-      ${this._free && !h.freeOwn ? html`<p class="hint calm">${icon("check")}<span>${t("house.same")}</span></p>` : nothing}
+      ${this._free && !h.freeOwn ? html`<p class="hint calm">${icon("check")}<span>${only.length ? t("house.same.but", listed(only.map((p) => t(`phase.${p}`)), this.s.language)) : t("house.same")}</span></p>` : nothing}
       <section class="card day"><tars-day .plan=${plan} .skip=${skip} .look=${this._look} .label=${t(`phase.${this._look}`)} @move=${(e: CustomEvent<number>) => this.setPhase(this._look, e.detail)} @pass=${(e: CustomEvent<Phase | undefined>) => { this._pass = e.detail; this.requestUpdate(); }}></tars-day>
-        <div class="when"><div class="q" aria-live="polite">${out ? html`<h2>${t("house.without", name(now))}</h2><p>${t("house.goeson", name(phaseAt(plan, plan[now], skip)), clock(plan[next]), name(next))}</p>` : html`<h2>${t(`phase.${now}.ask`)}</h2><p>${t(`phase.${now}.sub`)}</p>`}</div>
+        <div class="when"><div class="q" aria-live="polite">${out ? html`<h2>${t("house.without", name(now))}</h2><p>${t("house.goeson", name(phaseAt(plan, plan[now], skip)), clock(plan[next]), name(next))}</p>` : html`<h2>${t(`phase.${now}.ask`)}</h2><p>${t(`phase.${now}.sub`)}</p>${this.taken(times.find((l) => l.phase === now && l.at === plan[now])?.from)}`}</div>
           <div class="set">${out ? html`<button class="btn" @click=${() => { show(now); this.skipPhase(now); }}>${icon("plus")}${t("house.takein")}</button>` : html`${this.time(plan[now], (v) => { show(now); this.setPhase(now, v); }, name(now), limits(now))}<button class="leave" ?disabled=${skip.length >= PHASES.length - 2} @click=${() => { show(now); this.skipPhase(now); }}>${t("house.leaveout")}</button>`}</div></div>
         <div class="moments" role="radiogroup" aria-label=${t("house.title")}>${PHASES.map((p) => html`<button role="radio" class=${skip.includes(p) ? "out" : ""} aria-checked=${now === p} aria-label="${name(p)}, ${skip.includes(p) ? t("house.off") : clock(plan[p])}" style="--c:${PHASE_COLOR[p]}" @click=${() => show(p)}>${icon(p === "night" ? "sleep" : p, 24)}<b>${name(p)}</b><span class="num">${skip.includes(p) ? t("house.off") : clock(plan[p])}</span></button>`)}</div>
-        <div class="below"><button class="btn small" @click=${() => this.renderRoot.querySelector<TarsDay>("tars-day")!.play()}>${icon("play", 20)}${t("house.play")}</button>${moved ? html`<button class="btn small" @click=${() => this.resetPlan()}>${icon("undo", 20)}${t(this._free ? "house.follow" : "house.reset")}</button>` : html`<span class="note">${t("house.suggested")}</span>`}</div></section>
+        <div class="below"><button class="btn small" @click=${() => this.renderRoot.querySelector<TarsDay>("tars-day")!.play()}>${icon("play", 20)}${t("house.play")}</button>${moved ? html`<button class="btn small" @click=${() => this.resetPlan()}>${icon("undo", 20)}${t(this._free ? "house.follow" : "house.reset")}</button>` : html`<span class="note">${times.length ? t("house.learned", listed(times.map((l) => clock(l.at)), this.s.language)) : t("house.suggested")}</span>`}</div></section>
       ${this._free ? html`<section><h2 class="lab">${t("house.freedays")}</h2><div class="chips days">${[0, 1, 2, 3, 4, 5, 6].map((d) => this.pick(t(`day.${d}` as Key), h.freeDays.includes(d), () => this.store.change((s) => { s.house.freeDays = h.freeDays.includes(d) ? h.freeDays.filter((x) => x !== d) : [...h.freeDays, d].sort(); })))}</div></section>` : nothing}
       <div class="cols"><section><h2 class="lab">${t("house.modes")}</h2><div class="stack">${mode("holiday", "home")}${mode("away", "guard")}${mode("guests", "person")}${mode("party", "flash")}</div></section>
       <section><h2 class="lab">${t("house.hold")}</h2>${this.segment(t("house.hold"), [["hour", t("house.hold.hour")], ["night", t("house.hold.night")], ["morning", t("house.hold.morning")]], h.hold, (v) => this.store.change((s) => (s.house.hold = v)))}</section></div>`;
@@ -495,7 +501,7 @@ export class TarsPage extends LitElement {
     return html`${this.head(t("messages.title"), t("messages.lead"))}
       <div class="cols"><ol class="levels">${LEVELS.map((l) => html`<li class=${l}><span class="disc">${icon(LI[l])}</span><span class="t"><b>${t(`level.${l}`)}</b><small>${t(`level.${l}.sub`)}</small></span></li>`)}</ol>
       <div class="col"><section><h2 class="lab">${t("messages.who")}</h2>${this.inv.people.length ? html`<div class="stack">${this.inv.people.map((p) => html`<div class="card who"><b>${p.name}</b><div class="chips">${LEVELS.filter((l) => l !== "quiet").map((l) => this.pick(t(`level.${l}`), !!m.people[p.id]?.includes(l), () => this.store.change((s) => { const list = (s.messages.people[p.id] ??= []); this.flip(list, l); })))}</div></div>`)}</div>` : html`<p class="hint calm">${icon("person")}<span>${t("messages.nophone")}</span></p>`}</section>
-      <section class="card quiet"><div><span class="lab">${t("messages.quiet.from")}</span>${this.time(m.quiet.from, (v) => this.store.change((s) => (s.messages.quiet.from = wrap(v))), t("messages.quiet.from"))}</div><div><span class="lab">${t("messages.quiet.to")}</span>${this.time(m.quiet.to, (v) => this.store.change((s) => (s.messages.quiet.to = wrap(v))), t("messages.quiet.to"))}</div></section>
+      <section class="card quiet"><div><span class="lab">${t("messages.quiet.from")}</span>${this.time(m.quiet.from, (v) => this.store.change((s) => (s.messages.quiet.from = wrap(v))), t("messages.quiet.from"))}</div><div><span class="lab">${t("messages.quiet.to")}</span>${this.time(m.quiet.to, (v) => this.store.change((s) => (s.messages.quiet.to = wrap(v))), t("messages.quiet.to"))}</div>${this.taken(this.inv.learned.find((l) => l.what === "quiet" && l.start === m.quiet.from && l.end === m.quiet.to)?.from)}</section>
       ${this.inv.people.length ? html`<button class="btn" @click=${async () => { await this.act.testMessage(); this._phone = true; this.later("phone", () => (this._phone = false), 6000); }}>${icon("bell")}${t("messages.test")}</button>` : nothing}</div></div>`;
   }
 
@@ -514,11 +520,12 @@ export class TarsPage extends LitElement {
     const withKind = (...k: string[]) => s.rooms.filter((r) => devicesIn(this.inv, s, r.id).some((d) => k.includes(d.kind)));
     const lampsOf = (room: string) => devicesIn(this.inv, s, room).filter((d) => isLamp(d, s));
     const chips = (list: Device[], chosen: string[], flip: (id: string) => void) => html`<div class="chips">${list.map((d) => this.pick(nameOf(s, d), chosen.includes(d.id), () => flip(d.id), this.deviceIcon(d, 18)))}</div>`;
+    const after = this.inv.learned.filter((l) => l.what === "after"), woke = this.inv.learned.find((l) => l.what === "wake");
     if (f === "motion") return html`${title}${pic}${this.optionRooms(o.motion.rooms, withKind("motion", "presence"), (x) => x.options.motion.rooms)}
-      <section><h2 class="lab">${t("ask.motion.time")}</h2>${this.segment(t("ask.motion.time"), [1, 3, 5, 10].map((n) => [n, t("ask.minutes", n)] as [number, string]), o.motion.minutes, (v) => this.store.change((x) => (x.options.motion.minutes = v)))}</section>`;
+      <section><h2 class="lab">${t("ask.motion.time")}</h2>${this.segment(t("ask.motion.time"), [...new Set([1, 3, 5, 10, ...after.map((l) => l.minutes)])].sort((a, b) => a - b).map((n) => [n, t("ask.minutes", n)] as [number, string]), o.motion.minutes, (v) => this.store.change((x) => (x.options.motion.minutes = v)))}${this.taken(after.find((l) => l.minutes === o.motion.minutes)?.from)}</section>`;
     if (f === "wake") return html`${title}${pic}<div class="chips" role="radiogroup">${s.rooms.filter((r) => lampsOf(r.id).length).map((r) => this.pick(r.name, o.wake.room === r.id, () => this.store.change((x) => { x.options.wake.room = r.id; x.options.wake.lamps = lampsOf(r.id).map((d) => d.id); }), roomIcon(r.icon, 20)))}</div>
       <section><h2 class="lab">${t("ask.wake.at")}</h2><div class="stack">${(["work", "free"] as const).map((key) => { const on = !s.house.skip[key].includes("waking"), day = t(`house.${key}`); return html`<div class="card wk"><button class="r ${on ? "on" : ""}" role="switch" aria-checked=${on} @click=${() => this.skipPhase("waking", key)}><span class="t"><b>${day}</b><small>${on ? t("ask.wake.on") : t("ask.wake.off")}</small></span><span class="sw"></span></button>${on ? this.time(s.house.plan[key].waking, (v) => this.setPhase("waking", v, key), day, limits("waking")) : nothing}</div>`; })}</div></section>
-      ${o.wake.room ? html`<section><h2 class="lab">${t("ask.wake.lamps")}</h2>${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}</section>` : nothing}`;
+      ${o.wake.room ? html`<section><h2 class="lab">${t("ask.wake.lamps")}</h2>${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}${this.taken(woke && woke.lamps.length === o.wake.lamps.length && woke.lamps.every((id) => o.wake.lamps.includes(id)) ? woke.from : undefined)}</section>` : nothing}`;
     if (f === "timer") return html`${title}${pic}${chips(this.inv.devices.filter((d) => ["plug", "media"].includes(d.kind) && !s.devices[d.id]?.lamp && !s.devices[d.id]?.hidden && s.devices[d.id]?.room), o.timer.devices, (id) => this.store.change((x) => this.flip(x.options.timer.devices, id)))}`;
     if (f === "climate") {
       const set = (k: "from" | "to", d: number) => this.store.change((x) => { const c = x.options.climate; c[k] = Math.min(k === "from" ? c.to - 5 : 80, Math.max(k === "to" ? c.from + 5 : 20, c[k] + d)); });
@@ -539,20 +546,81 @@ export class TarsPage extends LitElement {
     return html`<div class="chips">${from.map((r) => this.pick(r.name, ids.includes(r.id), () => this.store.change((s) => this.flip(list(s), r.id)), roomIcon(r.icon, 20)))}</div>`;
   }
 
+  // ------------------------------------------------------------------ what already switches
+
+  /** "Hallway: ceiling light". The same name exists in many rooms. */
+  private lampList(ids: string[]) {
+    const rooms = new Map<string, string[]>();
+    for (const id of ids) { const d = this.inv.devices.find((x) => x.id === id), room = this.roomName(this.s.devices[id]?.room); if (d) rooms.set(room, [...(rooms.get(room) ?? []), nameOf(this.s, d)]); }
+    return [...rooms].map(([room, names]) => (room ? `${room}: ` : "") + listed(names, this.s.language)).join(" · ");
+  }
+  /** What TARS does instead, with the times the person has set. */
+  private instead(f: Found) {
+    const t = this.t, s = this.s, c = cover(this.inv, s, f), m = f.match, plan = s.house.plan.work;
+    if (f.verdict === "unsure") return t("others.with.unsure");
+    if (f.verdict === "other") return t("others.with.outside");
+    if (!m || c === "none") return t("others.with.none");
+    const phase = m.by === "phase" ? m.phase : "waking";
+    if (c === "skipped") return t("others.with.skipped", t(`phase.${phase}`));
+    if (m.by === "motion") return t("others.with.motion", s.options.motion.minutes);
+    if (m.by === "wake") return t("others.with.wake", clock(plan.waking));
+    return phase === "night" ? t("others.with.night", clock(plan.night)) : t("others.with.phase", t(`phase.${phase}`), clock(plan[phase]));
+  }
+  private called(f: Found) { return f.verdict === "other" ? this.t("others.outside", listed(f.lamps.map((id) => { const d = this.inv.devices.find((x) => x.id === id); return d ? nameOf(this.s, d) : id; }), this.s.language)) : f.name; }
+  private decide(f: Found, take: boolean, sure = false) {
+    const t = this.t;
+    if (take && !sure && needsSecond(this.inv, this.s, f)) { this._about = f.id; this.open(f.verdict === "unsure" ? "look" : "sure"); return; }
+    this.close();
+    const does = cover(this.inv, this.s, f) !== "none" && cover(this.inv, this.s, f) !== "skipped";
+    this.store.change((s) => (take ? takeOver(this.inv, s, f, sure) : keep(s, f)), f.verdict === "other" ? this.called(f) : t(!take ? "others.done.keep" : does ? "others.done.replace" : "others.done.off", f.name));
+  }
+  private foundCard(f: Found) {
+    const t = this.t, s = this.s, now = outcome(this.inv, s, f), out = f.verdict === "other", ids = [...new Set([...f.lamps, ...(s.others[f.id]?.lamps ?? [])])], c = cover(this.inv, s, f);
+    const state = now === "waiting" ? t("others.waiting") : now === "keep" ? t(out ? "others.kept.outside" : "others.kept") : t(out ? "others.replaced.outside" : this.inSettings ? "others.replaced.now" : "others.replaced");
+    return html`<section class="card fd ${now}"><div class="fh"><span class="disc ${now === "replace" ? "on" : ""}">${icon(f.icon as IconName)}</span><span class="t"><h2>${this.called(f)}</h2><small>${t(`others.from.${f.from}`)}${f.runs === undefined ? "" : `, ${f.runs ? t("others.runs", f.runs) : t("others.runs.0")}`}</small></span></div>
+      <dl><div><dt>${t("others.now")}</dt><dd>${f.does}${f.also ? html` ${t("others.also", listed(f.also, s.language))}.` : nothing}<small>${this.lampList(ids)}</small></dd></div><div><dt>${t("others.then")}</dt><dd class=${["none", "skipped"].includes(c) ? "no" : ""}>${this.instead(f)}</dd></div></dl>
+      <div class="fe">${f.verdict === "unsure" ? html`<button class="btn small" @click=${() => { this._about = f.id; this.open("look"); }}>${icon("bulb", 20)}${t("others.look")}</button>`
+        : this.segment(this.called(f), [["keep", t(out ? "others.outside.keep" : "others.keep")], ["replace", t(out ? "others.outside.done" : c === "none" || c === "skipped" ? "others.switchoff" : "others.replace")]], s.others[f.id]?.do ?? "keep", (v) => this.decide(f, v === "replace"))}
+        <p class="state">${icon(now === "replace" ? "check" : now === "waiting" ? "alert" : "guard", 18)}<span>${state}${now === "replace" && f.returns ? ` ${t("others.returns")}` : ""}${now === "replace" ? rivals(this.inv, s, f).map((x) => html` <b>${t("others.rival", this.lampList(x.lamps), this.called(x.by))}</b>`) : nothing}</span></p></div></section>`;
+  }
+  private others() {
+    const t = this.t, mine = this.inv.found.filter(canDecide), rest = this.inv.found.filter((f) => !canDecide(f));
+    return html`${this.head(t("others.title"), this.inv.found.length ? t("others.lead") : t("others.none"))}
+      ${mine.length ? html`<section><h2 class="lab">${t("others.clash")}</h2><div class="fds">${mine.map((f) => this.foundCard(f))}</div></section>` : nothing}
+      ${rest.length ? html`<section><h2 class="lab">${t("others.stays")}</h2><div class="stack rest">${rest.map((f) => html`<div class="r"><span class="disc">${icon(f.icon as IconName)}</span><span class="t"><b>${f.name}</b><small>${t(`others.${f.verdict as "hand" | "safety" | "off"}.sub`)}</small></span></div>`)}</div></section>` : nothing}`;
+  }
+  /** The second question: names everything that would stop. */
+  private sureSheet() {
+    const t = this.t, f = this.inv.found.find((x) => x.id === this._about);
+    if (!f) return nothing;
+    const c = cover(this.inv, this.s, f), gone = [...(c === "none" || c === "skipped" ? [f.does] : []), ...(f.also ?? [])];
+    return html`${this.sheetHead(t("others.sure.title", f.name))}<section><h3 class="lab">${t(c === "none" || c === "skipped" ? "others.sure.does" : "others.sure.stops")}</h3><ul class="gone">${gone.map((x) => html`<li>${icon("close", 20)}<span>${x}</span></li>`)}</ul></section>
+      <button class="btn pri" @click=${() => this.decide(f, false)}>${t("others.keep")}</button><button class="btn" @click=${() => this.decide(f, true, true)}>${t("others.sure.yes")}</button>`;
+  }
+  /** TARS can't read it, the person can: which lamps does it switch? */
+  private lookSheet() {
+    const t = this.t, s = this.s, f = this.inv.found.find((x) => x.id === this._about);
+    if (!f) return nothing;
+    const named = s.others[f.id]?.lamps ?? [];
+    return html`${this.sheetHead(t("others.look.title"), f.name)}
+      <div class="pickroom">${s.rooms.map((r) => ({ r, lamps: devicesIn(this.inv, s, r.id).filter((d) => isLamp(d, s)) })).filter((x) => x.lamps.length).map(({ r, lamps }) => html`<section><h3 class="lab">${r.name}</h3><div class="chips">${lamps.map((d) => this.pick(nameOf(s, d), f.lamps.includes(d.id) || named.includes(d.id), () => { if (!f.lamps.includes(d.id)) this.store.change((x) => { const o = (x.others[f.id] ??= { do: "keep" }); this.flip((o.lamps ??= []), d.id); }); }, this.deviceIcon(d, 18)))}</div></section>`)}</div>
+      <p class="hint">${icon("alert")}<span>${t("others.sure.unsure")}</span></p>
+      <button class="btn pri" @click=${() => this.decide(f, false)}>${t("others.look.keep")}</button><button class="btn" @click=${() => this.decide(f, true, true)}>${t("others.sure.yes")}</button>`;
+  }
+
   // ------------------------------------------------------------------ end
 
   private overview() {
     const t = this.t, s = this.s, placed = this.inv.devices.filter((d) => s.devices[d.id]?.room && !s.devices[d.id].hidden).length, rest = homeless(this.inv, s).length, on = FEATURES.filter((f) => s.features[f]);
     const people = this.inv.people.filter((p) => s.messages.people[p.id]?.length).map((p) => p.name);
     const line = (page: PageId, i: IconName, title: string, sub?: string) => html`<button class="r" @click=${() => this.go({ page })}><span class="disc">${icon(i)}</span><span class="t"><b>${title}</b>${sub ? html`<small>${sub}</small>` : nothing}</span><span class="pill">${t("nav.change")}</span></button>`;
-    const plan = s.house.plan.work;
+    const plan = s.house.plan.work, off = this.inv.found.filter((f) => f.verdict !== "other" && outcome(this.inv, s, f) === "replace").map((f) => t("others.quoted", f.name));
     return html`${this.head(t("overview.title"), t("overview.lead"))}
-      ${this.inv.automations.map((a) => { const d = this.inv.devices.find((x) => x.id === a.lamp); return d ? html`<section class="card clash"><h2>${icon("alert")}<span>${t("overview.overlap", nameOf(s, d), this.roomName(s.devices[d.id]?.room))}</span></h2><p class="note">${t("overview.overlap.sub", a.name)}</p>
-        ${this.segment(a.name, [["leave", t("overview.overlap.leave")], ["mine", t("overview.overlap.mine")]], s.overlaps[a.id], (v) => this.store.change((x) => (x.overlaps[a.id] = v)))}</section>` : nothing; })}
       <div class="stack sum">${line("rooms", "home", t("overview.rooms", s.rooms.length, placed), rest ? t("overview.homeless", rest) : undefined)}
         ${line("house", "clock", s.house.skip.work.some((p) => p === "evening" || p === "night") ? t("overview.day.n", PHASES.length - s.house.skip.work.length) : t("overview.day", clock(plan.evening), clock(plan.night)))}
         ${line("messages", "bell", people.length ? t("overview.people", listed(people, s.language)) : t("overview.nobody"))}
-        ${line("features", "grid", on.length ? t("overview.features", on.length) : t("overview.features.0"), on.length ? listed(on.map((f) => t(`feature.${f}`)), s.language) : undefined)}</div>
+        ${line("features", "grid", on.length ? t("overview.features", on.length) : t("overview.features.0"), on.length ? listed(on.map((f) => t(`feature.${f}`)), s.language) : undefined)}
+        ${this.inv.found.length ? line("others", "swap", off.length > 1 ? t("overview.others.n", off.length) : t(off.length ? "overview.others.1" : "overview.others.0"), off.length ? t("overview.others.off", listed(off, s.language)) : undefined) : nothing}</div>
       ${this.toggle({ on: s.backup, title: t("overview.backup"), sub: t("overview.backup.sub"), icon: icon("undo"), flip: () => this.store.change((x) => (x.backup = !x.backup)) })}`;
   }
   private finished() { return html`<div class="card shot only">${featureArt.choreo()}</div>${this.head(this.t("done.title"), this.t("done.lead"))}`; }
@@ -567,10 +635,10 @@ export class TarsPage extends LitElement {
   private content() {
     const p = this.page;
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
-    return { language: () => this.language(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), overview: () => this.overview(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
+    return { language: () => this.language(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), others: () => this.others(), overview: () => this.overview(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
   private sheetBody() {
-    return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), samba: () => this.sambaSheet(), "": () => nothing }[this._sheet]();
+    return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), samba: () => this.sambaSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
   }
   render() {
     if (!this.store) return nothing;
@@ -625,7 +693,7 @@ export class TarsPage extends LitElement {
     .bar { position: fixed; z-index: 9; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(520px, calc(100vw - 20px)); border-radius: 30px; background: #4a4741; box-shadow: 0 20px 60px rgba(0, 0, 0, .6), var(--edge); padding: 14px; display: grid; gap: 10px; animation: up .4s var(--out); } @keyframes up { from { transform: translate(-50%, 40px); opacity: 0; } }
     .bt { display: flex; align-items: center; justify-content: space-between; padding-left: 8px; } .bt b { font-weight: 500; font-size: 17px; } .bt .round { background: rgba(255, 255, 255, .12); } .tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
     .tool { display: grid; justify-items: center; gap: 4px; font-size: 13.5px; line-height: 1.2; padding: 8px 4px; border-radius: 16px; text-align: center; } .tool:hover { background: rgba(255, 255, 255, .08); }
-    .shot { padding: 0; overflow: hidden; } .shot > .art { display: block; height: auto; aspect-ratio: 320 / 96; } .shot > div:last-child:not(.half) { padding: 16px 18px 18px; display: grid; gap: 8px; } .shot h2, .clash h2 { font-size: 19px; font-weight: 500; letter-spacing: -.015em; line-height: 1.25; } .shot .btn { margin-top: 6px; } .shot.only > .art { aspect-ratio: 160 / 62; }
+    .shot { padding: 0; overflow: hidden; } .shot > .art { display: block; height: auto; aspect-ratio: 320 / 96; } .shot > div:last-child:not(.half) { padding: 16px 18px 18px; display: grid; gap: 8px; } .shot h2 { font-size: 19px; font-weight: 500; letter-spacing: -.015em; line-height: 1.25; } .shot .btn { margin-top: 6px; } .shot.only > .art { aspect-ratio: 160 / 62; }
     figure { margin: 0; position: relative; } figure .art { display: block; height: auto; } figcaption { position: absolute; left: 12px; bottom: 8px; font-size: 14px; color: #ffe6c7; }
     .bridgebtn { display: block; width: 100%; } .bridgebtn .art { display: block; height: auto; }
     .top { display: flex; flex-wrap: wrap; align-items: end; gap: 18px 32px; } .top header { flex: 1 1 340px; max-width: none; } .top .seg { flex: 1 1 300px; }
@@ -639,7 +707,10 @@ export class TarsPage extends LitElement {
     .wk { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 18px; } .wk .r { flex: 1 1 240px; background: none; } .wk .time { padding: 4px 12px 8px; }
     .who { display: grid; gap: 10px; } .who b { font-weight: 500; font-size: 17px; } .quiet { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; } .quiet .lab { margin-bottom: 6px; } .quiet .time input, .quiet .time b { font-size: 26px; width: 88px; }
     label .note { display: block; margin-top: 8px; }
-    .clash { display: grid; gap: 10px; background: var(--amber-bg); } .clash h2 { display: flex; gap: 10px; } .clash h2 svg { color: var(--amber); }
+    .taken { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 15px; line-height: 1.3; color: var(--warm); } .taken svg { flex: none; } .q .taken { margin-top: 0; color: var(--warm); font-size: 15px; } .quiet .taken { grid-column: 1 / -1; }
+    .fds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; } .fd { display: flex; flex-direction: column; gap: 16px; padding: 18px; } .fh { display: flex; gap: 14px; align-items: center; } .fh h2 { font-size: 19px; font-weight: 500; letter-spacing: -.015em; line-height: 1.22; } .fh small { font-size: 14px; color: var(--dim); }
+    .fd dl { display: grid; gap: 12px; margin: 0; } .fd dl > div { display: grid; align-items: baseline; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; line-height: 1.4; } .fd dt { color: var(--dim); font-size: 15px; } .fd dd { margin: 0; text-wrap: pretty; } .fd dd small { display: block; margin-top: 3px; font-size: 14px; color: var(--dim); } .fd dd.no { color: var(--dim); } .fe { margin-top: auto; display: grid; gap: 10px; } .fe .btn { width: 100%; min-height: 52px; } .state { display: flex; gap: 8px; min-height: 40px; font-size: 14px; line-height: 1.4; color: var(--dim); } .state b { font-weight: 500; color: var(--text); } .state svg { flex: none; margin-top: 1px; } .replace .state svg { color: var(--green); } .waiting .state svg { color: var(--amber); }
+    .gone { display: grid; gap: 10px; } .gone li { display: flex; gap: 10px; line-height: 1.4; } .gone svg { flex: none; margin-top: 1px; color: var(--red); } .pickroom { display: grid; gap: 16px; max-height: 38dvh; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
     .scrim { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, .55); opacity: 0; pointer-events: none; transition: opacity .42s var(--out); } .scrim.on { opacity: 1; pointer-events: auto; }
     .sheet { position: fixed; z-index: 11; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; background: var(--sheet); border-radius: 32px; box-shadow: 0 -20px 60px rgba(0, 0, 0, .5), var(--edge); padding: 20px 20px 24px; transform: translateY(calc(100% + 60px)); visibility: hidden; transition: transform .5s var(--out), visibility 0s .5s; } .sheet.on { transform: none; visibility: visible; transition: transform .5s var(--out), visibility 0s; }
     .sheet > div { display: grid; gap: 18px; } .sh { display: flex; align-items: center; gap: 12px; } .sh h2 { flex: 1; font-size: 26px; font-weight: 450; letter-spacing: -.03em; line-height: 1.12; } .sh small { display: block; font-size: 15px; letter-spacing: 0; color: var(--dim); font-weight: 400; margin-top: 4px; }
@@ -659,7 +730,7 @@ export class TarsPage extends LitElement {
       .way .pics { gap: 18px; } .way .tx { padding: 20px 24px 24px; } .way .pic b { font-size: 22px; letter-spacing: -.02em; } .way .pic small { font-size: 16px; }
       .pics:not(.two) { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); }
       .when { padding: 26px 32px 6px; } .q h2 { font-size: 28px; } .q p { font-size: 17px; } .moments { padding: 14px 24px 0; gap: 8px; } .moments button { padding: 13px 4px 12px; font-size: 15px; } .below { padding: 18px 32px 26px; }
-      .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
+      .sum, .rest { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
       .look { justify-items: center; text-align: center; } .look .art { max-width: 620px; }
       .done { justify-items: center; text-align: center; gap: 30px; } .done .shot { width: min(720px, 100%); } .done .lead { margin: 0 auto; }
       /* a question with its picture beside it */
