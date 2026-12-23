@@ -1,8 +1,11 @@
 import type { Lang } from "./model";
+import { CLIMATE } from "./texts-climate";
+import { HOME } from "./texts-home";
 
 // Every text of the interface, [English, German]. The pair makes a missing translation a type error.
 // {0}, {1} are filled in by t(). German speaks to one person as "du" and to the household as "ihr".
 const T = {
+  ...HOME, ...CLIMATE,
   // frame
   "chapter.start": ["Start", "Start"],
   "chapter.home": ["Rooms and devices", "Räume und Geräte"],

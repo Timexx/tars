@@ -1,7 +1,7 @@
 """TARS in the sidebar, and the reminder that leads back to a setup that isn't finished.
 
 The files of the interface can be loaded without signing in, as with every integration. They never contain anything
-about the home, that only comes over the signed-in connection (websocket.py).
+about the home, that only comes over the signed-in connection (websocket.py and home.py).
 """
 
 from __future__ import annotations
@@ -19,14 +19,18 @@ from .store import SettingsStore
 FILES = Path(__file__).parent / "www"
 URL = f"/{DOMAIN}_files"
 WEB_COMPONENT = "tars-panel"
+# the settings for administrators, and the home for everybody
+SETTINGS_PATH = f"{DOMAIN}-settings"
+HOME_PATH = DOMAIN
+HOME_COMPONENT = "tars-app"
 NOTICE = f"{DOMAIN}_setup"
 SERVED = f"{DOMAIN}_served"
 
 # in the language of TARS: once it is set up, and before
 SIDEBAR = {"en": ("TARS settings", "Set up TARS"), "de": ("TARS einstellen", "TARS einrichten")}
 REMINDER = {
-    "en": ("Continue setting up TARS", "TARS remembers every step. [Continue here](/tars)"),
-    "de": ("Einrichtung von TARS fortsetzen", "TARS merkt sich jeden Schritt. [Hier geht es weiter](/tars)"),
+    "en": ("Continue setting up TARS", "TARS remembers every step. [Continue here](/tars-settings)"),
+    "de": ("Einrichtung von TARS fortsetzen", "TARS merkt sich jeden Schritt. [Hier geht es weiter](/tars-settings)"),
 }
 
 LOST = {
@@ -48,26 +52,46 @@ async def async_serve(hass: HomeAssistant) -> str:
     return f"{URL}/tars.js?{await hass.async_add_executor_job(_fingerprint)}"
 
 
+def _custom(component: str, module: str) -> dict[str, object]:
+    return {
+        "_panel_custom": {
+            "name": component,
+            "module_url": module,
+            "embed_iframe": False,
+            "trust_external": False,
+            "handle_safe_area": True,
+        }
+    }
+
+
+@callback
+def async_show_home(hass: HomeAssistant, store: SettingsStore, module: str) -> None:
+    """The home for everybody appears once TARS is started. Never changed afterwards, so an open one stays as it is."""
+    if not store.started or frontend.async_panel_exists(hass, HOME_PATH):
+        return
+    frontend.async_register_built_in_panel(
+        hass,
+        component_name="custom",
+        sidebar_title="TARS",
+        sidebar_icon="mdi:home-lightbulb-outline",
+        frontend_url_path=HOME_PATH,
+        config=_custom(HOME_COMPONENT, module),
+        require_admin=False,
+    )
+
+
 @callback
 def async_show(hass: HomeAssistant, store: SettingsStore, module: str) -> None:
-    """Show TARS in the sidebar, in its language and with the name that fits."""
+    """Show the settings in the sidebar, in the language of TARS and with the name that fits."""
     language = store.language or ("de" if hass.config.language.startswith("de") else "en")
     done = store.started
     frontend.async_register_built_in_panel(
         hass,
         component_name="custom",
         sidebar_title=SIDEBAR[language][0 if done else 1],
-        sidebar_icon="mdi:home-lightbulb-outline",
-        frontend_url_path=DOMAIN,
-        config={
-            "_panel_custom": {
-                "name": WEB_COMPONENT,
-                "module_url": module,
-                "embed_iframe": False,
-                "trust_external": False,
-                "handle_safe_area": True,
-            }
-        },
+        sidebar_icon="mdi:home-edit-outline" if done else "mdi:home-lightbulb-outline",
+        frontend_url_path=SETTINGS_PATH,
+        config=_custom(WEB_COMPONENT, module),
         require_admin=True,
         update=True,
     )
@@ -81,7 +105,8 @@ def async_show(hass: HomeAssistant, store: SettingsStore, module: str) -> None:
 
 @callback
 def async_hide(hass: HomeAssistant) -> None:
-    frontend.async_remove_panel(hass, DOMAIN, warn_if_unknown=False)
+    for path in (SETTINGS_PATH, HOME_PATH):
+        frontend.async_remove_panel(hass, path, warn_if_unknown=False)
     persistent_notification.async_dismiss(hass, NOTICE)
 
 

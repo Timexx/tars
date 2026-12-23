@@ -7,6 +7,8 @@ import {
   mdiRouterWireless, mdiShieldHomeOutline, mdiShower, mdiSilverwareForkKnife, mdiSofa, mdiStairs, mdiStoreOutline, mdiTelevision, mdiThermometerWater, mdiTranslate,
   mdiTrashCanOutline, mdiUndo, mdiViewGridOutline, mdiWashingMachine, mdiWeatherNight, mdiWindowClosedVariant, mdiWindowShutter, mdiCallMerge, mdiCogOutline, mdiPuzzleOutline,
   mdiFlashOutline, mdiFolderNetworkOutline, mdiViewDashboardOutline, mdiMenu, mdiCursorDefault, mdiAlarm, mdiCoffeeOutline, mdiPlay, mdiSofaOutline, mdiWeatherSunny, mdiWeatherSunsetUp, mdiBedOutline, mdiSwapHorizontal, mdiSmokeDetectorOutline, mdiWeatherPartlyCloudy, mdiPineTree, mdiAccountArrowRightOutline,
+  mdiPower, mdiPalette, mdiPalmTree, mdiAirplane, mdiAccountGroupOutline, mdiPartyPopper, mdiPause, mdiBookOpenPageVariantOutline, mdiMovieOpenOutline, mdiTuneVariant, mdiHandBackRightOutline,
+  mdiArrowDown, mdiArrowUp, mdiHomeImportOutline, mdiSkipNext, mdiSkipPrevious, mdiStop,
 } from "@mdi/js";
 
 const P = {
@@ -20,6 +22,9 @@ const P = {
   dashboard: mdiViewDashboardOutline, menu: mdiMenu, cursor: mdiCursorDefault, play: mdiPlay,
   early: mdiWeatherSunsetUp, waking: mdiAlarm, active: mdiCoffeeOutline, day: mdiWeatherSunny, evening: mdiPotSteamOutline, winddown: mdiSofaOutline, sleep: mdiBedOutline,
   swap: mdiSwapHorizontal, smoke: mdiSmokeDetectorOutline, weather: mdiWeatherPartlyCloudy, tree: mdiPineTree, arrive: mdiAccountArrowRightOutline,
+  power: mdiPower, palette: mdiPalette, holiday: mdiPalmTree, away: mdiAirplane, guests: mdiAccountGroupOutline, party: mdiPartyPopper, pause: mdiPause,
+  read: mdiBookOpenPageVariantOutline, film: mdiMovieOpenOutline, tune: mdiTuneVariant, hand: mdiHandBackRightOutline,
+  stop: mdiStop, previousTrack: mdiSkipPrevious, nextTrack: mdiSkipNext, up: mdiArrowUp, down: mdiArrowDown, dock: mdiHomeImportOutline,
 };
 export type IconName = keyof typeof P;
 

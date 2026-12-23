@@ -739,7 +739,7 @@ export class TarsPage extends LitElement {
     .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr)); gap: 12px; } .pics.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
     .pic { position: relative; display: grid; grid-template-rows: auto 1fr; border-radius: 24px; overflow: hidden; background: var(--card); box-shadow: var(--edge); transition: transform .24s var(--spring), background-color .3s, color .3s; }
     .pic .im { display: block; aspect-ratio: 160 / 92; overflow: hidden; } .pic .tx { padding: 13px 16px 16px; line-height: 1.32; } .pic b { display: block; font-weight: 500; font-size: 17px; margin-bottom: 3px; } .pic small { display: block; font-size: 14.5px; color: var(--dim); text-wrap: pretty; }
-    .pic > .sw { position: absolute; right: 12px; top: 12px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); } .pic:not(.on) > .sw { background: rgba(20, 14, 10, .55); }
+    .pic > .sw { position: absolute; right: 12px; top: 12px; background: rgba(20, 14, 10, .6); }
     .pic[role="switch"]:not(.on) .im { filter: saturate(.35) brightness(.72); } .pic .im { transition: filter .4s; }
     .pic:disabled { cursor: default; opacity: .6; } .pic:disabled .sw { display: none; }
     .half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .half.tight { gap: 2px; }

@@ -1,6 +1,7 @@
 # How TARS is built
 
-TARS is one integration, `custom_components/tars`, with one panel in the sidebar. Six layers answer one question each.
+TARS is one integration, `custom_components/tars`, with the home for everybody ([home.md](home.md)) and the settings
+for administrators. Six layers answer one question each.
 Everything TARS does by itself goes through them, and everybody can build on them with their own automations.
 
 ```
@@ -118,7 +119,9 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
 
 ## Safety
 
-- Every command of the panel requires an administrator. The check is on the server, not in the interface.
+- Every command that changes or reads settings requires an administrator. The check is on the server, not in the interface.
+- The home (`tars/home`) is for everybody who is signed in, but only shows devices they may see in Home Assistant, and
+  never settings, people or other automations.
 - Files of the interface can be loaded without signing in, as with every integration. They never contain anything about
   the home. That only comes over the signed-in connection.
 - An AI can propose settings. Only a person can accept them, start TARS or replace an automation.

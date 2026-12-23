@@ -1,0 +1,510 @@
+// A played Home Assistant for the design preview and for tests: the two invented homes, with states that look and react
+// as Home Assistant 2026.12 does. Nothing is real and nothing leaves the page.
+import { lightAt, type Mode } from "../src/core/curve";
+import type { Home, HomeDevice, HomeMessage, HomeRoom, HomeScene, ModeName } from "../src/core/home";
+import type { Ent, States } from "../src/core/live";
+import { PHASES, isLamp, suggest, type Device, type Inventory, type Lang, type Phase, type Settings } from "../src/core/model";
+import { FIRST, rgbOf, type Place, type Rgb, type Tone } from "../src/core/tone";
+import { HOMES, inventory, type HomeId } from "./homes";
+
+/** How long a command takes, how long a blind needs for its whole way, and the robot to come home. */
+const LATENCY = 250, TRAVEL = 6000, HOMEWARD = 3000, LIFE = 4000;
+const ASLEEP: Phase[] = ["early", "waking", "active", "day"];
+const EFFECTS = ["off", "candle", "fire", "prism", "sparkle", "opal", "glisten", "sunrise"];
+const FANS = ["auto", "low", "medium", "high"], HVAC = ["off", "heat", "cool"];
+const SONGS: [string, string][] = [["Demo Song", "Demo Band"], ["Another Demo Song", "Demo Band"], ["Third Demo Song", "Demo Trio"]];
+/** A strip that shows several colours from the start. The lamp itself tells the colour of its first part. */
+const GRADIENT: [number, number][] = [[0.55, 0.4], [0.58, 0.38], [0.62, 0.35], [0.5, 0.42], [0.45, 0.41]];
+const LIVING: Tone[] = [...FIRST, { k: 3200 }, { h: 265, s: 60 }, { h: 200, s: 70 }];
+
+type Xy = [number, number];
+type Data = Record<string, any>;
+interface Bulb { name: string; modes: string[]; white: [number, number]; effects: string[]; features: number; parts?: string[]; of?: string; on: boolean; bri: number; mode: string; k: number; xy: Xy; effect: string; gone?: boolean }
+interface Climate { mode: string; target: number; current: number; humidity: number; fan: string }
+interface Media { state: "off" | "on" | "playing" | "paused"; volume: number; muted: boolean; song: number; source: string }
+
+const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
+const round = (x: number, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits;
+
+// ------------------------------------------------------------------ colours, the way color_util of Home Assistant does it
+
+function hsOf([r, g, b]: Rgb): [number, number] {
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  const h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [round(h * 60), round(max ? (d / max) * 100 : 0)];
+}
+function xyOf(rgb: Rgb): Xy {
+  const [r, g, b] = rgb.map((c) => { const v = c / 255; return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; });
+  const x = r * 0.664511 + g * 0.154324 + b * 0.162028, y = r * 0.283881 + g * 0.668433 + b * 0.047685, z = r * 0.000088 + g * 0.07231 + b * 0.986039;
+  return x + y + z ? [round(x / (x + y + z)), round(y / (x + y + z))] : [0, 0];
+}
+function rgbOfXy([vx, vy]: Xy): Rgb {
+  const y = vy || 1e-11, X = vx / y, Z = (1 - vx - y) / y;
+  let c = [X * 1.656492 - 0.354851 - Z * 0.255038, -X * 0.707196 + 1.655397 + Z * 0.036152, X * 0.051713 - 0.121364 + Z * 1.01153].map((v) => Math.max(0, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+  const max = Math.max(...c);
+  if (max > 1) c = c.map((v) => v / max);
+  return c.map((v) => Math.floor(v * 255)) as Rgb;
+}
+
+/** Same numbers for the same word, on every computer */
+function random(word: string) {
+  let a = 2166136261;
+  for (const c of word) a = Math.imul(a ^ c.charCodeAt(0), 16777619);
+  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+export class World extends EventTarget {
+  states: States = {};
+  home!: Home;
+  readonly settings: Settings;
+  private readonly inv: Inventory;
+  private readonly born = Date.now();
+  private draft: States = {};
+  private dirty = false;
+  private bulbs = new Map<string, Bulb>();
+  private climates = new Map<string, Climate>();
+  private players = new Map<string, Media>();
+  private moving = new Map<string, ReturnType<typeof setInterval>>();
+  private life?: ReturnType<typeof setInterval>;
+  private ticks = 0;
+
+  constructor(readonly id: HomeId, readonly lang: Lang, settings?: Settings) {
+    super();
+    this.inv = inventory(id, lang);
+    this.settings = settings ?? suggest(this.inv, lang);
+    for (const d of this.inv.devices) this.create(d);
+    for (const s of HOMES[id].scenes) this.write(`scene.${s.id}`, "unknown", { entity_id: Object.keys(s.lights).map((l) => this.mainOf(l)), id: s.id, friendly_name: s.name[lang] });
+    const { location, persons } = HOMES[id];
+    this.write("zone.home", String(persons.length), { latitude: location.latitude, longitude: location.longitude, radius: 100, passive: false, persons: persons.map((p: any) => `person.${p.id}`), editable: true, icon: "mdi:home", friendly_name: this.inv.name });
+    this.home = this.firstHome();
+    for (const [mode, m] of Object.entries(this.home.modes)) this.write(m.entity, m.on ? "on" : "off", { friendly_name: `TARS ${mode}` });
+    this.clockwork();
+    this.states = Object.freeze({ ...this.draft });
+    this.dirty = false;
+  }
+
+  private de(en: string, de: string) { return this.lang === "de" ? de : en; }
+
+  // ------------------------------------------------------------------ what there is
+
+  private mainOf(id: string) {
+    const d = this.inv.devices.find((x) => x.id === id)!;
+    if (d.kind === "plug") return `switch.${id}`;
+    if (d.kind === "motion" || d.kind === "presence" || d.kind === "contact") return `binary_sensor.${id}`;
+    if (d.kind === "air") return `sensor.${id}_temperature`;
+    return `${{ light: "light", cover: "cover", climate: "climate", media: "media_player", vacuum: "vacuum", button: "event" }[d.kind]}.${id}`;
+  }
+
+  private sensor(d: Device, suffix: string, value: number) {
+    const [name, unit, kind] = {
+      temperature: [this.de("Temperature", "Temperatur"), "°C", "temperature"], humidity: [this.de("Humidity", "Luftfeuchtigkeit"), "%", "humidity"], illuminance: [this.de("Illuminance", "Beleuchtungsstärke"), "lx", "illuminance"],
+      battery: [this.de("Battery", "Batterie"), "%", "battery"], power: [this.de("Power", "Leistung"), "W", "power"],
+    }[suffix]!;
+    this.write(`sensor.${d.id}_${suffix}`, String(value), { state_class: "measurement", unit_of_measurement: unit, device_class: kind, friendly_name: `${d.name} ${name}` });
+  }
+
+  private create(d: Device) {
+    const raw = HOMES[this.id].devices.find((x: any) => x.id === d.id), s = raw.state ?? {}, main = this.mainOf(d.id), friendly_name = d.name;
+    if (d.kind === "light") {
+      const can = d.can ?? "dim", hue = !!d.hue, strip = can === "gradient", effects = hue && can === "color" && /lamp/.test(d.id) ? EFFECTS : !hue && d.id.endsWith("floor_lamp") ? EFFECTS : [];
+      const modes = can === "dim" ? ["brightness"] : can === "temp" ? ["color_temp"] : ["color_temp", "xy"];
+      const parts = strip ? Array.from({ length: raw.points ?? 5 }, (_, i) => `${main}_segment_${i + 1}`) : undefined;
+      const b: Bulb = {
+        name: d.name, modes, white: hue ? [can === "temp" ? 2202 : 2000, 6535] : [2000, 6500], effects, features: (hue ? 40 : 32) + (effects.length ? 4 : 0), parts,
+        on: !!s.on, bri: Math.max(1, Math.round(((s.bri ?? 100) * 255) / 100)), mode: can === "dim" ? "brightness" : s.xy && modes.includes("xy") ? "xy" : "color_temp", k: s.kelvin ?? 2700, xy: s.xy ?? [0.46, 0.41], effect: "off",
+      };
+      b.k = clamp(b.k, ...b.white);
+      if (strip && d.id.startsWith("sofa")) b.xy = GRADIENT[0];
+      this.bulbs.set(main, b);
+      parts?.forEach((id, i) => this.bulbs.set(id, {
+        name: `${d.name} ${this.de("Gradient segment", "Verlaufssegment")} ${i + 1}`, modes: ["xy"], white: b.white, effects: [], features: 32, of: main,
+        on: b.on, bri: b.bri, mode: "xy", k: b.k, xy: d.id.startsWith("sofa") ? GRADIENT[i % GRADIENT.length] : b.xy, effect: "off",
+      }));
+      for (const id of [main, ...(parts ?? [])]) this.shine(id);
+    } else if (d.kind === "plug") {
+      this.write(main, s.on ? "on" : "off", { device_class: "outlet", friendly_name });
+      if (d.power) this.sensor(d, "power", s.on ? s.watts ?? 0 : 0);
+    } else if (d.kind === "motion" || d.kind === "presence" || d.kind === "contact") {
+      const on = d.kind === "motion" ? s.motion : d.kind === "presence" ? s.occupied : s.open;
+      this.write(main, on ? "on" : "off", { device_class: d.kind === "motion" ? "motion" : d.kind === "presence" ? "occupancy" : d.id.includes("door") ? "door" : "window", friendly_name });
+      if (d.kind !== "contact") this.sensor(d, "illuminance", s.lux ?? 0);
+      if (d.kind !== "presence") this.sensor(d, "battery", s.battery ?? 100);
+    } else if (d.kind === "air") {
+      this.sensor(d, "temperature", s.temperature ?? 21); this.sensor(d, "humidity", s.humidity ?? 45); this.sensor(d, "battery", s.battery ?? 100);
+    } else if (d.kind === "cover") this.blind(main, s.position ?? 100, undefined, friendly_name);
+    else if (d.kind === "climate") {
+      const air = HOMES[this.id].devices.find((x: any) => x.kind === "air" && x.area === raw.area)?.state;
+      this.climates.set(main, { mode: s.mode ?? "off", target: s.target ?? 21, current: s.temperature ?? air?.temperature ?? 21, humidity: s.humidity ?? air?.humidity ?? 45, fan: "auto" });
+      this.conditioner(main, friendly_name);
+    } else if (d.kind === "media") {
+      this.players.set(main, { state: s.on ? "playing" : "off", volume: 0.25, muted: false, song: 0, source: "TV" });
+      this.player(main, friendly_name);
+    } else if (d.kind === "vacuum") {
+      this.write(main, s.status ?? "docked", { supported_features: 4096 + 8192 + 4 + 8 + 16, friendly_name });
+      this.sensor(d, "battery", s.battery ?? 100);
+    } else this.write(main, "unknown", { event_types: ["initial_press", "short_release", "long_press", "long_release", "double_press"], event_type: null, device_class: "button", friendly_name });
+  }
+
+  // ------------------------------------------------------------------ from values to states
+
+  /** A new object only if something is different, as in Home Assistant */
+  private write(id: string, state: string, attributes: Data) {
+    const before = this.draft[id];
+    if (before && before.state === state && JSON.stringify(before.attributes) === JSON.stringify(attributes)) return;
+    const now = new Date().toISOString();
+    this.draft[id] = Object.freeze({ entity_id: id, state, attributes: Object.freeze(attributes), last_changed: before && before.state === state ? before.last_changed : now, last_updated: now }) as Ent;
+    this.dirty = true;
+  }
+  private publish() {
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.states = Object.freeze({ ...this.draft });
+    this.dispatchEvent(new Event("change"));
+  }
+
+  private shine(id: string) {
+    const b = this.bulbs.get(id)!, temp = b.modes.includes("color_temp"), color = b.modes.includes("xy"), effects = b.effects.length > 0;
+    const a: Data = {
+      ...(temp ? { min_color_temp_kelvin: b.white[0], max_color_temp_kelvin: b.white[1] } : {}), ...(effects ? { effect_list: b.effects } : {}), supported_color_modes: b.modes,
+    };
+    if (!b.gone) {
+      const mode = b.on ? b.mode : null;
+      Object.assign(a, effects ? { effect: b.on ? b.effect : null } : {}, { color_mode: mode, brightness: b.on ? b.bri : null }, temp ? { color_temp_kelvin: mode === "color_temp" ? b.k : null } : {});
+      if (temp || color) {
+        const rgb = mode === "color_temp" ? rgbOf({ k: b.k }) : mode === "xy" ? rgbOfXy(b.xy) : null, hs = rgb && hsOf(rgb);
+        Object.assign(a, { hs_color: hs, rgb_color: rgb, xy_color: mode === "xy" ? b.xy : hs && xyOf(rgbOf({ h: hs[0], s: hs[1] })) });
+      }
+    }
+    Object.assign(a, b.parts ? { entity_id: b.parts } : {}, { friendly_name: b.name, supported_features: b.features });
+    this.write(id, b.gone ? "unavailable" : b.on ? "on" : "off", a);
+  }
+
+  private blind(id: string, position: number, moving?: "opening" | "closing", name = this.draft[id]!.attributes.friendly_name) {
+    this.write(id, moving ?? (position ? "open" : "closed"), { is_closed: position === 0, current_position: position, device_class: "blind", friendly_name: name, supported_features: 15 });
+  }
+
+  private conditioner(id: string, name = this.draft[id]!.attributes.friendly_name) {
+    const c = this.climates.get(id)!;
+    const action = c.mode === "off" ? "off" : c.mode === "heat" && c.current < c.target ? "heating" : c.mode === "cool" && c.current > c.target ? "cooling" : "idle";
+    this.write(id, c.mode, {
+      hvac_modes: HVAC, temperature_unit: "°C", min_temp: 16, max_temp: 30, target_temp_step: 0.5, fan_modes: FANS,
+      current_temperature: c.current, temperature: c.target, current_humidity: c.humidity, fan_mode: c.fan, hvac_action: action, friendly_name: name, supported_features: 1 + 8 + 128 + 256,
+    });
+  }
+
+  private player(id: string, name = this.draft[id]!.attributes.friendly_name) {
+    const m = this.players.get(id)!, song = m.state === "playing" || m.state === "paused" ? SONGS[m.song] : undefined;
+    this.write(id, m.state, {
+      source_list: ["TV", "Streaming", "HDMI"],
+      ...(m.state === "off" ? {} : { volume_level: m.volume, is_volume_muted: m.muted, ...(song ? { media_content_type: "music", media_title: song[0], media_artist: song[1] } : {}), source: m.source }),
+      device_class: "tv", friendly_name: name, supported_features: 1 + 4 + 8 + 16 + 32 + 128 + 256 + 1024 + 2048 + 4096 + 16384,
+    });
+  }
+
+  // ------------------------------------------------------------------ what TARS tells about the home
+
+  private firstHome(): Home {
+    const s = this.settings, rooms = new Set(s.rooms.map((r) => r.id)), lang = this.lang;
+    const byName = (a: { id: string; name: string }, b: { id: string; name: string }) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id);
+    const devices: HomeDevice[] = this.inv.devices.filter((d) => !s.devices[d.id]?.hidden).map((d): HomeDevice => {
+      const room = s.devices[d.id]?.room, has = (suffix: string) => (this.draft[`sensor.${d.id}_${suffix}`] ? `sensor.${d.id}_${suffix}` : undefined), main = this.mainOf(d.id);
+      const entities: HomeDevice["entities"] = { main };
+      for (const [role, suffix] of [["power", "power"], ["battery", "battery"], ["temperature", "temperature"], ["humidity", "humidity"], ["lux", "illuminance"]] as const) if (has(suffix)) entities[role] = has(suffix);
+      if (d.kind === "motion" || d.kind === "presence") entities.occupancy = main;
+      const segments = this.bulbs.get(main)?.parts;
+      return { id: d.id, name: s.devices[d.id]?.name ?? d.name, kind: d.kind, ...(room && rooms.has(room) ? { room } : {}), light: isLamp(d, s), ...(d.kind === "light" && d.can ? { can: d.can } : {}), entities, ...(segments ? { segments } : {}) };
+    }).sort(byName);
+    const placed: { room: string; scene: HomeScene }[] = HOMES[this.id].scenes.flatMap((x: any) => {
+      const group = this.inv.groups.find((g) => g.id === x.group), own = x.area ?? group?.area;
+      const inside = [...new Set((group?.members ?? []).map((m) => s.devices[m]?.room))], room = own ?? (inside.length === 1 ? inside[0] : undefined);
+      if (!room || !rooms.has(room)) return [];
+      // a zone that leaves out lamps of the room is only a part of it
+      const part = group?.source === "hue_zone" && devices.some((d) => d.light && d.room === room && !group.members.includes(d.id));
+      return [{ room, scene: { id: `scene.${x.id}`, name: x.name[lang], ...(part ? { part: group.name } : {}) } }];
+    });
+    const list: HomeRoom[] = s.rooms.map((r) => ({
+      id: r.id, name: r.name, icon: r.icon, ...(r.floor ? { floor: r.floor } : {}), groups: r.groups, scenes: placed.filter((p) => p.room === r.id).map((p) => p.scene).sort((a, b) => +!!a.part - +!!b.part || byName(a, b)), automatic: r.id === "hallway",
+      tones: r.id === "living_room" ? LIVING.map((t, i) => ({ ...t, used: i + 1 })) : FIRST.map((t) => ({ ...t })),
+    }));
+    const modes: Home["modes"] = {};
+    for (const [mode, used] of Object.entries(s.house.modes) as [ModeName, boolean][]) if (used) modes[mode] = { entity: `switch.tars_${mode}`, on: false };
+    const message: HomeMessage = { id: "message_1", level: "normal", title: this.de("Recycling", "Altpapier"), message: this.de("Paper is collected tomorrow.", "Morgen wird das Altpapier abgeholt."), at: new Date(this.born - 40 * 60_000).toISOString() };
+    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message] };
+  }
+
+  private on(mode: ModeName) { return !!this.home.modes[mode]?.on; }
+
+  /** The plan of one day: its morning follows the day itself, its evening the day after it */
+  private planOf(date: Date) {
+    const h = this.settings.house, off = (days: number) => this.on("holiday") || h.freeDays.includes((new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getDay() + 6) % 7);
+    const morning = off(0), evening = off(1), kind = (p: Phase) => ((ASLEEP.includes(p) ? morning : evening) ? "free" : "work");
+    const plan = Object.fromEntries(PHASES.map((p) => [p, h.plan[kind(p)][p]])) as Record<Phase, number>;
+    return { plan, skip: PHASES.filter((p) => h.skip[kind(p)].includes(p)), off: (p: Phase) => (ASLEEP.includes(p) ? morning : evening) };
+  }
+
+  /** Phase, what comes next and the light for this moment */
+  private clockwork() {
+    const now = new Date(), today = new Date(now.getTime() - 180 * 60_000);
+    const row = [-1, 0, 1, 2].flatMap((days) => {
+      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + days), { plan, skip, off } = this.planOf(date);
+      return PHASES.filter((p) => !skip.includes(p)).map((phase) => ({ phase, off: off(phase), at: new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, plan[phase]) }));
+    }).sort((a, b) => a.at.getTime() - b.at.getTime());
+    const i = row.findLastIndex((x) => x.at <= now), current = row[Math.max(0, i)];
+    const { plan, skip } = this.planOf(today), minute = now.getHours() * 60 + now.getMinutes();
+    const mode: Mode = this.on("away") ? "away" : this.on("party") ? "party" : this.on("guests") ? "guests" : this.on("holiday") ? "holiday" : "normal";
+    const day = { phase: current.phase, off: current.off, next: row.slice(i + 1).filter((x) => x.at.getTime() <= now.getTime() + 86400_000).slice(0, 6).map((x) => ({ phase: x.phase, at: x.at.toISOString() })) };
+    const light = lightAt(plan, skip, this.settings.house.curve, minute < 180 ? minute + 1440 : minute, mode) ?? null;
+    if (JSON.stringify([day, light]) === JSON.stringify([this.home.day, this.home.light])) return;
+    this.tell({ day, light });
+  }
+
+  private tell(change: Partial<Home>) {
+    this.home = { ...this.home, ...change };
+    this.dirty = true;
+  }
+
+  private until(wish?: string): string {
+    const now = new Date(), what = wish ?? this.settings.house.hold;
+    if (what === "hour") return new Date(now.getTime() + 3600_000).toISOString();
+    const clock = /^(\d{1,2}):(\d\d)/.exec(what);
+    const { plan, skip } = this.planOf(now), morning = ASLEEP.find((p) => !skip.includes(p)) ?? "early";
+    if (what !== "night" && what !== "morning" && !clock) return new Date(what).toISOString();
+    const minute = clock ? +clock[1] * 60 + +clock[2] : plan[what === "night" ? "night" : morning] % 1440;
+    const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, minute);
+    if (at <= now) at.setDate(at.getDate() + 1);
+    return at.toISOString();
+  }
+
+  // ------------------------------------------------------------------ what can be done
+
+  /** Plays one action. The answer comes when the device has done it, or with the reason why it can't. */
+  readonly call = (domain: string, service: string, data: Data, entities: string[]): Promise<unknown> =>
+    new Promise((done, fail) => setTimeout(() => {
+      try { this.act(domain, service, data, entities); done(undefined); } catch (error) { fail(error); }
+      this.publish();
+    }, LATENCY));
+
+  private act(domain: string, service: string, data: Data, entities: string[]) {
+    const unknown = () => new Error(`Service ${domain}.${service} not found`);
+    if (domain === "tars") {
+      if (service !== "hold" && service !== "release") throw unknown();
+      const named: string[] | undefined = data.room === undefined ? undefined : [data.room].flat();
+      if (service === "hold" && !named) throw new Error("A hold needs a room");
+      const hold = service === "hold" ? this.until(data.until) : undefined;
+      this.tell({ rooms: this.home.rooms.map((r) => (named && !named.includes(r.id) ? r : { ...r, hold })).map((r) => { if (r.hold === undefined) delete r.hold; return r; }) });
+      return;
+    }
+    const known: Record<string, string[]> = {
+      light: ["turn_on", "turn_off", "toggle"], switch: ["turn_on", "turn_off", "toggle"], homeassistant: ["turn_on", "turn_off", "toggle"], scene: ["turn_on"],
+      cover: ["open_cover", "close_cover", "stop_cover", "set_cover_position"], climate: ["set_temperature", "set_hvac_mode", "set_fan_mode", "turn_on", "turn_off"],
+      media_player: ["media_play", "media_pause", "media_play_pause", "media_next_track", "media_previous_track", "volume_set", "turn_on", "turn_off"], vacuum: ["start", "pause", "stop", "return_to_base"],
+    };
+    if (!known[domain]?.includes(service)) throw unknown();
+    this.check(domain, service, data);
+    for (const id of entities) {
+      const e = this.draft[id], own = id.slice(0, id.indexOf("."));
+      if (!e || e.state === "unavailable" || (domain !== "homeassistant" && own !== domain)) continue;
+      if (own === "light") this.lamp(id, service, data);
+      else if (own === "switch") this.socket(id, service === "toggle" ? e.state !== "on" : service === "turn_on");
+      else if (own === "scene") this.scene(id);
+      else if (own === "cover") this.cover(id, service, data);
+      else if (own === "climate") this.climate(id, service === "toggle" ? (e.state === "off" ? "turn_on" : "turn_off") : service, data);
+      else if (own === "media_player") this.media(id, service === "toggle" ? (e.state === "off" ? "turn_on" : "turn_off") : service, data);
+      else if (own === "vacuum") this.vacuum(id, service);
+    }
+  }
+  /** What Home Assistant refuses before it reaches any device */
+  private check(domain: string, service: string, data: Data) {
+    const inside = (x: unknown, low: number, high: number) => typeof x === "number" && x >= low && x <= high;
+    const ok = service === "set_temperature" ? inside(data.temperature, 16, 30) : service === "set_hvac_mode" ? HVAC.includes(data.hvac_mode) : service === "set_fan_mode" ? FANS.includes(data.fan_mode)
+      : service === "set_cover_position" ? inside(data.position, 0, 100) : service === "volume_set" ? inside(data.volume_level, 0, 1) : true;
+    if (!ok || (domain === "light" && data.brightness_pct !== undefined && !inside(data.brightness_pct, 0, 100))) throw new Error(`Invalid data for ${domain}.${service}`);
+  }
+
+  private lamp(id: string, service: string, data: Data) {
+    const b = this.bulbs.get(id)!, whole = b.of ?? id, main = this.bulbs.get(whole)!, all = [whole, ...(main.parts ?? [])];
+    const on = service === "toggle" ? !b.on : service === "turn_on" && data.brightness_pct !== 0 && data.brightness !== 0;
+    // a strip is one lamp: its parts share on, off and brightness, only the colour is their own
+    for (const x of all) this.bulbs.get(x)!.on = on;
+    if (on) {
+      const bri = data.brightness_pct !== undefined ? Math.max(1, Math.round((data.brightness_pct * 255) / 100)) : data.brightness;
+      if (bri !== undefined) for (const x of all) this.bulbs.get(x)!.bri = clamp(bri, 1, 255);
+      for (const x of b.of ? [id] : all) this.paint(this.bulbs.get(x)!, data);
+      if (b.of && (data.hs_color || data.xy_color || data.color_temp_kelvin)) { main.mode = "xy"; main.xy = this.bulbs.get(main.parts![0])!.xy; main.effect = "off"; }
+    }
+    for (const x of all) this.shine(x);
+  }
+  /** Colour, white and effect. What a lamp can't do is translated or left out, as Home Assistant does it. */
+  private paint(b: Bulb, data: Data) {
+    const color = b.modes.includes("xy"), temp = b.modes.includes("color_temp");
+    const rgb: Rgb | undefined = data.hs_color ? rgbOf({ h: data.hs_color[0], s: data.hs_color[1] }) : undefined, xy: Xy | undefined = data.xy_color ?? (rgb && xyOf(rgb)), k: number | undefined = data.color_temp_kelvin;
+    if (k !== undefined) {
+      if (temp) { b.k = clamp(Math.round(k), ...b.white); b.mode = "color_temp"; b.effect = "off"; }
+      else if (color) { b.xy = xyOf(rgbOf({ k })); b.mode = "xy"; b.effect = "off"; }
+    } else if (xy) {
+      if (color) { b.xy = xy; b.mode = "xy"; b.effect = "off"; }
+      else if (temp) { const [x, y] = xy, n = (x - 0.332) / (0.1858 - y); b.k = clamp(Math.round(449 * n ** 3 + 3525 * n ** 2 + 6823.3 * n + 5520.33), ...b.white); }
+    }
+    if (data.effect !== undefined && b.effects.includes(data.effect)) b.effect = data.effect;
+  }
+
+  private socket(id: string, on: boolean) {
+    this.write(id, on ? "on" : "off", this.draft[id]!.attributes);
+    // a mode changes what TARS tells, and with it the light of the moment
+    const mode = (Object.keys(this.home.modes) as ModeName[]).find((m) => this.home.modes[m]!.entity === id);
+    if (mode) { this.tell({ modes: { ...this.home.modes, [mode]: { entity: id, on } } }); this.clockwork(); return; }
+    const d = this.inv.devices.find((x) => this.mainOf(x.id) === id);
+    if (d?.power) this.sensor(d, "power", on ? HOMES[this.id].devices.find((x: any) => x.id === d.id).state?.watts ?? 0 : 0);
+  }
+
+  private scene(id: string) {
+    const scene = HOMES[this.id].scenes.find((x: any) => `scene.${x.id}` === id);
+    for (const [device, s] of Object.entries<any>(scene.lights)) {
+      const main = this.mainOf(device);
+      if (this.draft[main]?.state === "unavailable") continue;
+      if (main.startsWith("switch.")) this.socket(main, !!s.on);
+      else this.lamp(main, s.on ? "turn_on" : "turn_off", { ...(s.bri !== undefined ? { brightness_pct: s.bri } : {}), ...(s.kelvin ? { color_temp_kelvin: s.kelvin } : {}), ...(s.xy ? { xy_color: s.xy } : {}), effect: "off" });
+    }
+    this.write(id, new Date().toISOString(), this.draft[id]!.attributes);
+  }
+
+  private cover(id: string, service: string, data: Data) {
+    const at = () => this.draft[id]!.attributes.current_position as number;
+    const halt = () => { clearInterval(this.moving.get(id)); this.moving.delete(id); };
+    halt();
+    if (service === "stop_cover") return this.blind(id, at());
+    const goal = service === "open_cover" ? 100 : service === "close_cover" ? 0 : Math.round(data.position);
+    if (goal === at()) return this.blind(id, goal);
+    const way = goal > at() ? "opening" : "closing";
+    this.blind(id, at(), way);
+    this.moving.set(id, setInterval(() => {
+      const next = way === "opening" ? Math.min(goal, at() + 5) : Math.max(goal, at() - 5);
+      if (next === goal) halt();
+      this.blind(id, next, next === goal ? undefined : way);
+      this.publish();
+    }, TRAVEL / 20));
+  }
+
+  private climate(id: string, service: string, data: Data) {
+    const c = this.climates.get(id)!;
+    if (service === "set_temperature") { c.target = data.temperature; if (data.hvac_mode) c.mode = data.hvac_mode; }
+    else if (service === "set_hvac_mode") c.mode = data.hvac_mode;
+    else if (service === "set_fan_mode") c.fan = data.fan_mode;
+    else c.mode = service === "turn_on" ? "cool" : "off";
+    this.conditioner(id);
+  }
+
+  private media(id: string, service: string, data: Data) {
+    const m = this.players.get(id)!;
+    if (service === "turn_on") { if (m.state === "off") m.state = "on"; }
+    else if (service === "turn_off") m.state = "off";
+    else if (service === "volume_set") m.volume = data.volume_level;
+    else if (service === "media_play") m.state = "playing";
+    else if (service === "media_pause") m.state = "paused";
+    else if (service === "media_play_pause") m.state = m.state === "playing" ? "paused" : "playing";
+    else m.song = (m.song + (service === "media_next_track" ? 1 : SONGS.length - 1)) % SONGS.length;
+    this.player(id);
+  }
+
+  private vacuum(id: string, service: string) {
+    const set = (state: string) => this.write(id, state, this.draft[id]!.attributes);
+    set({ start: "cleaning", pause: "paused", stop: "idle", return_to_base: "returning" }[service]!);
+    if (service === "return_to_base") setTimeout(() => { if (this.draft[id]!.state === "returning") { set("docked"); this.publish(); } }, HOMEWARD);
+  }
+
+  // ------------------------------------------------------------------ what can be asked
+
+  /** The questions of the interface over the signed-in connection */
+  readonly ask = <T,>(message: { type: string; [key: string]: unknown }): Promise<T> => {
+    const m = message as Data;
+    if (m.type === "call_service") return this.call(m.domain, m.service, m.service_data ?? {}, [m.target?.entity_id ?? m.service_data?.entity_id ?? []].flat()).then(() => ({ context: {} }) as T);
+    try { const answer = this.answer(message) as T; this.publish(); return Promise.resolve(answer); } catch (error) { return Promise.reject(error); }
+  };
+  private answer(m: Data): unknown {
+    if (m.type === "tars/home/tones") {
+      const room = this.home.rooms.find((r) => r.id === m.room), tones = m.tones as Place[] | undefined;
+      if (!room || !Array.isArray(tones) || tones.length > 8) throw new Error("Unknown room or no row of colours");
+      this.tell({ rooms: this.home.rooms.map((r) => (r === room ? { ...r, tones } : r)) });
+      return null;
+    }
+    if (m.type === "tars/home/dismiss") {
+      // `message_id`, not `id`: that one numbers the messages of the connection itself
+      if (typeof m.message_id !== "string") throw new Error("Which message?");
+      this.tell({ messages: this.home.messages.filter((x) => x.id !== m.message_id) });
+      return null;
+    }
+    if (m.type === "history/history_during_period" && Array.isArray(m.entity_ids)) {
+      const start = m.start_time ? Date.parse(m.start_time) : this.born - 86400_000, end = m.end_time ? Date.parse(m.end_time) : Date.now();
+      return Object.fromEntries((m.entity_ids as string[]).flatMap((id) => {
+        const all = this.past(id), from = all.findLastIndex((p) => p.at <= start), points = all.slice(Math.max(0, from)).filter((p) => p.at <= end);
+        if (!points.length) return [];
+        const a = m.no_attributes ? {} : this.draft[id]!.attributes;
+        return [[id, points.map((p, i) => ({ s: p.s, lu: Math.max(p.at, start) / 1000, ...(i === 0 || !m.minimal_response ? { a: m.no_attributes ? a : { ...a, ...p.a } } : {}) }))]];
+      }));
+    }
+    throw new Error(`Unknown command: ${m.type}`);
+  }
+
+  /** The last day, every ten minutes, ending with what the sensor showed at the start. Invented, but the same every time. */
+  private past(id: string): { at: number; s: string; a?: Data }[] {
+    const climate = this.climates.get(id);
+    // the thermostat tells what it measured the way the sensor of its room does
+    if (climate) {
+      const air = this.inv.devices.find((d) => d.kind === "air" && d.area === this.inv.devices.find((x) => this.mainOf(x.id) === id)!.area);
+      return this.past(air ? `sensor.${air.id}_temperature` : "").map((p) => ({ at: p.at, s: climate.mode, a: { current_temperature: Number(p.s) } }));
+    }
+    const role = /^sensor\..+_(temperature|humidity|power)$/.exec(id)?.[1];
+    const d = role && this.inv.devices.find((x) => `sensor.${x.id}_${role}` === id);
+    if (!d) return [];
+    const raw = HOMES[this.id].devices.find((x: any) => x.id === d.id).state ?? {}, now = Number(role === "power" ? raw.watts ?? 0 : raw[role!]), next = random(id);
+    const hour = (at: number) => { const t = new Date(at); return t.getHours() + t.getMinutes() / 60; };
+    // warmest in the afternoon, damp after the morning shower
+    const wave = (at: number) => (role === "temperature" ? 0.7 * Math.cos(((hour(at) - 16) / 24) * 2 * Math.PI) : -3 * Math.cos(((hour(at) - 16) / 24) * 2 * Math.PI) + (d.id.startsWith("bathroom") && hour(at) >= 7 ? 16 * Math.exp(-(hour(at) - 7) * 1.6) : 0));
+    let drift = 0;
+    return Array.from({ length: 145 }, (_, i) => {
+      const at = this.born - (144 - i) * 600_000, last = i === 144;
+      if (role === "power") {
+        const night = hour(at) >= 1 && hour(at) < 6, jitter = next();
+        return { at, s: String(last ? now : Math.round(now * (night ? 0.08 : 0.8 + 0.4 * jitter))) };
+      }
+      drift = drift * 0.9 + (next() - 0.5) * (role === "temperature" ? 0.15 : 1.5);
+      const value = last ? now : now + wave(at) - wave(this.born) + drift * Math.min(1, (144 - i) / 12);
+      return { at, s: role === "temperature" ? value.toFixed(1) : String(Math.round(clamp(value, 0, 100))) };
+    });
+  }
+
+  // ------------------------------------------------------------------ life and trouble
+
+  /** Somebody walks through the hallway now and then, and a thermometer is never quite still. */
+  play() {
+    this.stop();
+    this.life = setInterval(() => {
+      const motion = this.draft["binary_sensor.hallway_motion"], air = this.inv.devices.find((d) => d.kind === "air");
+      this.ticks++;
+      if (motion && motion.state !== "unavailable") this.write(motion.entity_id, this.ticks % 6 === 2 ? "on" : "off", motion.attributes);
+      if (air && this.ticks % 3 === 0) {
+        const id = `sensor.${air.id}_temperature`, base = HOMES[this.id].devices.find((x: any) => x.id === air.id).state.temperature;
+        this.write(id, (base + (this.draft[id]!.state === base.toFixed(1) ? 0.1 : 0)).toFixed(1), this.draft[id]!.attributes);
+      }
+      this.clockwork();
+      this.publish();
+    }, LIFE);
+  }
+  stop() { clearInterval(this.life); this.life = undefined; }
+
+  /** Everything that can go wrong at once, to look at the warnings */
+  trouble() {
+    const lamp = this.inv.devices.find((d) => d.kind === "light" && d.can === "color");
+    if (lamp) for (const id of [this.mainOf(lamp.id), ...(this.bulbs.get(this.mainOf(lamp.id))!.parts ?? [])]) { this.bulbs.get(id)!.gone = true; this.shine(id); }
+    const sensor = this.inv.devices.find((d) => d.kind === "motion");
+    if (sensor) this.sensor(sensor, "battery", 9);
+    const door = this.inv.devices.find((d) => d.id === "front_door") ?? this.inv.devices.find((d) => d.kind === "contact");
+    if (door) this.write(this.mainOf(door.id), "on", this.draft[this.mainOf(door.id)]!.attributes);
+    const message: HomeMessage = {
+      id: "message_trouble", level: "urgent", title: door?.name ?? null, at: new Date().toISOString(),
+      message: this.de("Has been open for ten minutes, and it is freezing outside.", "Seit zehn Minuten offen, und draußen friert es."),
+    };
+    this.tell({ messages: [message, ...this.home.messages.filter((x) => x.id !== message.id)] });
+    this.publish();
+  }
+}

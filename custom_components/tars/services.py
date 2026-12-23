@@ -5,11 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 import probatio as vol
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, HOLDS, LEVELS, SERVICE_HOLD, SERVICE_NOTIFY, SERVICE_RELEASE
+from .home import entities_of, lamps_in, may_control
 from .runtime import Tars
 
 ROOMS = vol.All(cv.ensure_list, [cv.string])
@@ -46,22 +49,59 @@ def _rooms(tars: Tars, wanted: list[str]) -> list[str]:
     return [room for room in found if room]
 
 
+async def _person(hass: HomeAssistant, call: ServiceCall) -> User | None:
+    """Who calls. None for automations and the like, which may do everything."""
+    if (user_id := call.context.user_id) is None:
+        return None
+    if (user := await hass.auth.async_get_user(user_id)) is None:
+        raise UnknownUser(context=call.context, permission=POLICY_CONTROL, user_id=user_id)
+    return user
+
+
+@callback
+def _need_lamps(hass: HomeAssistant, tars: Tars, call: ServiceCall, user: User, rooms: list[str]) -> None:
+    """Whoever says what happens in a room has to be allowed to switch a lamp there."""
+    settings = tars.store.settings
+    for room in rooms:
+        if not may_control(user, lamps_in(hass, settings, room) if settings else []):
+            raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     """Registered once for as long as Home Assistant runs, so automations with these actions stay valid."""
 
     async def hold(call: ServiceCall) -> None:
+        user = await _person(hass, call)
         tars = _running(hass)
-        await tars.hold.async_hold(_rooms(tars, call.data["room"]), call.data.get("until"))
+        rooms = _rooms(tars, call.data["room"])
+        if user:
+            _need_lamps(hass, tars, call, user, rooms)
+        await tars.hold.async_hold(rooms, call.data.get("until"))
 
     async def release(call: ServiceCall) -> None:
+        user = await _person(hass, call)
         tars = _running(hass)
-        rooms: list[str] | None = call.data.get("room")
-        await tars.hold.async_release(None if rooms is None else _rooms(tars, rooms))
+        wanted: list[str] | None = call.data.get("room")
+        rooms = None if wanted is None else _rooms(tars, wanted)
+        if user and not user.is_admin:
+            named = rooms
+            if named is None:  # everything: every room that has lamps or is held
+                settings = tars.store.settings
+                every = [room["id"] for room in settings["rooms"]] if settings else []
+                named = [room for room in every if room in tars.hold.holds or lamps_in(hass, settings, room)]
+            _need_lamps(hass, tars, call, user, named)
+        await tars.hold.async_release(rooms)
 
     async def notify(call: ServiceCall) -> None:
+        user = await _person(hass, call)
+        tars = _running(hass)
+        settings = tars.store.settings
+        # a script or a button of somebody who may only look can't make every phone ring
+        if user and not may_control(user, entities_of(hass, settings) if settings else []):
+            raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
         data: dict[str, Any] = dict(call.data)
-        await _running(hass).messages.async_notify(data.pop("level"), data.pop("message"), **data)
+        await tars.messages.async_notify(data.pop("level"), data.pop("message"), **data)
 
     hass.services.async_register(DOMAIN, SERVICE_HOLD, hold, HOLD)
     hass.services.async_register(DOMAIN, SERVICE_RELEASE, release, RELEASE)

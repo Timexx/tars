@@ -1,0 +1,86 @@
+# The interface of TARS
+
+What people see every day. The setup and the settings are described in [voice.md](voice.md) and [architecture.md](architecture.md);
+this is about the home itself: start, rooms, climate, technology.
+
+## Two entries in the sidebar
+
+| Entry | Address | For whom |
+|---|---|---|
+| **TARS** | `/tars` | everybody who is signed in. Appears once the setup is finished |
+| **Set up TARS**, later **TARS settings** | `/tars-settings` | administrators |
+
+## Where it comes from
+
+- `tars/home` (websocket, everybody who is signed in) says which rooms and devices there are, and what TARS knows: modes,
+  the day, holds, messages. It is told again whenever one of these changes. Nobody gets a device they may not see.
+- What the devices are doing comes from the states of Home Assistant, which the panel has anyway.
+- Switching goes straight to Home Assistant (`light.turn_on` and so on), in the name of the person. So the rights of
+  Home Assistant apply, and history shows who it was.
+- Types: `frontend/src/core/home.ts`. Reading states: `core/live.ts`. Switching: `core/hand.ts`. Colours: `core/tone.ts`.
+- Every part of the page gets one object, `ctx` (`home/ctx.ts`), and draws from it. It never keeps a copy of a state.
+
+## How it is laid out
+
+Phone: one column. From 900 px on two halves: on the left the large statement, always in view, on the right the content.
+
+- **Left:** TARS, one statement ("Good evening."), one line below, one main button, what comes next today.
+- **Right:** the tabs Overview · Rooms · Climate · Technology, and the content below.
+- **A room** takes the place of the right half. On the left it has the room as its statement. On a phone it lies on top.
+- **A single device** opens in a sheet, from below on a phone, from the right on a wide screen (`<tars-sheet>`).
+
+## Rules for the look
+
+1. **Calm.** Areas with a background are only for what can be touched. No card inside a card, nothing is said twice.
+2. **Few words.** One card: a name, one state. Reasons and single values are in the sheet.
+3. **The grid.** Cards beside each other begin at the same height and are equally high. A heading stands above the whole
+   width, never only above one column.
+4. **Use the width.** The number of columns follows the space there is (container queries): 1, from 640 px 2, from 1040 px 3,
+   from 1440 px 4. No fixed maximum with an empty area beside it. The last card fills the row if only one is left.
+5. **Warm means on.** Orange (`--warm`) is only for something that is on: symbols, switches, light. Amber (`--amber`) needs
+   attention. Green is "all right". White areas are for one thing per page: the main button, and what is chosen.
+6. **Icons** are single-coloured, from `ui/icons.ts` (Material Design). No emoji. No fields or menus of the browser.
+7. **Touch:** everything is at least 44 px high. What can be dragged also works with the keyboard and has a name for
+   people who can't see it.
+8. **Motion** is part of every new thing from the beginning, see below. Off with "reduce motion".
+9. **Every text in English and German**, in `core/texts*.ts`, after [voice.md](voice.md).
+10. **Undo instead of asking.** Whatever switches more than one thing says what happened and offers a way back.
+
+## How it moves
+
+Everything is made of the same material. The pieces are in `ui/motion.ts`, nothing invents curves of its own.
+
+- **It answers at once.** Whatever is pressed gives way a little (`:active`, 120 ms) and swings back (`--spring`). A switch
+  shows its new state without waiting for the lamp. In the app of Home Assistant the phone taps back (`haptic`).
+- **It glides from where it was.** Cards that move up slide there (`Glide`). The marked tab wanders. The dock grows.
+- **Nothing vanishes under a finger.** A room that was switched off stays on the overview for three seconds, fades, and
+  then the others move up (`Lasting`).
+- **It comes from somewhere.** A room opens out of the card that was touched and goes back there. Tabs lie beside each
+  other. A sheet comes from below, and what is behind it steps back.
+- **Light behaves like light.** It runs into the tile when it goes on, and ebbs away in its own colour. One colour turns
+  into the other (`flow`), it never jumps. Behind the large statement lies the light of the home: soft, without an edge,
+  brighter when the rooms are brighter. It drifts slowly, and rests 40 seconds after the last touch, for tablets on a wall.
+- **While a finger moves, nothing lags.** No transition on what is being dragged.
+- **Parts of a page come one after the other** (`cascade`), a changed sentence comes into focus (`swap`).
+- 120 ms to give way, about 500 ms to settle, 900 ms for colours, 1.4 s for the light in the background.
+- Only `transform`, `opacity`, `scale` and colours move all the time. Width and height only once, for a single element.
+
+## The parts
+
+**Overview.** Only what matters now: messages that need somebody, rooms with light on, what is running (music, climate,
+vacuum, a moving blind). Nothing on: one calm sentence.
+
+**Rooms.** All rooms by floor. A card has the name, what is on, a switch and brightness: the card itself is the slider,
+its filling is the brightness in the colour of the light. A tap opens the room.
+
+**A room.** Scenes in a row. Lamps by group ("Sofa corner"), each a tile with the same slider. A tap marks a lamp, several
+can be marked, the icon switches it. The dock at the bottom works on what is marked, or on the whole room: on and off,
+brightness, the colours used last, plus for a new one. A strip with several colours gets a wheel with one point per part.
+Then blinds, climate, other devices, and one line about what TARS does here by itself.
+
+**Climate.** Temperature and humidity of every room with the last 24 hours, and everything that heats or cools.
+
+**Technology.** What can't be reached, weak batteries, doors and windows, sockets and other devices. Administrators find
+the settings here.
+
+**House mode.** The button beside the main button. Only modes this home uses.

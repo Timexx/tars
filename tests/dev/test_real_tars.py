@@ -24,6 +24,8 @@ from test_demo_home import HOMES, REPO, RUN, Instance, free_port, wait_for
 SUGGESTED = json.loads((REPO / "tests" / "shared" / "settings_flat.json").read_text(encoding="utf-8"))
 SUGGESTED |= {"language": "en"}
 SUGGESTED["house"]["modes"] |= {"guests": True, "away": True}
+# the first part of the names of the commands about the home
+HOME_COMMAND = "tars/home"
 
 
 class TarsHome(Instance):
@@ -61,6 +63,37 @@ class TarsHome(Instance):
                         pass
                     results.append(answer["result"] if answer["success"] else answer["error"]["code"])
                 return results
+
+        return asyncio.run(run())
+
+    def listen(self, *actions: dict) -> list:
+        """What a visitor is told about the home: at once, and after each of these, done by them."""
+
+        async def run() -> list:
+            url = self.login["url"].replace("http", "ws") + "/api/websocket"
+            async with aiohttp.ClientSession() as session, session.ws_connect(url, max_msg_size=0) as ws:
+                await ws.receive_json()
+                await ws.send_json({"type": "auth", "access_token": self.login["visitor"]["token"]})
+                assert (await ws.receive_json())["type"] == "auth_ok"
+                told: list = []
+
+                async def until(wanted) -> None:
+                    while True:
+                        answer = await asyncio.wait_for(ws.receive_json(), 10)
+                        if answer["type"] == "event" and answer["id"] == 1:
+                            told.append(answer["event"])
+                        elif answer["type"] == "result":
+                            assert answer["success"], answer["error"]["code"]
+                        if wanted(answer):
+                            return
+
+                await ws.send_json({"id": 1, "type": HOME_COMMAND})
+                await until(lambda answer: answer["type"] == "event")
+                for number, action in enumerate(actions, 2):
+                    before = len(told)
+                    await ws.send_json({"id": number, **action})
+                    await until(lambda _, before=before: len(told) > before)
+                return told
 
         return asyncio.run(run())
 
@@ -111,7 +144,8 @@ def test_it_is_added_with_one_click(home):
     result = home.request(f"/api/config/config_entries/flow/{flow['flow_id']}", {})
     assert (result["type"], result["result"]["state"]) == ("create_entry", "loaded")
     panels = home.ask({"type": "get_panels"})[0]
-    assert (panels["tars"]["title"], panels["tars"]["require_admin"]) == ("Set up TARS", True)
+    assert (panels["tars-settings"]["title"], panels["tars-settings"]["require_admin"]) == ("Set up TARS", True)
+    assert "tars" not in panels
 
 
 def test_a_second_one_is_refused(home):
@@ -134,12 +168,12 @@ def test_visitors_get_nothing(home):
         {"type": "tars/start"}, {"type": "tars/replace", "found": "automation.x"}, {"type": "tars/test_message"}, {"type": "tars/blink", "devices": ["light.x"]},
     ]  # fmt: skip
     assert home.ask(*commands, visitor=True) == ["unauthorized"] * len(commands)
-    assert "tars" not in home.ask({"type": "get_panels"}, visitor=True)[0]
+    assert not {"tars", "tars-settings"} & set(home.ask({"type": "get_panels"}, visitor=True)[0])
     assert home.ask({"type": "tars/get"})[0]["revision"] == 0
 
 
 def test_strangers_see_only_the_empty_interface(home):
-    module = home.ask({"type": "get_panels"})[0]["tars"]["config"]["_panel_custom"]["module_url"]
+    module = home.ask({"type": "get_panels"})[0]["tars-settings"]["config"]["_panel_custom"]["module_url"]
     status, content = home.anonymous(module)
     assert status == 200
     text = content.decode()
@@ -163,10 +197,59 @@ def test_the_setup_is_saved_and_started(home):
     assert home.ask({"type": "tars/save", "settings": SUGGESTED, "revision": 0}) == ["conflict"]
     before = len(home.ask({"type": "backup/info"})[0]["backups"])
     assert home.ask({"type": "tars/start"}) == [None]
+    # the entry for everybody is there at once, and the open page keeps its own as it is
+    panels = home.ask({"type": "get_panels"})[0]
+    assert (panels["tars"]["title"], panels["tars-settings"]["title"]) == ("TARS", "Set up TARS")
     backups = home.ask({"type": "backup/info"})[0]["backups"]
     assert [backup["name"] for backup in backups[before:]] == ["TARS"]
     home.ask({"type": "tars/place", "page": "rooms"})
-    assert home.ask({"type": "get_panels"})[0]["tars"]["title"] == "TARS settings"
+    assert home.ask({"type": "get_panels"})[0]["tars-settings"]["title"] == "TARS settings"
+
+
+def test_the_home_is_for_everybody(home):
+    """A visitor gets rooms and devices and may use them, but never the settings."""
+    panels = home.ask({"type": "get_panels"})[0]
+    assert (panels["tars"]["url_path"], panels["tars"]["require_admin"]) == ("tars", False)
+    assert panels["tars"]["config"]["_panel_custom"]["name"] == "tars-app"
+    assert (panels["tars-settings"]["url_path"], panels["tars-settings"]["require_admin"]) == ("tars-settings", True)
+    assert panels["tars-settings"]["icon"] == "mdi:home-edit-outline"
+    theirs = home.ask({"type": "get_panels"}, visitor=True)[0]
+    assert "tars" in theirs and "tars-settings" not in theirs
+    for path in ("/tars", "/tars-settings"):
+        assert home.anonymous(path)[0] == 200, path
+    assert home.ask({"type": "tars/get"}, visitor=True) == ["unauthorized"]
+
+    living = SUGGESTED["rooms"][0]["id"]
+    told = home.listen(
+        {"type": "call_service", "domain": "tars", "service": "hold", "service_data": {"room": living}},
+        {"type": HOME_COMMAND + "/tones", "room": living, "tones": [{"k": 2700, "used": 1}]},
+    )
+    first, last = told[0], told[-1]
+    assert (first["started"], first["admin"], first["language"]) == (True, False, "en")
+    assert set(first) == {
+        "name", "language", "started", "admin", "floors", "rooms", "devices", "modes", "day", "light", "why", "messages",
+    }  # fmt: skip
+    assert [room["name"] for room in first["rooms"]] == [room["name"] for room in SUGGESTED["rooms"]]
+    assert [scene["id"] for scene in first["rooms"][0]["scenes"]] == ["scene.movie"]
+    assert {device["entities"]["main"] for device in first["devices"]} >= {"light.living_floor_lamp", "light.desk_lamp"}
+    assert first["modes"]["guests"] == {"entity": "switch.tars_guests", "on": False}
+    assert first["day"]["next"] and "hold" not in first["rooms"][0]
+    assert last["rooms"][0]["hold"] and last["rooms"][0]["tones"] == [{"k": 2700, "used": 1}]
+
+    # who may switch something may also say something, a script they start does so in their name
+    # (tests/tars/test_home.py has those who may only look)
+    send = {"type": "call_service", "domain": "tars", "service": "notify"}
+    send["service_data"] = {"level": "quiet", "message": "The bin goes out"}
+    [sent] = home.ask(send, visitor=True)
+    assert isinstance(sent, dict), sent  # a refusal would be the code as text
+    message = home.listen()[0]["messages"][0]
+    assert message["message"] == "The bin goes out"
+    assert home.ask({"type": HOME_COMMAND + "/dismiss", "message_id": message["id"]}, visitor=True) == [None]
+    assert home.listen()[0]["messages"] == []
+    release = {"type": "call_service", "domain": "tars", "service": "release", "service_data": {"room": living}}
+    [done] = home.ask(release, visitor=True)
+    assert isinstance(done, dict), done  # a refusal would be the code as text
+    assert "hold" not in home.listen()[0]["rooms"][0]
 
 
 def test_the_layers_are_there_for_everybody(home):
@@ -292,7 +375,8 @@ def test_everything_is_still_there_after_a_restart(home):
     assert {key: after[key] for key in ("settings", "revision", "place", "others")} == {
         key: before[key] for key in ("settings", "revision", "place", "others")
     }
-    assert home.ask({"type": "get_panels"})[0]["tars"]["title"] == "TARS settings"
+    panels = home.ask({"type": "get_panels"})[0]
+    assert (panels["tars"]["title"], panels["tars-settings"]["title"]) == ("TARS", "TARS settings")
 
 
 def test_the_log_stays_quiet_and_names_nobody(home):
@@ -318,5 +402,5 @@ def test_removing_it_leaves_nothing_behind(home):
     assert not list((home.folder / ".storage").glob("tars*"))
     # what TARS had switched off is on again
     assert home.state("automation.old_late_light")["state"] == "on"
-    assert "tars" not in home.ask({"type": "get_panels"})[0]
+    assert not {"tars", "tars-settings"} & set(home.ask({"type": "get_panels"})[0])
     assert home.ask({"type": "tars/get"})[0] not in (None, [])

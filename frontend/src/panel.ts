@@ -1,7 +1,6 @@
-// <tars-panel>: TARS inside Home Assistant. Home Assistant hands over `hass`, everything about the home comes over its connection.
+// <tars-panel>: setup and settings, for administrators. The home itself is <tars-app> in app.ts, both are in one file.
 import { LitElement, css, html, nothing } from "lit";
-import font from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
-import fontExt from "@fontsource-variable/geist/files/geist-latin-ext-wght-normal.woff2?url";
+import { navigate } from "./app";
 import { aiText, readAnswer } from "./core/ai";
 import type { Lang } from "./core/model";
 import { Sync, type Connection, type News } from "./core/sync";
@@ -9,19 +8,11 @@ import { say } from "./core/texts";
 import "./setup/settings";
 import "./setup/setup";
 import type { Actions } from "./setup/page";
+import { loadFont } from "./ui/font";
 import { icon } from "./ui/icons";
 import { style } from "./ui/style";
 
 interface Hass { connection: Connection; language: string; user?: { is_admin: boolean } }
-
-const faces = [[font, "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"], [fontExt, "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"]];
-/** Fonts only work from the page itself, not from inside an element. */
-function loadFont() {
-  if (document.getElementById("tars-font")) return;
-  const el = Object.assign(document.createElement("style"), { id: "tars-font" });
-  el.textContent = faces.map(([src, range]) => `@font-face{font-family:"Geist Variable";font-weight:100 900;font-display:swap;src:url(${src}) format("woff2-variations");unicode-range:${range}}`).join("");
-  document.head.append(el);
-}
 
 export class TarsPanel extends LitElement {
   static properties = { hass: { attribute: false }, _view: { state: true }, _news: { state: true }, _problem: { state: true } };
@@ -50,8 +41,8 @@ export class TarsPanel extends LitElement {
     this._news = n === "saved" ? undefined : n;
     if (n === "elsewhere" || n === "conflict" || n === "refused") this.timer = window.setTimeout(() => (this._news = undefined), 6000);
   }
-  /** To the overview of Home Assistant. */
-  private leave() { history.pushState(null, "", "/"); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
+  /** To the home, once there is one. Before that to the overview of Home Assistant. */
+  private leave() { navigate(this.sync?.store?.place.done ? "/tars" : "/"); }
   private act: Actions = {
     aiAccess: false,
     can: { hue: false, mcp: false },
@@ -71,7 +62,7 @@ export class TarsPanel extends LitElement {
   render() {
     const t = say(this.tongue), v = this._view, store = this.sync?.store;
     return html`${v === "wait" ? html`<div class="mid" role="status"><i class="spin"></i><p>${t("panel.wait")}</p></div>` : v === "problem" ? html`<div class="mid"><h1 class="h">${t("panel.problem")}</h1><p class="lead">${t("panel.problem.sub")}</p><button class="btn pri" @click=${() => { this.sync?.close(); this.sync = undefined; this._view = "wait"; }}>${t("panel.again")}</button></div>`
-      : v === "setup" ? html`<tars-setup .store=${store} .act=${this.act} @back=${() => this.leave()} @finished=${() => { store!.go({ page: "rooms" }); this._view = "settings"; }}></tars-setup>` : html`<tars-settings .store=${store} .act=${this.act} @close=${() => this.leave()}></tars-settings>`}
+      : v === "setup" ? html`<tars-setup .store=${store} .act=${this.act} @back=${() => this.leave()} @finished=${() => { store!.go({ page: "rooms" }); this.leave(); }}></tars-setup>` : html`<tars-settings .store=${store} .act=${this.act} @close=${() => this.leave()}></tars-settings>`}
       ${this._news && this._news !== "saved" ? html`<p class="news ${this._news}" role="status">${icon(this._news === "elsewhere" ? "check" : "alert", 20)}<span>${t(`panel.${this._news}`)}</span></p>` : nothing}`;
   }
   static styles = [style, css`

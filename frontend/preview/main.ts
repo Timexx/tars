@@ -10,15 +10,18 @@ import "../src/setup/settings";
 import type { Actions } from "../src/setup/page";
 import { icon, type IconName } from "../src/ui/icons";
 import { style } from "../src/ui/style";
+import "../src/home/home";
 import { inventory, type HomeId } from "./homes";
+import { World } from "./world";
 
-type View = "start" | "setup" | "ha" | "tech" | "settings";
+type View = "start" | "setup" | "ha" | "home" | "settings";
 const W = {
   title: ["Setting up TARS", "TARS einrichten"], sub: ["Draft 1, to click through", "Entwurf 1 zum Durchklicken"],
   lead: ["Everything here is invented: homes, names and devices. Nothing is really switched.", "Alles hier ist erfunden: Wohnungen, Namen und Geräte. Es wird nichts wirklich geschaltet."],
   flat: ["Small flat", "Kleine Wohnung"], flatSub: ["5 rooms, 19 devices, one automation that gets in the way", "5 Räume, 19 Geräte, eine Automation funkt dazwischen"],
   house: ["House with garden", "Haus mit Garten"], houseSub: ["9 rooms on two floors, 38 devices", "9 Räume auf zwei Etagen, 38 Geräte"],
   empty: ["Home without rooms", "Zuhause ohne Räume"], emptySub: ["Home Assistant is brand new, everything is created here", "Home Assistant ist ganz neu, alles wird hier angelegt"],
+  live: ["Straight into the home", "Direkt ins Zuhause"], liveSub: ["The everyday page, after the setup", "Die Seite für jeden Tag, nach der Einrichtung"],
   settings: ["Straight to the settings", "Direkt zu den Einstellungen"], settingsSub: ["The way back later, without AI", "Der Weg für später, ohne KI"],
   overview: ["Overview", "Übersicht"], energy: ["Energy", "Energie"], hasettings: ["Settings", "Einstellungen"], store: ["Apps", "Apps"], setup: ["Set up TARS", "TARS einrichten"], notice: ["Continue setting up TARS", "Einrichtung von TARS fortsetzen"], played: ["This is a played Home Assistant page.", "Das ist eine nachgestellte Seite von Home Assistant."],
 } as const;
@@ -31,6 +34,16 @@ class Preview extends LitElement {
   private home: HomeId | "empty" = "flat";
   private bridge = false;
   private from: "pause" | "samba" = "pause";
+  private world?: World;
+  private path = "";
+  /** The home as it was set up, with devices that answer. */
+  private enter(trouble = false) {
+    this.world?.stop();
+    this.world = new World(this.home === "empty" ? "flat" : this.home, this.lang, this.store.s);
+    if (trouble) this.world.trouble();
+    this.world.addEventListener("change", () => this.requestUpdate()); this.world.play();
+    this.view = "home"; this.requestUpdate();
+  }
   private w(k: keyof typeof W) { return W[k][(this.store && this.view !== "start" ? this.store.s.language : this.lang) === "de" ? 1 : 0]; }
 
   private begin(home: HomeId | "empty", view: View = "setup") {
@@ -39,7 +52,7 @@ class Preview extends LitElement {
     const inv = inventory(home, this.lang);
     const s = suggest(inv, this.lang);
     this.store = new Store(inv, s, { page: "language", done: false }, (x) => this.saved(x));
-    this.view = view;
+    if (view === "home") this.enter(); else this.view = view;
     this.requestUpdate();
   }
   /** The invented names follow the language, as they would in Home Assistant itself. */
@@ -71,10 +84,19 @@ class Preview extends LitElement {
     leave: () => { this.from = this.store.place.page === "ai" ? "samba" : "pause"; this.view = "ha"; },
   };
 
+  /** For looking at one place directly: ?home=house&lang=en&path=room/kitchen&trouble */
+  connectedCallback() {
+    super.connectedCallback();
+    const q = new URLSearchParams(location.search), home = q.get("home") as HomeId | null;
+    if (q.get("lang")) this.lang = q.get("lang") as Lang;
+    if (!home) return;
+    this.path = q.get("path") ?? "";
+    this.begin(home, "home"); if (q.has("trouble")) this.enter(true);
+  }
   private start() {
     const card = (home: HomeId | "empty", i: IconName, title: string, sub: string, view: View = "setup") => html`<button class="r" @click=${() => this.begin(home, view)}><span class="disc on">${icon(i)}</span><span class="t"><b>${title}</b><small>${sub}</small></span>${icon("chevron")}</button>`;
     return html`<div class="start"><div><p class="note">${this.w("sub")}</p><h1 class="h">${this.w("title")}</h1><p class="lead">${this.w("lead")}</p>
-      <div class="stack">${card("house", "home", this.w("house"), this.w("houseSub"))}${card("flat", "bulb", this.w("flat"), this.w("flatSub"))}${card("empty", "plus", this.w("empty"), this.w("emptySub"))}${card("house", "cog", this.w("settings"), this.w("settingsSub"), "tech")}</div>
+      <div class="stack">${card("house", "home", this.w("house"), this.w("houseSub"))}${card("flat", "bulb", this.w("flat"), this.w("flatSub"))}${card("empty", "plus", this.w("empty"), this.w("emptySub"))}${card("house", "blink", this.w("live"), this.w("liveSub"), "home")}${card("house", "cog", this.w("settings"), this.w("settingsSub"), "settings")}</div>
       <div class="seg">${(["de", "en"] as const).map((l) => html`<button role="radio" aria-checked=${this.lang === l} @click=${() => (this.lang = l)}>${l === "de" ? "Deutsch" : "English"}</button>`)}</div></div></div>`;
   }
   /** Home Assistant with its sidebar: this is how people find their way back. */
@@ -84,23 +106,19 @@ class Preview extends LitElement {
       <section><div class="card"><h2>${this.from === "samba" ? "Samba share" : t("pause.title")}</h2><p class="note">${this.from === "samba" ? this.w("played") : t("pause.text")}</p><button class="btn pri" @click=${() => (this.view = "setup")}>${t("pause.resume")}</button></div>
       <button class="notice" @click=${() => (this.view = "setup")}>${icon("bell")}<span>${this.w("notice")}</span></button></section></div>`;
   }
-  private tech() {
-    const t = say(this.store.s.language);
-    return html`<div class="tech"><div><p class="note">${t("tech.title")}</p><h1 class="h">${t("tech.lead")}</h1><div class="cards">
-      <button class="card go" @click=${() => (this.view = "settings")}><span class="disc on">${icon("cog")}</span><span class="t"><b>${t("settings.title")}</b><small>${t("settings.sub")}</small></span>${icon("chevron")}</button>
-      <div class="card go"><span class="disc">${icon("bridge")}</span><span class="t"><b>${t("tech.reach")}</b><small>${t("tech.reach.ok")}</small></span></div>
-      <div class="card go"><span class="disc">${icon("battery")}</span><span class="t"><b>${t("tech.battery")}</b><small class="num">14 %</small></span></div></div></div></div>`;
+  private live() {
+    const w = this.world!;
+    return html`<tars-home .home=${w.home} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${() => (this.view = "settings")} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
   }
   render() {
     const v = this.view;
-    return html`${v === "start" ? this.start() : v === "setup" ? html`<tars-setup .store=${this.store} .act=${this.act} @back=${() => (this.view = "start")} @finished=${() => (this.view = "tech")}></tars-setup>` : v === "ha" ? this.ha() : this.tech()}
-      ${v === "settings" ? html`<tars-settings .store=${this.store} .act=${this.act} @close=${() => (this.view = "tech")}></tars-settings>` : nothing}
+    return html`${v === "start" ? this.start() : v === "setup" ? html`<tars-setup .store=${this.store} .act=${this.act} @back=${() => (this.view = "start")} @finished=${() => this.enter()}></tars-setup>` : v === "ha" ? this.ha() : v === "home" && this.world ? this.live() : nothing}
+      ${v === "settings" ? html`<tars-settings .store=${this.store} .act=${this.act} @close=${() => this.enter()}></tars-settings>` : nothing}
       ${v === "start" ? nothing : html`<button class="out" aria-label=${this.w("sub")} title=${this.w("sub")} @click=${() => (this.view = "start")}>${icon("grid", 18)}</button>`}`;
   }
   static styles = [style, css`
     :host { display: block; }
-    .start, .tech { position: absolute; inset: 0; overflow-y: auto; background: radial-gradient(90% 60% at 80% 0, rgba(255, 150, 70, .26), transparent 70%), var(--bg); } .start > div { min-height: 100%; max-width: 560px; margin: 0 auto; padding: 32px 20px; display: flex; flex-direction: column; justify-content: center; gap: 18px; } .start .lead { margin-bottom: 8px; } .start .seg { margin-top: 10px; }
-    .tech > div { max-width: 1100px; margin: 0 auto; padding: 60px 24px; } .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; margin-top: 28px; } .go { display: flex; align-items: center; gap: 14px; min-height: 92px; } .go .t { flex: 1; line-height: 1.35; } .go b { display: block; font-weight: 500; font-size: 18px; } .go small { font-size: 15px; color: var(--dim); }
+    .start { position: absolute; inset: 0; overflow-y: auto; background: radial-gradient(90% 60% at 80% 0, rgba(255, 150, 70, .26), transparent 70%), var(--bg); } .start > div { min-height: 100%; max-width: 560px; margin: 0 auto; padding: 32px 20px; display: flex; flex-direction: column; justify-content: center; gap: 18px; } .start .lead { margin-bottom: 8px; } .start .seg { margin-top: 10px; }
     .ha { position: absolute; inset: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); background: #111; font-family: Roboto, system-ui, sans-serif; } .ha aside { background: #1c1c1c; padding: 18px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid #2c2c2c; } .ha aside > b { font-weight: 500; padding: 4px 12px 16px; font-size: 18px; } .it { display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 0 12px; border-radius: 8px; font-size: 15px; color: #cfcfcf; } .it.on { background: rgba(3, 169, 244, .16); color: #6fd0ff; } .it.tars { background: var(--warm-bg); color: var(--warm); animation: nudge 2.4s ease-in-out infinite; } @keyframes nudge { 50% { box-shadow: 0 0 0 5px rgba(255, 170, 90, .14); } }
     .ha section { position: relative; display: grid; place-items: center; padding: 20px; } .ha .card { background: #1c1c1c; max-width: 420px; display: grid; gap: 14px; padding: 24px; } .ha h2 { font-size: 24px; font-weight: 450; } .notice { position: absolute; top: 16px; right: 16px; display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-radius: 12px; background: #262626; font-size: 15px; } .notice svg { color: var(--amber); }
     @media (max-width: 600px) { .ha { grid-template-columns: 176px minmax(0, 1fr); } .ha section { padding: 90px 10px 10px; } .notice { left: 10px; right: 10px; } .ha .card { padding: 16px; } .it { gap: 9px; padding: 0 8px; font-size: 14px; } }

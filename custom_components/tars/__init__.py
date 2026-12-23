@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import panel, services, websocket
+from . import home, panel, services, websocket
 from .const import DOMAIN
 from .runtime import Tars, TarsConfigEntry
 from .store import Memory, SettingsStore
@@ -20,6 +22,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Actions and commands exist for as long as Home Assistant runs, even while TARS is being reloaded."""
     services.async_register(hass)
     websocket.async_register(hass)
+    home.async_register(hass)
     return True
 
 
@@ -29,6 +32,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> bool
     await tars.async_start()
     entry.async_on_unload(tars.async_stop)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # who has the home open stays subscribed, and hears that TARS is gone while it is reloaded
+    hass.data[home.DATA].follow(tars)
+    entry.async_on_unload(partial(hass.data[home.DATA].follow, None))
 
     shown: tuple[bool, bool, str | None] | None = None
 
@@ -37,10 +43,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> bool
         """Only when something in the sidebar changes, and never in the middle of a page.
 
         Home Assistant builds an open panel anew when its entry in the sidebar changes. So the first page and the
-        last one of the setup stay as they are until the person moves on.
+        last one of the setup stay as they are until the person moves on. The entry for everybody is a second one,
+        it can appear with the start without touching the open page.
         """
         nonlocal shown
         store, page = tars.store, tars.store.place["page"]
+        panel.async_show_home(hass, store, module)
         if shown is not None and page in ("language", "done"):
             return
         now = (store.started, page == "language", store.language)

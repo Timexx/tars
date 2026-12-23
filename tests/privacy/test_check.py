@@ -68,6 +68,7 @@ class PublicRules(unittest.TestCase):
             "00000000-0000-4000-8000-000000000001",
             "person.alex notify.mobile_app_sam_phone",
             "position: 12.5, latitude of the home",
+            "frontend/src/home/room.ts and ./home/device and `tars/home/tones`",
         ):
             with self.subTest(line):
                 self.assertEqual(rules(line), set())

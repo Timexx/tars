@@ -164,11 +164,16 @@ class Reader:
         self.siblings: dict[str, list[Item]] = {}
         # unique IDs of Hue lamps with segments, read from all entries: segments may be disabled
         self.hue_gradients: dict[str, set[str]] = {}
+        # the segments that can be switched, each with its number on the strip
+        self.hue_segments: dict[str, list[tuple[int, str]]] = {}
         for entry in self.entities.entities.values():
             if entry.platform == "hue" and entry.translation_key == "gradient_segment":
-                lamp = entry.unique_id.rpartition("_segment_")[0]
+                lamp, _, number = entry.unique_id.rpartition("_segment_")
                 capabilities = entry.capabilities or {}
                 self.hue_gradients.setdefault(lamp, set()).update(capabilities.get("supported_color_modes") or ())
+                if not entry.disabled:
+                    at = int(number) if number.isdigit() else 0
+                    self.hue_segments.setdefault(lamp, []).append((at, entry.entity_id))
             elif not entry.disabled:
                 item = Item(entry.entity_id, entry.domain, entry, hass.states.get(entry.entity_id))
                 self.items[entry.entity_id] = item
@@ -307,9 +312,12 @@ class Reader:
             modes = item.color_modes
             segment_modes: set[str] = set()
             has_segments = bool(parts_of_it)
+            # in the order in which the lamp lists them, Hue ones by their number
+            strip = [part for part in parts_of_it if part in self.items]
             if item.platform == "hue" and item.entry and item.entry.unique_id in self.hue_gradients:
                 has_segments = True
                 segment_modes |= self.hue_gradients[item.entry.unique_id]
+                strip = [entity_id for _, entity_id in sorted(self.hue_segments.get(item.entry.unique_id, ()))]
             for part in parts_of_it:
                 if segment := self.items.get(part):
                     segment_modes |= segment.color_modes
@@ -323,7 +331,8 @@ class Reader:
                 can = "dim"
             else:
                 can = None
-            self.add(item, "light", can=can, hue=item.platform == "hue")
+            colours = strip if can == "gradient" else None
+            self.add(item, "light", can=can, hue=item.platform == "hue", segments=colours)
         return groups
 
     def groups(self, groups: dict[str, tuple[Item, list[str]]]) -> list[dict[str, Any]]:

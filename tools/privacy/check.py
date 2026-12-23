@@ -106,7 +106,8 @@ RULES: list[tuple[str, re.Pattern[str], object]] = [
     ("device-id", re.compile(r"(?i)\b(?:device_id|config_entry_id|entry_id)\b\W{1,6}[0-9a-z]{26,32}\b"), None),
     ("person", re.compile(r"\bperson\.([a-z][a-z0-9_]*)"), _demo),
     ("phone", re.compile(r"\bmobile_app_([a-z][a-z0-9_]*)"), _demo),
-    ("home-folder", re.compile(r"/(?:Users|home)/(?!runner\b|vscode\b|node\b)[a-z][\w.-]*|/Volumes/\w+"), None),
+    # a folder called home inside this project is fine, one at the root belongs to somebody
+    ("home-folder", re.compile(r"(?:/Users/|(?<![\w.~@)}-])/home/)(?!runner\b|vscode\b|node\b)[a-z][\w.-]*|/Volumes/\w+"), None),
     ("coordinates", re.compile(r"(?i)\b(?:lat|latitude|lon|lng|longitude)\b\W{1,5}-?\d{1,3}\.\d{3,}"), None),
     ("token", re.compile(r"\beyJ[\w-]{10,}\.[\w-]{10,}"), None),
     ("ha-user-content", re.compile(r"\b[a-z0-9-]+\.(?:ui\.nabu\.casa|duckdns\.org|synology\.me|myfritz\.net)\b"), None),

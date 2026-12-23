@@ -12,6 +12,7 @@ export const style = css`
     color: var(--text); font: 16px/1.5 "Geist Variable", "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
   }
+  @supports (transition-timing-function: linear(0, 1)) { :host { --spring: linear(0, .066, .22, .409, .597, .761, .89, .983, 1.042, 1.073, 1.083, 1.079, 1.067, 1.052, 1.036, 1.022, 1.011, 1.002, .997, .994, .993, .993, 1); } }
   *, *::before, *::after { box-sizing: border-box; min-width: 0; }
   h1, h2, h3, p, ul, ol { margin: 0; padding: 0; font-weight: inherit; font-size: inherit; list-style: none; }
   svg { display: block; flex: none; fill: currentColor; }
@@ -25,27 +26,32 @@ export const style = css`
   .lab { display: block; font-size: 15px; color: var(--dim); margin-bottom: 10px; }
   .card { border-radius: 22px; background: var(--card); box-shadow: var(--edge); padding: 16px; }
   .stack { display: grid; gap: 8px; }
-  .btn { min-height: 54px; border-radius: 27px; padding: 0 24px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500; width: 100%; background: var(--row); transition: transform .24s var(--spring), background-color .24s var(--out); }
-  .btn:active, .tap:active { transform: scale(.97); }
+  .btn { min-height: 54px; border-radius: 27px; padding: 0 24px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500; width: 100%; background: var(--row); transition: transform .5s var(--spring), background-color .24s var(--out), color .24s, opacity .24s; }
+  .btn:active, .tap:active { transform: scale(.97); transition-duration: .12s; }
   .btn.pri { background: var(--text); color: var(--ink); }
   .btn.line { background: none; box-shadow: inset 0 0 0 1px rgba(242, 239, 233, .4); }
   .btn.small { min-height: 44px; border-radius: 22px; padding: 0 18px; width: auto; font-size: 15px; }
   .btn:disabled { opacity: .45; cursor: default; transform: none; }
-  .chip { min-height: 44px; padding: 0 17px; border-radius: 22px; background: var(--row); font-size: 15px; display: inline-flex; align-items: center; gap: 8px; flex: none; transition: background-color .24s var(--out), color .24s; }
+  .chip { min-height: 44px; padding: 0 17px; border-radius: 22px; background: var(--row); font-size: 15px; display: inline-flex; align-items: center; gap: 8px; flex: none; transition: transform .5s var(--spring), background-color .24s var(--out), color .24s; }
+  .chip:active { transform: scale(.96); transition-duration: .12s; }
   .chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--text); color: var(--ink); font-weight: 500; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--row); flex: none; }
+  .round { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--row); flex: none; transition: transform .5s var(--spring), background-color .24s var(--out); }
+  .round:active { transform: scale(.9); transition-duration: .12s; }
   .round:disabled { opacity: .4; cursor: default; }
-  .r { display: flex; align-items: center; gap: 12px; min-height: 60px; width: 100%; padding: 9px 14px 9px 10px; border-radius: 18px; background: var(--row); }
+  .r { display: flex; align-items: center; gap: 12px; min-height: 60px; width: 100%; padding: 9px 14px 9px 10px; border-radius: 18px; background: var(--row); transition: transform .5s var(--spring), background-color .24s var(--out), color .24s; }
+  button.r:active { transform: scale(.985); transition-duration: .12s; }
   .r .disc, .disc { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--disc); flex: none; transition: background-color .4s, color .4s; }
   .r.on .disc, .disc.on { background: var(--warm-bg); color: var(--warm); }
   .r .t { flex: 1; line-height: 1.3; }
   .r .t b { display: block; font-weight: 500; overflow-wrap: anywhere; }
   .r .t small { display: block; font-size: 14px; color: var(--dim); text-wrap: pretty; }
-  .sw { width: 50px; height: 30px; border-radius: 15px; background: var(--faint); position: relative; flex: none; transition: background-color .24s var(--out); }
-  .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--text); transition: transform .3s var(--spring), background-color .24s; }
-  [aria-checked="true"] > .sw { background: var(--text); }
-  [aria-checked="true"] > .sw::after { transform: translateX(20px); background: var(--ink); }
+  /* on is warm, as everywhere. No white: a page full of switches stays calm */
+  .sw { width: 50px; height: 30px; border-radius: 15px; background: rgba(242, 239, 233, .1); box-shadow: inset 0 0 0 1px rgba(242, 239, 233, .14); position: relative; flex: none; transition: background-color .4s var(--out), box-shadow .4s; }
+  .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 12px; background: #a8a49c; transition: transform .5s var(--spring), width .2s var(--out), background-color .4s, box-shadow .4s; }
+  :active > .sw::after { width: 28px; } [aria-checked="true"]:active > .sw::after { transform: translateX(16px); }
+  [aria-checked="true"] > .sw { background: rgba(255, 170, 90, .26); box-shadow: inset 0 0 0 1px rgba(255, 197, 143, .3); }
+  [aria-checked="true"] > .sw::after { transform: translateX(20px); background: var(--warm); box-shadow: 0 0 12px rgba(255, 178, 104, .45); }
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); background: var(--row); border-radius: 26px; padding: 4px; }
   .seg button { min-height: 44px; border-radius: 22px; text-align: center; font-size: 15px; line-height: 1.2; padding: 4px 8px; transition: background-color .24s var(--out), color .24s; }
   .seg [aria-checked="true"] { background: var(--text); color: var(--ink); font-weight: 500; }
@@ -61,6 +67,7 @@ export const style = css`
   .hint.calm { background: var(--card); } .hint.calm svg { color: var(--warm); }
   .hint b { font-weight: 500; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .spin { display: block; width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .9s linear infinite; } @keyframes spin { to { rotate: 1turn; } }
   @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
   @media (hover: hover) and (pointer: fine) { .chip:not([aria-pressed="true"]):not([aria-checked="true"]):hover, .btn:not(.pri):not(.line):not(:disabled):hover, button.r:hover, .round:not(:disabled):hover { background: var(--row-hi); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
