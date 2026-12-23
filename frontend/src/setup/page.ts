@@ -1,0 +1,647 @@
+// <tars-page>: the content of one page. The assistant and the settings use the same pages,
+// they only put a different frame around them.
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
+import {
+  DAY_START, FEATURES, LEVELS, PHASES, adopt, clock, devicesIn, homeless, isLamp, knownRooms, missing, movePhase, nameOf, phaseAt, suggest,
+  type Device, type Inventory, type Lang, type Level, type Phase, type Room, type Settings,
+} from "../core/model";
+import type { Ask, PageId } from "../core/flow";
+import { Follow } from "../core/follow";
+import type { Place, Store } from "../core/store";
+import { listed, say, type Key, type Say } from "../core/texts";
+import { bridgeArt, artStyle, featureArt, lookArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
+import { ROOM_ICONS, icon, roomIcon, type IconName } from "../ui/icons";
+import { style } from "../ui/style";
+
+/** What only the surroundings can do. The preview plays it, the integration does it. */
+export interface Actions {
+  blink(device: string): void;
+  openAiAccess(): Promise<boolean>;
+  aiText(copy: boolean): string;
+  readAnswer(text: string): Settings | undefined;
+  pairBridge(): { pressed: Promise<boolean>; cancel(): void; press?(): void };
+  testMessage(): Promise<void>;
+  leave(): void;
+  aiAccess: boolean;
+  /** only in the preview: an answer to try things out with */
+  example?(): string;
+}
+
+type Sheet = "" | "room" | "new" | "merge" | "move" | "device" | "group" | "samba";
+const ROOM_TYPES: [Key, string][] = [
+  ["type.living", "mdi:sofa"], ["type.kitchen", "mdi:pot-steam-outline"], ["type.dining", "mdi:silverware-fork-knife"], ["type.bedroom", "mdi:bed"],
+  ["type.child", "mdi:baby-face-outline"], ["type.study", "mdi:desk"], ["type.bath", "mdi:shower"], ["type.hall", "mdi:door"],
+  ["type.stairs", "mdi:stairs"], ["type.laundry", "mdi:washing-machine"], ["type.garage", "mdi:garage-variant"], ["type.outside", "mdi:flower-outline"],
+];
+const MAIN: Phase[] = ["waking", "day", "evening", "night"];
+const PHASE_COLOR: Record<Phase, string> = { early: "#7a4c44", waking: "#e0935f", active: "#f0cf9b", day: "#cfe0e2", evening: "#e08a55", winddown: "#7b3f3a", night: "#262b47" };
+const mouse = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+export class TarsPage extends LitElement {
+  static properties = {
+    store: { attribute: false }, page: { type: String }, act: { attribute: false }, inSettings: { type: Boolean },
+    _sheet: { state: true }, _room: { state: true }, _sel: { state: true }, _toast: { state: true }, _looked: { state: true }, _free: { state: true }, _finer: { state: true },
+    _ai: { state: true }, _aiMsg: { state: true }, _copied: { state: true }, _pair: { state: true }, _left: { state: true }, _phone: { state: true }, _over: { state: true }, _drag: { state: true }, _demo: { state: true }, _typed: { state: true },
+  };
+  store!: Store;
+  page: PageId = "language";
+  act!: Actions;
+  inSettings = false;
+
+  private _sheet: Sheet = "";
+  private _room = "";
+  private _sel = new Set<string>();
+  private _toast: { text: string; undo: boolean } | null = null;
+  private _looked = false;
+  private _free = false;
+  private _finer = false;
+  private _ai: "ask" | "wait" | "on" | "copy" = "ask";
+  private _aiMsg: { ok: boolean; text: string } | null = null;
+  private _copied = false;
+  private _pair: "" | "wait" = "";
+  private _left = 30;
+  private _phone = false;
+  private _over = "";
+  private _drag: { id: string; x: number; y: number } | null = null;
+  private _typed = "";
+  /** The first device shows how dragging works, until the person has done it once. */
+  private _demo: { id: string; x: number; y: number; w: number; dx: number; dy: number } | null = null;
+  private static canDrag = false;
+  private _timers: Record<string, number> = {};
+  private _pairing?: ReturnType<Actions["pairBridge"]>;
+  /** the phase that is being looked at or moved */
+  private _look: Phase = "evening";
+
+  private get s() { return this.store.s; }
+  private get inv(): Inventory { return this.store.inv; }
+  private get t(): Say { return say(this.s.language); }
+
+  private _changed = (e: Event) => {
+    const label = (e as CustomEvent<string>).detail;
+    if (label) this.say(label, true);
+    this.requestUpdate();
+  };
+  protected follow = new Follow(this, () => this.store, this._changed);
+  connectedCallback() {
+    super.connectedCallback();
+    this.addEventListener("keydown", this._keys);
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this.removeEventListener("keydown", this._keys);
+    this.stopDemo();
+    Object.values(this._timers).forEach(clearTimeout);
+    clearInterval(this._timers.pair);
+    this._pairing?.cancel();
+  }
+  private _keys = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    if (this._sheet) { e.stopPropagation(); this.close(); } else if (this._sel.size) { e.stopPropagation(); this._sel = new Set(); }
+  };
+  willUpdate(c: PropertyValues) {
+    if (c.has("page")) {
+      this._sheet = ""; this._sel = new Set(); this._phone = false; this._toast = null;
+      if (this.page === "rooms" && !this.inSettings && !this._looked) this.later("look", () => (this._looked = true), 2200);
+      this.stopDemo(); this.unpair();
+      if (this.page === "devices") this.later("demo", () => this.startDemo(), 900);
+      if (this.page === "ai") this._ai = this.act.aiAccess ? "on" : "ask";
+    }
+  }
+  private later(key: string, fn: () => void, ms: number) { clearTimeout(this._timers[key]); this._timers[key] = window.setTimeout(fn, ms); }
+  private say(text: string, undo = false) { this._toast = { text, undo }; this.later("toast", () => (this._toast = null), undo ? 7000 : 4000); }
+  private emit(name: string, detail?: unknown) { this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true })); }
+  private go(place: Partial<Place>) { this.emit("go", place); }
+  private open(sheet: Sheet, room = "") {
+    this._sheet = sheet;
+    if (room) this._room = room;
+    this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".sheet")?.focus({ preventScroll: true }));
+  }
+  private close() { this._sheet = ""; this._typed = ""; }
+
+  // ------------------------------------------------------------------ building blocks
+
+  private head(title: string, lead?: string) { return html`<header><h1 class="h">${title}</h1>${lead ? html`<p class="lead">${lead}</p>` : nothing}</header>`; }
+  private toggle(o: { on: boolean; title: string; sub?: string; icon?: TemplateResult; disabled?: boolean; flip: () => void }) {
+    return html`<button class="r ${o.on ? "on" : ""}" role="switch" aria-checked=${o.on} ?disabled=${o.disabled} @click=${o.flip}>
+      ${o.icon ? html`<span class="disc">${o.icon}</span>` : nothing}<span class="t"><b>${o.title}</b>${o.sub ? html`<small>${o.sub}</small>` : nothing}</span><span class="sw"></span></button>`;
+  }
+  private segment<V extends string | number>(label: string, options: [V, string][], value: V, pick: (v: V) => void) {
+    return html`<div class="seg" role="radiogroup" aria-label=${label}>${options.map(([v, text]) => html`<button role="radio" aria-checked=${v === value} @click=${() => pick(v)}>${text}</button>`)}</div>`;
+  }
+  private pick(name: string, on: boolean, flip: () => void, image?: TemplateResult) {
+    return html`<button class="chip" aria-pressed=${on} @click=${flip}>${image ?? nothing}${name}</button>`;
+  }
+  private time(value: number, set: (v: number) => void, label: string, step = 15) {
+    const parse = (e: Event) => {
+      const el = e.target as HTMLInputElement, d = el.value.replace(/\D/g, ""), n = d.length <= 2 ? +d * 60 : +d.slice(0, -2) * 60 + +d.slice(-2);
+      if (d && n < 1440 && +d.slice(-2) < 60) set(n);
+      el.value = clock(this.pending ?? value);
+      this.requestUpdate();
+    };
+    return html`<span class="time"><button class="round" aria-label=${this.t("house.earlier", label)} @click=${() => set(value - step)}>${icon("minus")}</button>
+      <input class="num" inputmode="numeric" aria-label=${label} .value=${clock(value)} @change=${parse} @focus=${(e: Event) => (e.target as HTMLInputElement).select()}>
+      <button class="round" aria-label=${this.t("house.later", label)} @click=${() => set(value + step)}>${icon("plus")}</button></span>`;
+  }
+  private pending?: number;
+  private flip(list: string[], id: string) { const i = list.indexOf(id); if (i < 0) list.push(id); else list.splice(i, 1); }
+  private roomName(id?: string) { return this.s.rooms.find((r) => r.id === id)?.name ?? ""; }
+  private kind(d: Device) {
+    const p = this.s.devices[d.id];
+    return this.t(d.kind === "light" && d.can === "gradient" ? "kind.light.gradient" : d.kind === "plug" && p?.lamp ? "kind.plug.lamp" : (`kind.${d.kind}` as Key));
+  }
+  private deviceIcon(d: Device, size = 20) { return icon(d.kind === "light" && d.can === "gradient" ? "strip" : d.kind === "plug" && this.s.devices[d.id]?.lamp ? "bulb" : (d.kind as IconName), size); }
+
+  // ------------------------------------------------------------------ start
+
+  private language() {
+    const pick = (l: Lang) => this.store.change((s) => (s.language = l));
+    return html`${this.head(this.inSettings ? this.t("settings.language") : this.s.language === "de" ? "Hallo. Hello." : "Hello. Hallo.", this.t("language.lead"))}
+      <div class="stack">${(["de", "en"] as const).map((l) => html`<button class="big" role="radio" aria-checked=${this.s.language === l} lang=${l} @click=${() => pick(l)}><b>${l === "de" ? "Deutsch" : "English"}</b><i>${icon("check")}</i></button>`)}</div>`;
+  }
+  private way() {
+    const card = (way: "self" | "ai", art: TemplateResult) => html`<button class="pic tap" @click=${() => this.go({ way, page: way === "ai" ? "ai" : "hue" })}><span class="im">${art}</span><span class="tx"><b>${this.t(`way.${way}`)}</b><small>${this.t(`way.${way}.sub`)}</small></span></button>`;
+    return html`${this.head(this.t("way.title"), this.t("way.lead"))}<div class="pics two">${card("self", wayArt.self())}${card("ai", wayArt.ai())}</div>`;
+  }
+  private async copy(text: string) {
+    try { await navigator.clipboard.writeText(text); } catch { this.renderRoot.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.select(); }
+    this._copied = true;
+    this.later("copy", () => (this._copied = false), 2500);
+  }
+  private ai() {
+    const t = this.t, st = this._ai;
+    const text = (copy: boolean) => html`<textarea class="field code" readonly rows="6" .value=${this.act.aiText(copy)}></textarea><button class="btn ${copy ? "" : "pri"}" @click=${() => this.copy(this.act.aiText(copy))}>${icon(this._copied ? "check" : "copy")}${t(this._copied ? "ai.copied" : "ai.copy")}</button>`;
+    const extras = html`<section><button class="r" @click=${() => this.open("samba")}><span class="disc">${icon("addon")}</span><span class="t"><b>${t("ai.extras")}</b><small>${t("ai.extras.sub")}</small></span>${icon("chevron")}</button></section>`;
+    if (st === "ask" || st === "wait") {
+      const list = (title: Key, ok: boolean, ...lines: Key[]) => html`<div class="card sees"><span class="lab">${t(title)}</span><ul>${lines.map((l) => html`<li class=${ok ? "ok" : "no"}>${icon(ok ? "check" : "close", 20)}${t(l)}</li>`)}</ul></div>`;
+      return html`${this.head(t("ai.title"), t("ai.lead"))}<div class="half">${list("ai.sees", true, "ai.sees.1", "ai.sees.2")}${list("ai.never", false, "ai.never.1", "ai.never.2")}</div>
+        <div class="stack"><button class="btn pri" ?disabled=${st === "wait"} @click=${async () => { this._ai = "wait"; this._ai = (await this.act.openAiAccess()) ? "on" : "ask"; }}>${st === "wait" ? html`<i class="spin"></i>${t("ai.enabling")}` : t("ai.enable")}</button>
+        <button class="btn" ?disabled=${st === "wait"} @click=${() => (this._ai = "copy")}>${t("ai.copyway")}</button></div>`;
+    }
+    if (st === "on") return html`${this.head(t("ai.title.on"), t("ai.on.lead"))}<div class="stack">${text(false)}</div><p class="hint calm">${icon("home")}<span>${t("ai.cloud")}</span></p>${extras}`;
+    const check = (v: string) => {
+      const next = this.act.readAnswer(v);
+      if (next) { this.store.replace(next, ""); this._aiMsg = { ok: true, text: t("ai.ok", next.rooms.length, Object.values(next.devices).filter((d) => d.room).length) }; } else this._aiMsg = { ok: false, text: t("ai.bad") };
+    };
+    const field = () => this.renderRoot.querySelector<HTMLTextAreaElement>("#answer")!;
+    return html`${this.head(t("ai.title.copy"))}<section class="stack"><h2 class="lab">${t("ai.step1")}</h2>${text(true)}</section>
+      <section class="stack"><h2 class="lab">${t("ai.step2")}</h2><textarea id="answer" class="field code" rows="4" placeholder=${t("ai.paste")} @paste=${() => this.later("paste", () => check(field().value), 60)}></textarea>
+        ${this._aiMsg ? html`<p class="hint ${this._aiMsg.ok ? "calm" : ""}" role="status">${icon(this._aiMsg.ok ? "check" : "alert")}<span>${this._aiMsg.text}</span></p>` : nothing}
+        <button class="btn ${this._aiMsg?.ok ? "" : "pri"}" @click=${() => check(field().value)}>${t("ai.check")}</button>
+        ${this.act.example ? html`<button class="btn" @click=${() => { field().value = this.act.example!(); }}>${t("ai.example")}</button>` : nothing}</section>${extras}`;
+  }
+
+  // ------------------------------------------------------------------ rooms
+
+  private count(room: string) { const n = devicesIn(this.inv, this.s, room).length; return n === 0 ? this.t("rooms.count.0") : n === 1 ? this.t("rooms.count.1") : this.t("rooms.count", n); }
+  private newId(name: string, s: Settings) {
+    const base = name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "room";
+    let id = base;
+    for (let i = 2; s.rooms.some((r) => r.id === id); i++) id = `${base}_${i}`;
+    return id;
+  }
+  private addRoom(name: string, image: string) {
+    const clean = name.trim();
+    if (!clean) return;
+    this.store.change((s) => { s.rooms.push({ id: this.newId(clean, s), name: clean, icon: image, floor: /flower/.test(image) ? undefined : s.floors.at(-1)?.id, groups: [] }); }, this.t("rooms.added", clean));
+  }
+  private rooms() {
+    const t = this.t, s = this.s;
+    if (!this._looked && !this.inSettings) return html`<div class="look" role="status">${lookArt()}<h1 class="h">${t("rooms.looking")}</h1></div>`;
+    const row = (r: Room) => html`<button class="r" @click=${() => this.open("room", r.id)}><span class="disc">${roomIcon(r.icon)}</span><span class="t"><b>${r.name}</b><small>${this.count(r.id)}</small></span>${icon("edit", 20)}</button>`;
+    const groups = [...s.floors.map((f) => [f.name, s.rooms.filter((r) => r.floor === f.id)] as const), [s.floors.length ? t("rooms.floor.none") : "", s.rooms.filter((r) => !s.floors.some((f) => f.id === r.floor))] as const].filter(([, l]) => l.length);
+    const types = ROOM_TYPES.filter(([k]) => !s.rooms.some((r) => r.name === t(k)));
+    const chips = html`<div class="chips">${types.map(([k, i]) => html`<button class="chip" @click=${() => this.addRoom(t(k), i)}>${roomIcon(i, 20)}${t(k)}</button>`)}</div>`;
+    const known = knownRooms(this.inv).length, from = [...(this.inv.areas.length ? ["Home Assistant"] : []), ...(this.inv.groups.some((g) => g.source === "hue_room") ? ["Hue"] : [])];
+    return html`${this.head(t("rooms.title"), !known || !s.rooms.length ? t(known ? "rooms.pick" : "rooms.lead.none") : t("rooms.lead", known, listed(from, s.language)))}
+      ${groups.map(([name, list]) => html`<section>${name ? html`<h2 class="lab">${name}</h2>` : nothing}<div class="grid">${list.map(row)}</div></section>`)}
+      ${s.rooms.length ? nothing : chips}
+      <div class="chips"><button class="chip" @click=${() => this.open("new")}>${icon("plus", 20)}${t("rooms.add")}</button>
+        ${s.rooms.length ? html`<button class="chip" @click=${() => this.store.change((x) => { x.rooms = []; for (const d of Object.values(x.devices)) delete d.room; }, t("rooms.cleared"))}>${t("rooms.fresh")}</button>`
+          : known ? html`<button class="chip" @click=${() => { const f = suggest(this.inv, s.language); this.store.change((x) => { x.rooms = f.rooms; x.devices = f.devices; }, t("rooms.restored")); }}>${t("rooms.suggest")}</button>` : nothing}</div>
+      <p class="note">${t("rooms.untouched")}</p>`;
+  }
+  private roomSheet() {
+    const t = this.t, r = this.s.rooms.find((x) => x.id === this._room);
+    if (!r) return nothing;
+    const same = this.s.rooms.filter((x) => x.floor === r.floor), at = same.indexOf(r);
+    const edit = (fn: (x: Room, s: Settings) => void, label = "") => this.store.change((s) => fn(s.rooms.find((x) => x.id === r.id)!, s), label);
+    const step = (d: number) => this.store.change((s) => { const other = same[at + d], i = s.rooms.findIndex((x) => x.id === r.id), k = s.rooms.findIndex((x) => x.id === other.id); [s.rooms[i], s.rooms[k]] = [s.rooms[k], s.rooms[i]]; });
+    const line = (i: IconName, text: string, go: () => void) => html`<button class="r" @click=${go}><span class="disc">${icon(i)}</span><span class="t"><b>${text}</b></span></button>`;
+    return html`${this.sheetHead(t("rooms.edit"))}
+      <div class="cols"><div class="col"><label><span class="lab">${t("rooms.name")}</span><input class="field" id="room-name" maxlength="30" .value=${r.name} @input=${(e: Event) => { const v = (e.target as HTMLInputElement).value; if (v.trim()) edit((x) => (x.name = v)); }}></label>
+      <div><span class="lab">${t("rooms.icon")}</span>${this.icons(r.icon, (i) => edit((x) => (x.icon = i)))}</div></div><div class="col">
+      ${this.s.floors.length ? html`<div><span class="lab">${t("rooms.floor")}</span><div class="chips">${this.s.floors.map((f) => this.pick(f.name, r.floor === f.id, () => edit((x) => (x.floor = f.id))))}</div></div>` : nothing}
+      ${same.length > 1 ? html`<div class="half"><button class="btn" ?disabled=${at < 1} @click=${() => step(-1)}>${t("rooms.up")}</button><button class="btn" ?disabled=${at >= same.length - 1} @click=${() => step(1)}>${t("rooms.down")}</button></div>` : nothing}
+      <div class="stack">${this.s.rooms.length > 1 ? line("merge", t("rooms.merge"), () => this.open("merge")) : nothing}
+        ${line("group", t("rooms.split"), () => { this.store.change((s) => { const i = s.rooms.findIndex((x) => x.id === r.id), name = t("rooms.split.name", r.name); s.rooms.splice(i + 1, 0, { ...r, id: this.newId(name, s), name, groups: [] }); }, t("rooms.added", t("rooms.split.name", r.name))); this.close(); })}
+        ${line("trash", t("rooms.delete"), () => { this.store.change((s) => { s.rooms = s.rooms.filter((x) => x.id !== r.id); for (const d of Object.values(s.devices)) if (d.room === r.id) delete d.room; }, t("rooms.deleted", r.name)); this.close(); })}</div></div></div>
+      <button class="btn pri" @click=${this.close}>${t("nav.done")}</button>`;
+  }
+  private icons(value: string, set: (i: string) => void) {
+    return html`<div class="icons" role="radiogroup">${Object.keys(ROOM_ICONS).map((i) => html`<button role="radio" class="round" aria-checked=${i === value} aria-label=${i.slice(4)} @click=${() => set(i)}>${roomIcon(i, 24)}</button>`)}</div>`;
+  }
+  private _newIcon = "mdi:home-outline";
+  private newSheet() {
+    const t = this.t, used = ROOM_TYPES.filter(([k]) => !this.s.rooms.some((r) => r.name === t(k)));
+    const add = () => { this.addRoom(this._typed, this._newIcon); this._newIcon = "mdi:home-outline"; this.close(); };
+    return html`${this.sheetHead(t("rooms.new"))}<div class="chips">${used.slice(0, 8).map(([k, i]) => html`<button class="chip" @click=${() => { this.addRoom(t(k), i); this.close(); }}>${roomIcon(i, 20)}${t(k)}</button>`)}</div>
+      <label><span class="lab">${t("rooms.name")}</span><input class="field" id="new-room" maxlength="30" .value=${this._typed} @input=${(e: Event) => (this._typed = (e.target as HTMLInputElement).value)} @keydown=${(e: KeyboardEvent) => e.key === "Enter" && add()}></label>
+      <div><span class="lab">${t("rooms.icon")}</span>${this.icons(this._newIcon, (i) => { this._newIcon = i; this.requestUpdate(); })}</div>
+      <button class="btn pri" ?disabled=${!this._typed.trim()} @click=${add}>${t("rooms.add")}</button>`;
+  }
+  private mergeSheet() {
+    const t = this.t, from = this._room, name = this.roomName(from);
+    return html`${this.sheetHead(name)}<p class="note">${t("rooms.merge.pick")}</p><div class="stack">${this.s.rooms.filter((r) => r.id !== from).map((r) => html`<button class="r" @click=${() => {
+      this.store.change((s) => { const a = s.rooms.find((x) => x.id === from)!, b = s.rooms.find((x) => x.id === r.id)!; b.groups.push(...a.groups); s.rooms = s.rooms.filter((x) => x !== a); for (const d of Object.values(s.devices)) if (d.room === from) d.room = r.id; }, t("rooms.merged", r.name));
+      this.close(); }}><span class="disc">${roomIcon(r.icon)}</span><span class="t"><b>${r.name}</b><small>${this.count(r.id)}</small></span></button>`)}</div>`;
+  }
+
+  // ------------------------------------------------------------------ devices
+
+  private select(id: string) { const n = new Set(this._sel); if (!n.delete(id)) n.add(id); this._sel = n; }
+  private groupOf(id: string) { for (const r of this.s.rooms) for (const g of r.groups) if (g.devices.includes(id)) return g; return undefined; }
+  private lamps(ids: string[]) { return ids.every((id) => isLamp(this.inv.devices.find((d) => d.id === id)!, this.s)); }
+  /** Into a room, or right into one of its groups. Whoever goes to the room itself leaves the group. */
+  private moveTo(room: string, group = "", ids = [...this._sel]) {
+    const moving = ids.filter((id) => this.s.devices[id]?.room !== room || (this.groupOf(id)?.id ?? "") !== group);
+    if (moving.length) {
+      const one = this.inv.devices.find((d) => d.id === moving[0])!, name = this.s.rooms.flatMap((r) => r.groups).find((g) => g.id === group)?.name ?? this.roomName(room);
+      this.store.change((s) => {
+        for (const r of s.rooms) for (const g of r.groups) g.devices = [...g.devices.filter((x) => !moving.includes(x)), ...(g.id === group ? moving : [])];
+        for (const id of moving) s.devices[id] = { ...s.devices[id], room };
+        for (const r of s.rooms) r.groups = r.groups.filter((g) => g.devices.length);
+      }, this.t("devices.moved", moving.length === 1 ? nameOf(this.s, one) : this.t("rooms.count", moving.length), name));
+    }
+    this._sel = new Set();
+    this.close();
+  }
+  private startDemo() {
+    if (TarsPage.canDrag || !mouse() || this._sheet || this._sel.size || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const first = this.renderRoot.querySelector<HTMLElement>(".dev"), rooms = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-room]")].filter((r) => !r.contains(first));
+    if (!first || !rooms.length) return;
+    // the second room if it stands beside the first: a slanted way reads as dragging, straight down looks like falling
+    const a = first.getBoundingClientRect(), b0 = rooms[0].getBoundingClientRect(), b1 = rooms[1]?.getBoundingClientRect(), beside = !!b1 && Math.abs(b1.top - b0.top) < 2;
+    const room = rooms[beside ? 1 : 0], b = beside ? b1! : b0, floor = innerHeight - 150;
+    if (a.top > floor || a.bottom < 0) return;
+    const x = b.left + 14, y = Math.max(a.top + 40, Math.min(b.top + 52, floor));
+    this._demo = { id: first.dataset.device!, x: a.left, y: a.top, w: a.width, dx: x - a.left, dy: y - a.top };
+    this.later("over", () => { this._over = room.dataset.room!; this.later("over", () => (this._over = ""), 650); }, 1150);
+    this.later("demo", this.stopDemo, 3200); // also ends when the browser draws no frames
+    for (const type of ["pointerdown", "keydown", "wheel"]) addEventListener(type, this.stopDemo, { capture: true, passive: true });
+  }
+  private stopDemo = () => {
+    for (const type of ["pointerdown", "keydown", "wheel"]) removeEventListener(type, this.stopDemo, { capture: true });
+    clearTimeout(this._timers.demo); clearTimeout(this._timers.over);
+    if (this._demo) { this._demo = null; this._over = ""; }
+  };
+  /** the part of the page that scrolls, it belongs to the frame around this page */
+  private scroller() {
+    for (let n: Node | null = this; n; n = n.parentNode ?? (n instanceof ShadowRoot ? n.host : null))
+      if (n instanceof HTMLElement && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return n;
+    return undefined;
+  }
+  private grab(e: PointerEvent, id: string) {
+    if (e.pointerType !== "mouse" || e.button) return;
+    const x0 = e.clientX, y0 = e.clientY, EDGE = 110, FAST = 1100; // px from the edge, px per second
+    let frame = 0, last = 0, box: HTMLElement | undefined, lamps = false;
+    const target = (x: number, y: number) => {
+      const el = this.shadowRoot!.elementFromPoint(x, y), room = el?.closest<HTMLElement>("[data-room]")?.dataset.room ?? "";
+      // only lamps can be in a group, everything else goes to the room around it
+      return { room, group: (room && lamps && el?.closest<HTMLElement>("[data-group]")?.dataset.group) || "" };
+    };
+    const aim = (x: number, y: number) => { const to = target(x, y); this._over = to.group || to.room; };
+    // near the upper or lower edge the list moves on by itself, faster the closer the pointer gets
+    const roll = (now: number) => {
+      frame = requestAnimationFrame(roll);
+      const time = Math.min(50, now - (last || now)); last = now;
+      if (!box || !this._drag) return;
+      const r = box.getBoundingClientRect(), y = this._drag.y, up = Math.min(1, (r.top + EDGE - y) / EDGE), down = Math.min(1, (y - r.bottom + EDGE) / EDGE), pull = down > 0 ? down : up > 0 ? -up : 0;
+      if (!pull) return;
+      const before = box.scrollTop;
+      box.scrollTop += pull * Math.abs(pull) * FAST * (time / 1000) + Math.sign(pull) * .5;
+      if (box.scrollTop !== before) aim(this._drag.x, y);
+    };
+    const move = (m: PointerEvent) => {
+      if (!this._drag && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+      if (!this._drag) {
+        if (!this._sel.has(id)) this._sel = new Set([id]);
+        this._toast = null;
+        lamps = this.lamps([...this._sel]); box = this.scroller(); frame = requestAnimationFrame(roll);
+      }
+      this._drag = { id, x: m.clientX, y: m.clientY };
+      aim(m.clientX, m.clientY);
+    };
+    const end = (m: PointerEvent) => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+      cancelAnimationFrame(frame);
+      if (!this._drag) return;
+      const to = m.type === "pointerup" ? target(m.clientX, m.clientY) : { room: "", group: "" };
+      this._drag = null; this._over = "";
+      // the click that belongs to this drag must not select anything; the next real one must work
+      const swallow = (c: Event) => { c.stopPropagation(); c.preventDefault(); };
+      addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => removeEventListener("click", swallow, true), 0);
+      if (to.room) { TarsPage.canDrag = true; this.moveTo(to.room, to.group); } else this._sel = new Set();
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+  }
+  private device(d: Device) {
+    const on = this._sel.has(d.id), name = nameOf(this.s, d);
+    return html`<button class="dev ${on ? "sel" : ""} ${(this._drag && on) || this._demo?.id === d.id ? "moving" : ""}" data-device=${d.id} aria-pressed=${on} title=${this.kind(d)} @pointerdown=${(e: PointerEvent) => this.grab(e, d.id)} @click=${() => this.select(d.id)}>${on ? icon("check", 18) : this.deviceIcon(d, 18)}<span>${name}</span></button>`;
+  }
+  private devices() {
+    const t = this.t, s = this.s, rest = homeless(this.inv, s), hidden = this.inv.devices.filter((d) => s.devices[d.id]?.hidden), drag = mouse();
+    const card = (r: Room) => {
+      const all = devicesIn(this.inv, s, r.id), grouped = new Set(r.groups.flatMap((g) => g.devices));
+      return html`<section class="card rm ${this._over === r.id ? "over" : ""}" data-room=${r.id}><h2>${roomIcon(r.icon, 20)}<span>${r.name}</span></h2>
+        ${r.groups.map((g) => html`<div class="gr ${this._over === g.id ? "over" : ""}" data-group=${g.id}><div class="gh"><span>${g.name}</span><button class="mini" aria-label="${t("devices.ungroup")}: ${g.name}" title=${t("devices.ungroup")} @click=${() => this.store.change((x) => { const y = x.rooms.find((z) => z.id === r.id)!; y.groups = y.groups.filter((z) => z.id !== g.id); }, t("devices.ungrouped", g.name))}>${icon("close", 16)}</button></div>
+          <div class="devs">${all.filter((d) => g.devices.includes(d.id)).map((d) => this.device(d))}</div></div>`)}
+        <div class="devs">${all.filter((d) => !grouped.has(d.id)).map((d) => this.device(d))}${all.length ? nothing : html`<span class="note">${t(drag ? "devices.empty" : "devices.empty.touch")}</span>`}</div></section>`;
+    };
+    return html`${this.head(t("devices.title"), t(drag ? "devices.lead" : "devices.lead.touch"))}
+      ${rest.length ? html`<section class="card rm home0"><h2>${icon("help", 20)}<span>${t("devices.homeless")}</span></h2><p class="note">${t("devices.homeless.sub")}</p><div class="devs">${rest.map((d) => this.device(d))}</div></section>` : nothing}
+      <div class="board">${s.rooms.map(card)}</div>
+      ${hidden.length ? html`<div class="chips">${hidden.map((d) => html`<button class="chip" @click=${() => this.store.change((x) => { delete x.devices[d.id].hidden; }, t("devices.shown", nameOf(s, d)))}>${icon("hide", 18)}${nameOf(s, d)}</button>`)}</div>` : nothing}`;
+  }
+  private bar() {
+    if (this.page !== "devices" || !this._sel.size || this._drag) return nothing;
+    const t = this.t, ids = [...this._sel], one = ids.length === 1 ? this.inv.devices.find((d) => d.id === ids[0]) : undefined;
+    const rooms = new Set(ids.map((id) => this.s.devices[id]?.room)), lamps = ids.every((id) => { const d = this.inv.devices.find((x) => x.id === id)!; return isLamp(d, this.s); });
+    const tool = (i: IconName, text: string, go: () => void) => html`<button class="tool" @click=${go}>${icon(i)}<span>${text}</span></button>`;
+    return html`<div class="bar" role="toolbar"><div class="bt"><b>${one ? nameOf(this.s, one) : t("devices.selected", ids.length)}</b><button class="round" aria-label=${t("nav.cancel")} @click=${() => (this._sel = new Set())}>${icon("close")}</button></div>
+      <button class="btn pri" @click=${() => this.open("move")}>${t("devices.move")}</button>
+      <div class="tools">${lamps ? tool("blink", t("devices.blink"), () => { ids.forEach((id) => this.act.blink(id)); this.say(t("devices.blinking", one ? nameOf(this.s, one) : t("rooms.count", ids.length))); }) : nothing}
+        ${lamps && ids.length > 1 && rooms.size === 1 && !rooms.has(undefined) ? tool("group", t("devices.group"), () => this.open("group")) : nothing}
+        ${one ? tool("edit", t("nav.change"), () => this.open("device")) : nothing}
+        ${tool("hide", t("devices.hide"), () => { const text = one ? nameOf(this.s, one) : t("rooms.count", ids.length); this.store.change((s) => { for (const id of ids) s.devices[id] = { ...s.devices[id], hidden: true }; }, t("devices.hidden", text)); this._sel = new Set(); })}</div></div>`;
+  }
+  private moveSheet() {
+    const t = this.t, lamps = this.lamps([...this._sel]);
+    const row = (image: TemplateResult, name: string, sub: string, go: () => void, inner = false) => html`<button class="r ${inner ? "in" : ""}" @click=${go}><span class="disc">${image}</span><span class="t"><b>${name}</b><small>${sub}</small></span></button>`;
+    return html`${this.sheetHead(t("devices.move"))}<div class="stack">${this.s.rooms.map((r) => html`<div class="stack">${row(roomIcon(r.icon), r.name, this.count(r.id), () => this.moveTo(r.id))}
+      ${lamps ? r.groups.map((g) => row(icon("group"), g.name, t("devices.ingroup", r.name), () => this.moveTo(r.id, g.id), true)) : nothing}</div>`)}</div>`;
+  }
+  private deviceSheet() {
+    const t = this.t, d = this.inv.devices.find((x) => this._sel.has(x.id));
+    if (!d) return nothing;
+    const p = this.s.devices[d.id];
+    return html`${this.sheetHead(nameOf(this.s, d), this.kind(d))}<label><span class="lab">${t("devices.name")}</span><input class="field" id="device-name" maxlength="40" .value=${nameOf(this.s, d)} @input=${(e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) this.store.change((s) => { s.devices[d.id] = { ...s.devices[d.id], name: v }; }); }}></label>
+      ${d.kind === "plug" ? this.toggle({ on: !!p?.lamp, title: t("devices.islamp"), sub: t("devices.islamp.sub"), icon: icon("bulb"), flip: () => this.store.change((s) => { s.devices[d.id] = { ...s.devices[d.id], lamp: !p?.lamp }; }) }) : nothing}
+      <button class="btn pri" @click=${() => { this.close(); this._sel = new Set(); }}>${t("nav.done")}</button>`;
+  }
+  private groupSheet() {
+    const t = this.t, make = () => {
+      const name = this._typed.trim(), ids = [...this._sel], room = this.s.devices[ids[0]]?.room;
+      if (!name || !room) return;
+      this.store.change((s) => { const r = s.rooms.find((x) => x.id === room)!; for (const g of r.groups) g.devices = g.devices.filter((x) => !ids.includes(x)); r.groups = [...r.groups.filter((g) => g.devices.length), { id: `g_${Date.now().toString(36)}`, name, devices: ids }]; }, t("devices.grouped", name));
+      this._sel = new Set(); this.close();
+    };
+    return html`${this.sheetHead(t("devices.group"))}<label><span class="lab">${t("devices.group.name")}</span><input class="field" id="group-name" maxlength="30" .value=${this._typed} @input=${(e: Event) => (this._typed = (e.target as HTMLInputElement).value)} @keydown=${(e: KeyboardEvent) => e.key === "Enter" && make()}></label><button class="btn pri" ?disabled=${!this._typed.trim()} @click=${make}>${t("devices.group")}</button>`;
+  }
+
+  // ------------------------------------------------------------------ hue
+
+  private pair() {
+    this._pair = "wait"; this._left = 30;
+    const p = (this._pairing = this.act.pairBridge());
+    clearInterval(this._timers.pair);
+    this._timers.pair = window.setInterval(() => { if (--this._left <= 0) { this.unpair(); this.say(this.t("hue.late")); } }, 1000);
+    // one press is enough: Home Assistant gets the lamps, TARS its own line to the bridge
+    p.pressed.then((ok) => { if (!ok || this._pairing !== p) return; this.unpair(); this.store.change((x) => { adopt(this.inv, x); x.huePaired = true; }); });
+  }
+  private unpair() { clearInterval(this._timers.pair); this._pair = ""; const p = this._pairing; this._pairing = undefined; p?.cancel(); }
+  /** the bridge, large. In the preview its button can be pressed. */
+  private bridge(done: boolean) { return html`<button class="bridgebtn" aria-label=${this.t("hue.press")} ?disabled=${done} @click=${() => this._pairing?.press?.()}>${bridgeArt(done)}</button>`; }
+  private waiting() { const t = this.t; return html`<h2>${t("hue.press")}</h2><p class="note">${t("hue.press.sub", this._left)}</p><button class="btn" @click=${() => this.unpair()}>${t("nav.cancel")}</button>`; }
+  private hue() {
+    const t = this.t, s = this.s;
+    if (!this.inv.hue) {
+      const head = this.head(t("hue.ask.title"), t("hue.ask.lead"));
+      if (this._pair) return html`${head}<section class="card shot">${this.bridge(false)}<div role="status">${this.waiting()}</div></section>`;
+      const card = (k: "yes" | "no", art: TemplateResult, go: () => void) => html`<button class="pic tap" @click=${go}><span class="im">${art}</span><span class="tx"><b>${t(`hue.${k}`)}</b><small>${t(`hue.${k}.sub`)}</small></span></button>`;
+      if (this.inSettings) return html`${head}<section class="card shot">${bridgeArt(false)}<div><p class="note">${t("hue.yes.sub")}</p><button class="btn pri" @click=${() => this.pair()}>${t("hue.pair")}</button></div></section>`;
+      return html`${head}<div class="pics two">${card("yes", bridgeArt(false), () => this.pair())}${card("no", plainArt(), () => this.go({ page: "rooms" }))}</div>`;
+    }
+    const hue = this.inv.devices.filter((d) => d.hue && d.kind === "light"), many = hue.filter((d) => d.can === "gradient").map((d) => nameOf(s, d));
+    return html`${this.head(t("hue.title"), t("hue.lead", hue.length))}
+      <div class="cols"><section class="card shot">${many.length ? stripArt() : nothing}<div><h2>${t("hue.colors")}</h2><p class="note">${many.length ? t(many.length > 1 ? "hue.colors.sub" : "hue.colors.one", listed(many, s.language)) : t("hue.colors.none")}</p></div></section>
+      <section class="card shot">${this._pair || s.huePaired ? this.bridge(s.huePaired) : html`<div class="half tight"><figure>${syncArt(false)}<figcaption>${t("hue.without")}</figcaption></figure><figure>${syncArt(true)}<figcaption>${t("hue.with")}</figcaption></figure></div>`}
+        <div role="status">${this._pair ? this.waiting() : s.huePaired
+          ? html`<h2>${t("hue.paired")}</h2><p class="note">${t("hue.paired.sub")}</p><button class="btn small" @click=${() => this.store.change((x) => (x.huePaired = false))}>${t("hue.unpair")}</button>`
+          : html`<h2>${t("hue.sync")}</h2><p class="note">${t("hue.sync.sub")}</p><button class="btn" @click=${() => this.pair()}>${t("hue.pair")}</button>`}</div></section></div>`;
+  }
+
+  // ------------------------------------------------------------------ the day
+
+  private setPhase(p: Phase, to: number) {
+    const key = this._free ? "free" : "work";
+    this.store.change((s) => { s.house.plan[key] = movePhase(s.house.plan[key], p, to < DAY_START ? to + 1440 : to); });
+    this.pending = this.s.house.plan[key][p];
+    this._look = p;
+  }
+  private slide(e: PointerEvent, p: Phase) {
+    e.preventDefault();
+    const line = this.renderRoot.querySelector(".ribbon")!.getBoundingClientRect(), el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId); el.focus();
+    const move = (m: PointerEvent) => this.setPhase(p, DAY_START + ((m.clientX - line.left) / line.width) * 1440);
+    const end = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  }
+  private house() {
+    const t = this.t, h = this.s.house, plan = h.plan[this._free ? "free" : "work"], at = (m: number) => ((m - DAY_START) / 1440) * 100;
+    const shown = this._finer ? [...PHASES] : MAIN, stops = PHASES.map((p, i) => `${PHASE_COLOR[p]} ${at(plan[p]) + 1}% ${at(plan[PHASES[i + 1]] ?? DAY_START + 1440) - 1}%`).join(",");
+    const now = shown.includes(this._look) ? this._look : phaseAt(plan, 1230);
+    const mode = (m: keyof typeof h.modes, i: IconName) => this.toggle({ on: h.modes[m], title: t(`mode.${m}`), sub: t(`mode.${m}.sub`), icon: icon(i), flip: () => this.store.change((s) => (s.house.modes[m] = !s.house.modes[m])) });
+    return html`${this.head(t("house.title"), t("house.lead"))}
+      ${this.segment(t("house.title"), [["work", t("house.work")], ["free", t("house.free")]], this._free ? "free" : "work", (v) => (this._free = v === "free"))}
+      <section class="card day"><div class="ribbon" style="background:linear-gradient(90deg,${PHASE_COLOR.night} ${at(plan.early) - 1}%,${stops})">
+          ${shown.map((p) => html`<button class="knob ${now === p ? "now" : ""}" role="slider" style="left:${at(plan[p])}%" aria-label=${t(`phase.${p}`)} aria-valuemin="0" aria-valuemax="1440" aria-valuenow=${plan[p]} aria-valuetext=${clock(plan[p])}
+            @pointerdown=${(e: PointerEvent) => this.slide(e, p)} @focus=${() => { this._look = p; this.requestUpdate(); }} @keydown=${(e: KeyboardEvent) => { const d = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageUp: 30, PageDown: -30 }[e.key]; if (d) { e.preventDefault(); this.setPhase(p, plan[p] + d); } }}></button>`)}</div>
+        <div class="phases ${this._finer ? "many" : ""}">${shown.map((p) => html`<div class="ph ${now === p ? "now" : ""}" @click=${() => { this._look = p; this.requestUpdate(); }}><i style="background:${PHASE_COLOR[p]}"></i><span class="t"><b>${t(`phase.${p}`)}</b><small>${t(`phase.${p}.sub`)}</small></span>${this.time(plan[p], (v) => this.setPhase(p, v), t(`phase.${p}`))}</div>`)}</div>
+        <button class="btn small" @click=${() => (this._finer = !this._finer)}>${t(this._finer ? "house.coarser" : "house.finer")}</button></section>
+      ${this._free ? html`<section><h2 class="lab">${t("house.freedays")}</h2><div class="chips days">${[0, 1, 2, 3, 4, 5, 6].map((d) => this.pick(t(`day.${d}` as Key), h.freeDays.includes(d), () => this.store.change((s) => { s.house.freeDays = h.freeDays.includes(d) ? h.freeDays.filter((x) => x !== d) : [...h.freeDays, d].sort(); })))}</div></section>` : nothing}
+      <div class="cols"><section><h2 class="lab">${t("house.modes")}</h2><div class="stack">${mode("holiday", "home")}${mode("away", "guard")}${mode("guests", "person")}${mode("party", "flash")}</div></section>
+      <section><h2 class="lab">${t("house.hold")}</h2>${this.segment(t("house.hold"), [["hour", t("house.hold.hour")], ["night", t("house.hold.night")], ["morning", t("house.hold.morning")]], h.hold, (v) => this.store.change((s) => (s.house.hold = v)))}</section></div>`;
+  }
+
+  // ------------------------------------------------------------------ messages
+
+  private messages() {
+    const t = this.t, m = this.s.messages, LI: Record<Level, IconName> = { danger: "alert", urgent: "clock", normal: "bell", quiet: "dashboard" };
+    const wrap = (v: number) => ((v % 1440) + 1440) % 1440;
+    return html`${this.head(t("messages.title"), t("messages.lead"))}
+      <div class="cols"><ol class="levels">${LEVELS.map((l) => html`<li class=${l}><span class="disc">${icon(LI[l])}</span><span class="t"><b>${t(`level.${l}`)}</b><small>${t(`level.${l}.sub`)}</small></span></li>`)}</ol>
+      <div class="col"><section><h2 class="lab">${t("messages.who")}</h2>${this.inv.people.length ? html`<div class="stack">${this.inv.people.map((p) => html`<div class="card who"><b>${p.name}</b><div class="chips">${LEVELS.filter((l) => l !== "quiet").map((l) => this.pick(t(`level.${l}`), !!m.people[p.id]?.includes(l), () => this.store.change((s) => { const list = (s.messages.people[p.id] ??= []); this.flip(list, l); })))}</div></div>`)}</div>` : html`<p class="hint calm">${icon("person")}<span>${t("messages.nophone")}</span></p>`}</section>
+      <section class="card quiet"><div><span class="lab">${t("messages.quiet.from")}</span>${this.time(m.quiet.from, (v) => this.store.change((s) => (s.messages.quiet.from = wrap(v))), t("messages.quiet.from"))}</div><div><span class="lab">${t("messages.quiet.to")}</span>${this.time(m.quiet.to, (v) => this.store.change((s) => (s.messages.quiet.to = wrap(v))), t("messages.quiet.to"))}</div></section>
+      ${this.inv.people.length ? html`<button class="btn" @click=${async () => { await this.act.testMessage(); this._phone = true; this.later("phone", () => (this._phone = false), 6000); }}>${icon("bell")}${t("messages.test")}</button>` : nothing}</div></div>`;
+  }
+
+  // ------------------------------------------------------------------ features
+
+  private features() {
+    const t = this.t;
+    return html`${this.head(t("features.title"), t("features.lead"))}<div class="pics">${FEATURES.map((f) => {
+      const lack = missing(f, this.inv), on = this.s.features[f] && !lack;
+      return html`<button class="pic tap ${on ? "on" : ""}" role="switch" aria-checked=${on} ?disabled=${!!lack} @click=${() => this.store.change((s) => { s.features[f] = !s.features[f]; if (f === "guests" && s.features[f]) s.house.modes.guests = true; })}>
+        <span class="im">${featureArt[f]()}</span><span class="tx"><b>${t(`feature.${f}`)}</b><small>${lack ? t(`missing.${lack}`) : t(`feature.${f}.sub`)}</small></span><span class="sw"></span></button>`; })}</div>
+      ${this.inSettings ? html`<section><h2 class="lab">${t("nav.change")}</h2><div class="stack">${FEATURES.filter((f) => this.s.features[f] && !["choreo", "sound"].includes(f)).map((f) => html`<button class="r" @click=${() => this.go({ page: `ask:${f as Ask}` })}><span class="t"><b>${t(`feature.${f}`)}</b></span>${icon("chevron")}</button>`)}</div></section>` : html`<p class="note">${t("features.always")}</p>`}`;
+  }
+  private ask(f: Ask) {
+    const t = this.t, s = this.s, o = s.options, title = this.head(t(`ask.${f}.title`), t(`ask.${f}.lead`)), pic = html`<div class="card shot only">${featureArt[f]()}</div>`;
+    const withKind = (...k: string[]) => s.rooms.filter((r) => devicesIn(this.inv, s, r.id).some((d) => k.includes(d.kind)));
+    const lampsOf = (room: string) => devicesIn(this.inv, s, room).filter((d) => isLamp(d, s));
+    const chips = (list: Device[], chosen: string[], flip: (id: string) => void) => html`<div class="chips">${list.map((d) => this.pick(nameOf(s, d), chosen.includes(d.id), () => flip(d.id), this.deviceIcon(d, 18)))}</div>`;
+    if (f === "motion") return html`${title}${pic}${this.optionRooms(o.motion.rooms, withKind("motion", "presence"), (x) => x.options.motion.rooms)}
+      <section><h2 class="lab">${t("ask.motion.time")}</h2>${this.segment(t("ask.motion.time"), [1, 3, 5, 10].map((n) => [n, t("ask.minutes", n)] as [number, string]), o.motion.minutes, (v) => this.store.change((x) => (x.options.motion.minutes = v)))}</section>`;
+    if (f === "wake") return html`${title}${pic}<div class="chips" role="radiogroup">${s.rooms.filter((r) => lampsOf(r.id).length).map((r) => this.pick(r.name, o.wake.room === r.id, () => this.store.change((x) => { x.options.wake.room = r.id; x.options.wake.lamps = lampsOf(r.id).map((d) => d.id); }), roomIcon(r.icon, 20)))}</div>
+      <section class="card quiet one"><div><span class="lab">${t("ask.wake.at")}</span>${this.time(o.wake.at, (v) => this.store.change((x) => (x.options.wake.at = ((v % 1440) + 1440) % 1440)), t("ask.wake.at"))}</div></section>
+      ${o.wake.room ? html`<section><h2 class="lab">${t("ask.wake.lamps")}</h2>${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}</section>` : nothing}`;
+    if (f === "timer") return html`${title}${pic}${chips(this.inv.devices.filter((d) => ["plug", "media"].includes(d.kind) && !s.devices[d.id]?.lamp && !s.devices[d.id]?.hidden && s.devices[d.id]?.room), o.timer.devices, (id) => this.store.change((x) => this.flip(x.options.timer.devices, id)))}`;
+    if (f === "climate") {
+      const set = (k: "from" | "to", d: number) => this.store.change((x) => { const c = x.options.climate; c[k] = Math.min(k === "from" ? c.to - 5 : 80, Math.max(k === "to" ? c.from + 5 : 20, c[k] + d)); });
+      const step = (k: "from" | "to") => html`<div><span class="lab">${t(`ask.climate.${k}`)}</span><span class="time"><button class="round" aria-label="−5" @click=${() => set(k, -5)}>${icon("minus")}</button><b class="num">${o.climate[k]} %</b><button class="round" aria-label="+5" @click=${() => set(k, 5)}>${icon("plus")}</button></span></div>`;
+      return html`${title}${pic}${this.optionRooms(o.climate.rooms, withKind("air", "climate"), (x) => x.options.climate.rooms)}<section><h2 class="lab">${t("ask.climate.band", o.climate.from, o.climate.to)}</h2><div class="card quiet">${step("from")}${step("to")}</div></section>`;
+    }
+    if (f === "simulation") return html`${title}${pic}${s.rooms.filter((r) => lampsOf(r.id).length).map((r) => html`<section><h2 class="lab">${r.name}</h2>${chips(lampsOf(r.id), o.simulation.lamps, (id) => this.store.change((x) => this.flip(x.options.simulation.lamps, id)))}</section>`)}`;
+    if (f === "guard") return html`${title}${pic}<div class="chips">${this.inv.devices.filter((d) => ["motion", "presence", "contact"].includes(d.kind) && s.devices[d.id]?.room).map((d) => this.pick(d.kind === "contact" ? nameOf(s, d) : this.roomName(s.devices[d.id].room), o.guard.sensors.includes(d.id), () => this.store.change((x) => this.flip(x.options.guard.sensors, d.id)), this.deviceIcon(d, 18)))}</div>
+      <section><h2 class="lab">${t("ask.guard.calm")}</h2>${this.segment(t("ask.guard.calm"), [5, 10, 20].map((n) => [n, t("ask.minutes", n)] as [number, string]), o.guard.calm, (v) => this.store.change((x) => (x.options.guard.calm = v)))}</section>
+      ${this.inv.devices.some((d) => d.kind === "vacuum") ? this.toggle({ on: o.guard.robot, title: t("ask.guard.robot"), sub: t("ask.guard.robot.sub"), icon: icon("vacuum"), flip: () => this.store.change((x) => (x.options.guard.robot = !x.options.guard.robot)) }) : nothing}`;
+    const net = this.inv.outside, line = (ok: boolean, key: Key) => html`<li class=${ok ? "ok" : "no"}>${icon(ok ? "check" : "close", 20)}${t(key)}</li>`;
+    return html`${title}${pic}${this.optionRooms(o.guests.rooms, s.rooms.filter((r) => lampsOf(r.id).length), (x) => x.options.guests.rooms)}
+      <section><h2 class="lab">${t("ask.guests.shared")}</h2>${this.optionRooms(o.guests.shared, s.rooms.filter((r) => lampsOf(r.id).length && !o.guests.rooms.includes(r.id)), (x) => x.options.guests.shared)}</section>
+      <label><span class="lab">${t("ask.guests.wifi")}</span><input class="field" id="wifi" maxlength="32" autocomplete="off" .value=${o.guests.wifi} @input=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.store.change((x) => (x.options.guests.wifi = v)); }}><small class="note">${t("ask.guests.wifi.sub")}</small></label>
+      <section class="card sees"><h2 class="lab">${t("ask.guests.check")}</h2><ul>${line(net.https, "ask.guests.https")}${line(net.proxy, "ask.guests.proxy")}</ul>${net.https && net.proxy ? nothing : html`<p class="note">${t("ask.guests.wait")}</p>`}</section>`;
+  }
+  private optionRooms(ids: string[], from: Room[], list: (s: Settings) => string[]) {
+    return html`<div class="chips">${from.map((r) => this.pick(r.name, ids.includes(r.id), () => this.store.change((s) => this.flip(list(s), r.id)), roomIcon(r.icon, 20)))}</div>`;
+  }
+
+  // ------------------------------------------------------------------ end
+
+  private overview() {
+    const t = this.t, s = this.s, placed = this.inv.devices.filter((d) => s.devices[d.id]?.room && !s.devices[d.id].hidden).length, rest = homeless(this.inv, s).length, on = FEATURES.filter((f) => s.features[f]);
+    const people = this.inv.people.filter((p) => s.messages.people[p.id]?.length).map((p) => p.name);
+    const line = (page: PageId, i: IconName, title: string, sub?: string) => html`<button class="r" @click=${() => this.go({ page })}><span class="disc">${icon(i)}</span><span class="t"><b>${title}</b>${sub ? html`<small>${sub}</small>` : nothing}</span><span class="pill">${t("nav.change")}</span></button>`;
+    const plan = s.house.plan.work;
+    return html`${this.head(t("overview.title"), t("overview.lead"))}
+      ${this.inv.automations.map((a) => { const d = this.inv.devices.find((x) => x.id === a.lamp); return d ? html`<section class="card clash"><h2>${icon("alert")}<span>${t("overview.overlap", nameOf(s, d), this.roomName(s.devices[d.id]?.room))}</span></h2><p class="note">${t("overview.overlap.sub", a.name)}</p>
+        ${this.segment(a.name, [["leave", t("overview.overlap.leave")], ["mine", t("overview.overlap.mine")]], s.overlaps[a.id], (v) => this.store.change((x) => (x.overlaps[a.id] = v)))}</section>` : nothing; })}
+      <div class="stack sum">${line("rooms", "home", t("overview.rooms", s.rooms.length, placed), rest ? t("overview.homeless", rest) : undefined)}
+        ${line("house", "clock", t("overview.day", clock(plan.evening), clock(plan.night)))}
+        ${line("messages", "bell", people.length ? t("overview.people", listed(people, s.language)) : t("overview.nobody"))}
+        ${line("features", "grid", on.length ? t("overview.features", on.length) : t("overview.features.0"), on.length ? listed(on.map((f) => t(`feature.${f}`)), s.language) : undefined)}</div>
+      ${this.toggle({ on: s.backup, title: t("overview.backup"), sub: t("overview.backup.sub"), icon: icon("undo"), flip: () => this.store.change((x) => (x.backup = !x.backup)) })}`;
+  }
+  private finished() { return html`<div class="card shot only">${featureArt.choreo()}</div>${this.head(this.t("done.title"), this.t("done.lead"))}`; }
+
+  // ------------------------------------------------------------------ frame
+
+  private sheetHead(title: string, sub = "") { return html`<div class="sh"><h2>${title}${sub ? html`<small>${sub}</small>` : nothing}</h2><button class="round" aria-label=${this.t("nav.close")} @click=${this.close}>${icon("close")}</button></div>`; }
+  private sambaSheet() {
+    const t = this.t;
+    return html`${this.sheetHead(t("ai.samba.title"))}<p>${t("ai.samba.text")}</p><p class="hint calm">${icon("menu")}<span>${t("ai.samba.back")}</span></p><button class="btn pri" @click=${() => { this.close(); this.act.leave(); }}>${t("ai.samba.open")}</button><button class="btn" @click=${this.close}>${t("nav.cancel")}</button>`;
+  }
+  private content() {
+    const p = this.page;
+    if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
+    return { language: () => this.language(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), overview: () => this.overview(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
+  }
+  private sheetBody() {
+    return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), samba: () => this.sambaSheet(), "": () => nothing }[this._sheet]();
+  }
+  render() {
+    if (!this.store) return nothing;
+    this.pending = undefined;
+    const sheet = !!this._sheet, demo = this._demo && this.inv.devices.find((d) => d.id === this._demo!.id), drag = this._drag && this.inv.devices.find((d) => d.id === this._drag!.id);
+    return html`<div class="wrap" ?inert=${sheet}><div class="pg ${this.page.replace(":", " ")}">${this.content()}</div></div>
+      ${this.bar()}
+      <div class="scrim ${sheet ? "on" : ""}" @click=${this.close}></div>
+      <div class="sheet ${this._sheet} ${sheet ? "on" : ""}" role="dialog" aria-modal="true" tabindex="-1" ?inert=${!sheet}><div>${this.sheetBody()}</div></div>
+      <div class="toast ${this._toast ? "on" : ""}" role="status"><span>${this._toast?.text}</span>${this._toast?.undo ? html`<button @click=${() => { this.store.undo(); this._toast = null; }}>${this.t("nav.undo")}</button>` : nothing}</div>
+      <div class="push ${this._phone ? "on" : ""}" role="status">${this._phone ? html`<span class="disc on">${icon("home")}</span><span class="t"><b>${this.t("messages.test.title")}</b><small>${this.t("messages.test.text")}</small></span>` : nothing}</div>
+      ${demo ? html`<div class="dev demo" aria-hidden="true" style="left:${this._demo!.x}px;top:${this._demo!.y}px;width:${this._demo!.w}px;--dx:${this._demo!.dx}px;--dy:${this._demo!.dy}px" @animationend=${(e: AnimationEvent) => e.animationName === "demo" && this.stopDemo()}>${this.deviceIcon(demo, 18)}<span>${nameOf(this.s, demo)}</span><i>${icon("cursor", 26)}</i></div>` : nothing}
+      ${drag ? html`<div class="ghost" style="left:${this._drag!.x}px;top:${this._drag!.y}px">${this.deviceIcon(drag, 18)}<span>${this._sel.size > 1 ? this.t("rooms.count", this._sel.size) : nameOf(this.s, drag)}</span></div>` : nothing}`;
+  }
+
+  static styles = [style, artStyle, css`
+    :host { display: block; }
+    .wrap { container-type: inline-size; } .cols, .col { display: grid; gap: 22px; align-content: start; }
+    .pg { display: grid; gap: 22px; align-content: start; animation: rise .5s var(--out) backwards; }
+    header { display: grid; gap: 12px; max-width: 46em; } h2.lab { font-weight: 400; }
+    .big { display: flex; align-items: center; justify-content: space-between; min-height: 84px; padding: 0 24px; border-radius: 26px; background: var(--card); box-shadow: var(--edge); transition: background-color .3s, color .3s, transform .24s var(--spring); }
+    .big b { font-size: 26px; font-weight: 450; letter-spacing: -.03em; } .big i { opacity: 0; } .big[aria-checked="true"] { background: var(--text); color: var(--ink); } .big[aria-checked="true"] i { opacity: 1; }
+    .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr)); gap: 12px; } .pics.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+    .pic { position: relative; display: grid; grid-template-rows: auto 1fr; border-radius: 24px; overflow: hidden; background: var(--card); box-shadow: var(--edge); transition: transform .24s var(--spring), background-color .3s, color .3s; }
+    .pic .im { display: block; aspect-ratio: 160 / 92; overflow: hidden; } .pic .tx { padding: 13px 16px 16px; line-height: 1.32; } .pic b { display: block; font-weight: 500; font-size: 17px; margin-bottom: 3px; } .pic small { display: block; font-size: 14.5px; color: var(--dim); text-wrap: pretty; }
+    .pic > .sw { position: absolute; right: 12px; top: 12px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); } .pic:not(.on) > .sw { background: rgba(20, 14, 10, .55); }
+    .pic[role="switch"]:not(.on) .im { filter: saturate(.35) brightness(.72); } .pic .im { transition: filter .4s; }
+    .pic:disabled { cursor: default; opacity: .6; } .pic:disabled .sw { display: none; }
+    .half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .half.tight { gap: 2px; }
+    .sees ul { display: grid; gap: 10px; } .sees li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.35; } .sees li svg { margin-top: 1px; } .sees .ok svg { color: var(--green); } .sees .no svg { color: var(--red); } .sees .note { margin-top: 12px; }
+    .code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; padding: 14px 18px; resize: vertical; user-select: text; -webkit-user-select: text; }
+    .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(1turn); } }
+    .look { display: grid; gap: 26px; } .look .art { border-radius: 26px; aspect-ratio: 160 / 96; height: auto; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); gap: 8px; } .grid > .r > svg { color: var(--dim); }
+    .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; } .icons .round { width: 48px; height: 48px; } .icons [aria-checked="true"] { background: var(--text); color: var(--ink); }
+    .board { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+    .rm { display: grid; gap: 12px; align-content: start; transition: box-shadow .2s, background-color .2s; } .rm h2 { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 500; } .rm h2 svg { color: var(--warm); }
+    .rm.over { box-shadow: inset 0 0 0 2px var(--warm); background: #3a332b; } .gr.over { box-shadow: inset 0 0 0 2px var(--warm); background: #4a3a29; } .gr { transition: box-shadow .2s, background-color .2s; } .home0 { background: var(--amber-bg); } .home0 h2 svg { color: var(--amber); }
+    .devs { display: flex; flex-wrap: wrap; gap: 6px; } .gr { border-radius: 16px; padding: 6px 8px 8px; background: rgba(0, 0, 0, .17); } .gh { display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: var(--dim); padding: 0 0 4px 6px; }
+    .mini { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; }
+    .dev { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px 6px 12px; border-radius: 15px; background: var(--row-hi); font-size: 15px; line-height: 1.2; transition: background-color .2s, color .2s, opacity .2s; user-select: none; -webkit-user-select: none; }
+    .dev svg { opacity: .8; } .dev.sel { background: var(--text); color: var(--ink); } .dev.sel svg { opacity: 1; } .dev.moving { opacity: .35; }
+    .ghost { position: fixed; z-index: 30; pointer-events: none; transform: translate(-24px, -50%) rotate(-2deg); display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-radius: 16px; background: var(--text); color: var(--ink); font-size: 15px; box-shadow: 0 18px 40px rgba(0, 0, 0, .5); }
+    .demo { position: fixed; z-index: 8; pointer-events: none; white-space: nowrap; will-change: transform; animation: demo 2.7s both; } .demo i { position: absolute; right: 4px; bottom: -15px; color: #fff; filter: drop-shadow(0 0 1px #000) drop-shadow(0 2px 5px rgba(0, 0, 0, .7)); animation: demo-hand 2.7s both; } .demo i svg { opacity: 1; }
+    @keyframes demo {
+      0%, 8% { transform: none; background-color: var(--row-hi); color: var(--text); box-shadow: 0 0 0 rgba(0, 0, 0, 0); animation-timing-function: var(--out); }
+      18% { transform: translateY(-5px) rotate(-2deg) scale(1.05); background-color: var(--text); color: var(--ink); box-shadow: 0 18px 40px rgba(0, 0, 0, .5); animation-timing-function: cubic-bezier(.5, 0, .2, 1); }
+      50%, 64% { transform: translate(var(--dx), var(--dy)) rotate(-2deg) scale(1.05); background-color: var(--text); color: var(--ink); box-shadow: 0 18px 40px rgba(0, 0, 0, .5); animation-timing-function: cubic-bezier(.5, 0, .2, 1); }
+      92%, 100% { transform: none; background-color: var(--row-hi); color: var(--text); box-shadow: 0 0 0 rgba(0, 0, 0, 0); }
+    }
+    @keyframes demo-hand { 0% { opacity: 0; transform: translate(26px, 22px); } 9% { opacity: 1; transform: none; } 13%, 64% { opacity: 1; transform: scale(.9); } 74%, 100% { opacity: 0; transform: translate(10px, 10px); } }
+    .bar { position: fixed; z-index: 9; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(520px, calc(100vw - 20px)); border-radius: 30px; background: #4a4741; box-shadow: 0 20px 60px rgba(0, 0, 0, .6), var(--edge); padding: 14px; display: grid; gap: 10px; animation: up .4s var(--out); } @keyframes up { from { transform: translate(-50%, 40px); opacity: 0; } }
+    .bt { display: flex; align-items: center; justify-content: space-between; padding-left: 8px; } .bt b { font-weight: 500; font-size: 17px; } .bt .round { background: rgba(255, 255, 255, .12); } .tools { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+    .tool { display: grid; justify-items: center; gap: 4px; font-size: 13.5px; line-height: 1.2; padding: 8px 4px; border-radius: 16px; text-align: center; } .tool:hover { background: rgba(255, 255, 255, .08); }
+    .shot { padding: 0; overflow: hidden; } .shot > .art { display: block; height: auto; aspect-ratio: 320 / 96; } .shot > div:last-child:not(.half) { padding: 16px 18px 18px; display: grid; gap: 8px; } .shot h2, .clash h2 { font-size: 19px; font-weight: 500; letter-spacing: -.015em; line-height: 1.25; } .shot .btn { margin-top: 6px; } .shot.only > .art { aspect-ratio: 160 / 62; }
+    figure { margin: 0; position: relative; } figure .art { display: block; height: auto; } figcaption { position: absolute; left: 12px; bottom: 8px; font-size: 14px; color: #ffe6c7; }
+    .bridgebtn { display: block; width: 100%; } .bridgebtn .art { display: block; height: auto; }
+    .day { display: grid; gap: 16px; padding: 20px 16px 16px; } .ribbon { position: relative; height: 46px; border-radius: 23px; margin: 0 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+    .knob { position: absolute; top: -5px; width: 44px; height: 56px; margin-left: -22px; touch-action: none; cursor: ew-resize; } .knob::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; width: 10px; border-radius: 5px; background: var(--text); box-shadow: 0 2px 10px rgba(0, 0, 0, .55), 0 0 0 3px var(--card); transition: transform .24s var(--spring); } .knob:active::before, .knob.now::before { transform: scaleX(1.5); } .knob:focus-visible { outline: none; } .knob:focus-visible::before { outline: 2px solid var(--text); outline-offset: 4px; }
+    .phases { display: grid; } .ph { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .ph:first-child { border: 0; } .ph > i { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); } .ph .t { flex: 1; line-height: 1.3; } .ph b { display: block; font-weight: 500; } .ph small { display: block; font-size: 14px; color: var(--dim); text-wrap: pretty; } .ph.now b { color: var(--warm); }
+    .time { display: flex; align-items: center; gap: 4px; flex: none; } .time input, .time b { width: 68px; text-align: center; font: inherit; font-size: 20px; font-weight: 450; letter-spacing: -.02em; color: inherit; background: none; border: 0; border-radius: 10px; padding: 6px 0; } .time .round { background: var(--row-hi); }
+    .days .chip { flex: 1 1 44px; justify-content: center; padding: 0 6px; }
+    .levels { display: grid; gap: 2px; border-radius: 22px; overflow: hidden; box-shadow: var(--edge); } .levels li { display: flex; gap: 14px; align-items: center; padding: 13px 16px; background: var(--card); } .levels .t { line-height: 1.35; } .levels b { font-weight: 500; } .levels small { display: block; font-size: 14.5px; color: var(--dim); text-wrap: pretty; }
+    .danger .disc { background: #ff6b54; color: #2a0b05; } .urgent .disc { background: #ffb547; color: #2c1a02; } .normal .disc { background: var(--warm-bg); color: var(--warm); } .levels .danger { background: #43271f; } .levels .urgent { background: #3f3220; }
+    .who { display: grid; gap: 10px; } .who b { font-weight: 500; font-size: 17px; } .quiet { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; } .quiet .lab { margin-bottom: 6px; } .quiet .time input, .quiet .time b { font-size: 26px; width: 88px; }
+    label .note { display: block; margin-top: 8px; }
+    .clash { display: grid; gap: 10px; background: var(--amber-bg); } .clash h2 { display: flex; gap: 10px; } .clash h2 svg { color: var(--amber); }
+    .scrim { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, .55); opacity: 0; pointer-events: none; transition: opacity .42s var(--out); } .scrim.on { opacity: 1; pointer-events: auto; }
+    .sheet { position: fixed; z-index: 11; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; background: var(--sheet); border-radius: 32px; box-shadow: 0 -20px 60px rgba(0, 0, 0, .5), var(--edge); padding: 20px 20px 24px; transform: translateY(calc(100% + 60px)); visibility: hidden; transition: transform .5s var(--out), visibility 0s .5s; } .sheet.on { transform: none; visibility: visible; transition: transform .5s var(--out), visibility 0s; }
+    .sheet > div { display: grid; gap: 18px; } .sh { display: flex; align-items: center; gap: 12px; } .sh h2 { flex: 1; font-size: 26px; font-weight: 450; letter-spacing: -.03em; line-height: 1.12; } .sh small { display: block; font-size: 15px; letter-spacing: 0; color: var(--dim); font-weight: 400; margin-top: 4px; }
+    .toast { position: fixed; z-index: 12; left: 14px; right: 14px; bottom: calc(100px + env(safe-area-inset-bottom)); max-width: 460px; margin: 0 auto; min-height: 56px; border-radius: 28px; background: #4a4741; box-shadow: 0 12px 40px rgba(0, 0, 0, .5), var(--edge); display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 20px; font-size: 15px; line-height: 1.3; opacity: 0; transform: translateY(20px); visibility: hidden; transition: transform .4s var(--out), opacity .3s, visibility 0s .4s; } .toast.on { opacity: 1; transform: none; visibility: visible; transition: transform .4s var(--out), opacity .3s; } .toast span { flex: 1; } .toast button { min-height: 44px; padding: 0 16px; border-radius: 22px; font-weight: 500; background: rgba(242, 239, 233, .14); }
+    .push { position: fixed; z-index: 13; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px; max-width: 400px; margin: 0 auto; border-radius: 24px; padding: 12px 16px 12px 12px; display: flex; align-items: center; gap: 12px; background: rgba(238, 232, 222, .97); color: #1f1a14; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); transform: translateY(calc(-100% - 30px)); transition: transform .6s var(--spring); } .push.on { transform: none; } .push b { display: block; font-weight: 600; font-size: 15px; line-height: 1.3; } .push small { font-size: 15px; } .push .disc { background: #6d3f1e; color: #ffd9a8; border-radius: 11px; }
+    .sheet .cols, .sheet .col { gap: 18px; } .sheet .r.in { margin-left: 28px; width: auto; }
+    @media (min-width: 800px) {
+      .sheet { inset: 0; margin: auto; max-width: calc(100vw - 48px); width: 520px; height: fit-content; max-height: calc(100dvh - 48px); padding: 28px; transform: translateY(40px); opacity: 0; transition: transform .42s var(--out), opacity .3s, visibility 0s .42s; } .sheet.on { opacity: 1; transition: transform .42s var(--out), opacity .3s, visibility 0s; }
+      .sheet.room { width: 840px; } .sheet.room .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; } .sheet.room > div > .btn, .sheet.device > div > .btn { justify-self: end; width: auto; min-width: 200px; }
+      .sheet.move, .sheet.merge { width: 720px; } .sheet.move > div > .stack, .sheet.merge > div > .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    }
+    @container (min-width: 760px) {
+      .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+      .language .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .language .big { min-height: 150px; padding: 0 32px; } .language .big b { font-size: 34px; }
+      .way .pics { gap: 18px; } .way .tx { padding: 20px 24px 24px; } .way .pic b { font-size: 22px; letter-spacing: -.02em; } .way .pic small { font-size: 16px; }
+      .pics:not(.two) { grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); }
+      .day { padding: 28px 28px 22px; gap: 24px; } .day .ribbon { height: 64px; border-radius: 32px; margin: 0; } .day .knob { height: 74px; } .day > .btn { justify-self: center; }
+      .phases { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 20px; } .ph { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 4px 10px; border: 0; padding: 0; } .ph > i { margin-top: 6px; } .ph .t { min-height: 62px; } .ph .time { grid-column: 1 / -1; justify-self: start; }
+      .phases.many { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 20px; }
+      .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
+      .look { justify-items: center; text-align: center; } .look .art { max-width: 620px; }
+      .done { justify-items: center; text-align: center; gap: 30px; } .done .shot { width: min(720px, 100%); } .done .lead { margin: 0 auto; }
+      /* a question with its picture beside it */
+      .ask { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 36px; } .ask > * { grid-column: 2; } .ask > header { grid-column: 1 / -1; } .ask > .shot.only { grid-column: 1; grid-row: 2 / span 12; align-self: start; } .ask > .shot.only .art { aspect-ratio: 160 / 118; }
+      .ai .half { gap: 14px; } .ai > .stack:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 420px) { .ph { flex-wrap: wrap; } .ph .t { flex: 1 1 calc(100% - 40px); } .ph .time { margin-left: 24px; } .half:not(.tight) { grid-template-columns: 1fr; } .sheet .half { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  `];
+}
+if (!customElements.get("tars-page")) customElements.define("tars-page", TarsPage);

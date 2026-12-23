@@ -1,0 +1,6 @@
+#!/bin/sh
+# Maintainer hook, enabled with: git config core.hooksPath .githooks
+set -e
+root=$(git rev-parse --show-toplevel)
+python3 -I "$root/tools/privacy/check.py" staged
+gitleaks git --staged --redact --verbose --no-banner --log-level warn "$root"

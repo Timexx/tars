@@ -1,0 +1,28 @@
+set:
+  name: Set demo values
+  description: Stage a situation in the demo home (test instances only).
+  fields:
+    device:
+      name: Device
+      description: Device id from the home file, or <person>_phone.
+      required: true
+      example: kitchen_motion
+      selector:
+        text:
+unavailable:
+  name: Make a demo device unavailable
+  description: Take a demo device offline, or bring it back.
+  fields:
+    device:
+      name: Device
+      required: true
+      selector:
+        text:
+    unavailable:
+      name: Unavailable
+      default: true
+      selector:
+        boolean:
+network_selftest:
+  name: Test the network guard
+  description: Try to leave the computer and report that it was refused.

@@ -1,0 +1,45 @@
+import { FEATURES, type Feature, type Settings } from "./model";
+import type { Place } from "./store";
+
+/** Features with something to ask. The others only need to be switched on. */
+export const ASKS = ["motion", "wake", "timer", "climate", "simulation", "guard", "guests"] as const satisfies readonly Feature[];
+export type Ask = (typeof ASKS)[number];
+export type PageId =
+  | "language" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "overview" | "done";
+
+export const CHAPTERS = ["start", "home", "rules", "features", "finish"] as const;
+export type Chapter = (typeof CHAPTERS)[number];
+
+export function chapter(page: PageId): Chapter {
+  if (page === "language" || page === "way" || page === "ai") return "start";
+  if (page === "rooms" || page === "devices" || page === "hue") return "home";
+  if (page === "house" || page === "messages") return "rules";
+  if (page === "features" || page.startsWith("ask:")) return "features";
+  return "finish";
+}
+
+/** The pages this person will see, in order. Only what was chosen is asked. */
+export function flow(s: Settings, place: Place): PageId[] {
+  const asks = FEATURES.filter((f): f is Ask => s.features[f] && (ASKS as readonly string[]).includes(f));
+  return [
+    "language", "way",
+    ...(place.way === "ai" ? (["ai"] as const) : []),
+    // Hue comes first and in every home: its lamps and rooms are then there when the rooms are sorted
+    "hue", "rooms", "devices",
+    "house", "messages", "features",
+    ...asks.map((f) => `ask:${f}` as const),
+    "overview", "done",
+  ];
+}
+
+/** Settings page: the same pages, grouped. */
+export const SECTIONS: { id: string; icon: string; pages: PageId[] }[] = [
+  { id: "rooms", icon: "home", pages: ["rooms"] },
+  { id: "devices", icon: "bulb", pages: ["devices"] },
+  { id: "house", icon: "clock", pages: ["house"] },
+  { id: "messages", icon: "bell", pages: ["messages"] },
+  { id: "features", icon: "grid", pages: ["features"] },
+  { id: "hue", icon: "bridge", pages: ["hue"] },
+  { id: "ai", icon: "ai", pages: ["ai"] },
+  { id: "language", icon: "language", pages: ["language"] },
+];

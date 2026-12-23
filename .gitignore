@@ -1,0 +1,31 @@
+# operating systems
+.DS_Store
+._*
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+
+# JavaScript
+node_modules/
+*.tsbuildinfo
+
+# local work, never part of the project
+/.local/
+*.log
+*.tgz
+*.gitbundle
+backup/
+
+# Home Assistant data of a real home
+secrets.yaml
+.storage/
+*.db
+*.db-shm
+*.db-wal

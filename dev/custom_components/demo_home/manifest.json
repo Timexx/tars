@@ -1,0 +1,12 @@
+{
+  "domain": "demo_home",
+  "name": "Demo home (test instances only)",
+  "version": "1.0.0",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": ["auth", "frontend", "notify", "person"],
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "requirements": [],
+  "single_config_entry": true
+}

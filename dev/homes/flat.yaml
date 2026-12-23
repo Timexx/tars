@@ -1,0 +1,45 @@
+id: flat
+name: { en: Small flat, de: Kleine Wohnung }
+location: { time_zone: Europe/Berlin, latitude: 52.0, longitude: 13.0, elevation: 40 }
+
+persons:
+  - { id: alex, name: Alex, phone: ios }
+
+areas:
+  - { id: living_room, name: { en: Living room, de: Wohnzimmer }, icon: mdi:sofa }
+  - { id: kitchen, name: { en: Kitchen, de: Küche }, icon: mdi:pot-steam-outline }
+  - { id: bedroom, name: { en: Bedroom, de: Schlafzimmer }, icon: mdi:bed }
+  - { id: bathroom, name: { en: Bathroom, de: Bad }, icon: mdi:shower }
+  - { id: hallway, name: { en: Hallway, de: Flur }, icon: mdi:door }
+
+devices:
+  - { id: living_ceiling, area: living_room, kind: light, can: temp, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": true, bri: 60, kelvin: 2700 } }
+  - { id: living_floor_lamp, area: living_room, kind: light, can: color, name: { en: Floor lamp, de: Stehlampe }, state: { "on": true, bri: 35, kelvin: 2200 } }
+  - { id: living_shelf_plug, area: living_room, kind: plug, name: { en: Shelf lamp, de: Regallampe }, state: { "on": true } }
+  - { id: living_tv_plug, area: living_room, kind: plug, power: true, name: { en: TV corner, de: TV-Ecke }, state: { "on": true, watts: 84 } }
+  - { id: living_tv, area: living_room, kind: media, name: { en: TV, de: Fernseher }, state: { "on": true } }
+  - { id: living_air, area: living_room, kind: air, name: { en: Climate sensor, de: Klimasensor }, state: { temperature: 21.4, humidity: 47, battery: 88 } }
+  - { id: living_blind, area: living_room, kind: cover, name: { en: Window blind, de: Rollo }, state: { position: 100 } }
+  - { id: kitchen_ceiling, area: kitchen, kind: light, can: temp, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
+  - { id: kitchen_counter, area: kitchen, kind: light, can: dim, name: { en: Counter light, de: Arbeitsplatte }, state: { "on": true, bri: 80 } }
+  - { id: kitchen_motion, area: kitchen, kind: motion, name: { en: Motion sensor, de: Bewegungsmelder }, state: { motion: false, lux: 46, battery: 71 } }
+  - { id: bedroom_ceiling, area: bedroom, kind: light, can: temp, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
+  - { id: bedroom_bedside, area: bedroom, kind: light, can: color, name: { en: Bedside lamp, de: Nachttischlampe }, state: { "on": false } }
+  - { id: bedroom_window, area: bedroom, kind: contact, name: { en: Window, de: Fenster }, state: { open: false, battery: 92 } }
+  - { id: bathroom_mirror, area: bathroom, kind: light, can: temp, name: { en: Mirror light, de: Spiegellampe }, state: { "on": false } }
+  - { id: bathroom_air, area: bathroom, kind: air, name: { en: Climate sensor, de: Klimasensor }, state: { temperature: 22.8, humidity: 68, battery: 14 } }
+  - { id: hallway_ceiling, area: hallway, kind: light, can: dim, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
+  - { id: hallway_motion, area: hallway, kind: motion, name: { en: Motion sensor, de: Bewegungsmelder }, state: { motion: false, lux: 12, battery: 64 } }
+  # no room yet: the assistant has to offer them
+  - { id: string_lights, kind: plug, name: { en: String lights, de: Lichterkette }, state: { "on": false } }
+  - { id: desk_lamp, kind: light, can: dim, name: { en: Desk lamp, de: Schreibtischlampe }, state: { "on": false } }
+
+groups:
+  - { id: living_all, source: light_group, area: living_room, name: { en: Living room lights, de: Wohnzimmerlampen }, members: [living_ceiling, living_floor_lamp] }
+
+scenes:
+  - { id: movie, area: living_room, name: { en: Movie, de: Film }, lights: { living_ceiling: { "on": false }, living_floor_lamp: { "on": true, bri: 15, kelvin: 2200 } } }
+
+# switches a light that TARS would switch as well, the assistant has to notice
+automations:
+  - { id: hallway_light, name: { en: Hallway light on motion, de: Flurlicht bei Bewegung }, motion: hallway_motion, light: hallway_ceiling, off_after_minutes: 2 }

@@ -1,0 +1,48 @@
+import type { Inventory, Settings } from "./model";
+import type { PageId } from "./flow";
+
+export interface Place {
+  page: PageId;
+  done: boolean;
+  way?: "self" | "ai";
+}
+
+/** Settings with undo. Every change is handed to `save` at once, so nothing depends on this browser tab. */
+export class Store extends EventTarget {
+  private past: { s: Settings; label: string }[] = [];
+  constructor(
+    readonly inv: Inventory,
+    public s: Settings,
+    public place: Place,
+    private readonly save: (s: Settings, place: Place) => void = () => {},
+  ) {
+    super();
+  }
+  /** `label` names the step for the undo message. Steps without a label (typing, dragging a time) are not offered. */
+  change(fn: (s: Settings) => void, label = "") {
+    const next = structuredClone(this.s);
+    fn(next);
+    if (label) this.past = [...this.past.slice(-19), { s: this.s, label }];
+    this.s = next;
+    this.tell(label);
+  }
+  replace(s: Settings, label: string) {
+    this.past = [...this.past.slice(-19), { s: this.s, label }];
+    this.s = s;
+    this.tell(label);
+  }
+  undo() {
+    const last = this.past.pop();
+    if (!last) return;
+    this.s = last.s;
+    this.tell("");
+  }
+  go(place: Partial<Place>) {
+    this.place = { ...this.place, ...place };
+    this.tell("");
+  }
+  private tell(label: string) {
+    this.save(this.s, this.place);
+    this.dispatchEvent(new CustomEvent("change", { detail: label }));
+  }
+}

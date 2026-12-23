@@ -1,0 +1,12 @@
+#!/bin/sh
+# Everything that would leave this computer: files, history, messages and identities.
+set -e
+root=$(git rev-parse --show-toplevel)
+zero=0000000000000000000000000000000000000000
+while read -r _ new _ _; do
+  [ "$new" = "$zero" ] && continue
+  python3 -I "$root/tools/privacy/check.py" history "$new"
+done
+gitleaks git --redact --verbose --no-banner --log-level warn "$root"
+# --no-verification: never send a possible secret to another service just to test it
+trufflehog git "file://$root" --no-verification --no-update --fail --log-level=-1 >/dev/null 2>&1 || { echo "trufflehog found a possible secret"; exit 1; }

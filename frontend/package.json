@@ -1,0 +1,23 @@
+{
+  "name": "tars-frontend",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "preview:dev": "vite --config vite.preview.config.ts",
+    "preview:build": "tsc --noEmit && vite build --config vite.preview.config.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@mdi/js": "7.4.47",
+    "lit": "3.3.3"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

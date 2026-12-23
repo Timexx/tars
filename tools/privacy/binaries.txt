@@ -1,0 +1,2 @@
+# Every binary file in the repository, looked at by a person before it was added.
+# sha256  path

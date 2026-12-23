@@ -1,0 +1,97 @@
+id: house
+name: { en: House with garden, de: Haus mit Garten }
+location: { time_zone: Europe/Berlin, latitude: 52.0, longitude: 13.0, elevation: 40 }
+
+persons:
+  - { id: sam, name: Sam, phone: ios }
+  - { id: robin, name: Robin, phone: android }
+
+floors:
+  - { id: ground, level: 0, name: { en: Ground floor, de: Erdgeschoss } }
+  - { id: upper, level: 1, name: { en: Upper floor, de: Obergeschoss } }
+  - { id: outside, level: -1, name: { en: Outside, de: Draußen } }
+
+areas:
+  - { id: living_room, floor: ground, name: { en: Living room, de: Wohnzimmer }, icon: mdi:sofa }
+  - { id: dining_room, floor: ground, name: { en: Dining area, de: Essbereich }, icon: mdi:silverware-fork-knife }
+  - { id: kitchen, floor: ground, name: { en: Kitchen, de: Küche }, icon: mdi:pot-steam-outline }
+  - { id: hallway, floor: ground, name: { en: Hallway, de: Flur }, icon: mdi:door }
+  - { id: bedroom, floor: upper, name: { en: Bedroom, de: Schlafzimmer }, icon: mdi:bed-king-outline }
+  - { id: study, floor: upper, name: { en: Study, de: Arbeitszimmer }, icon: mdi:desk }
+  - { id: bathroom, floor: upper, name: { en: Bathroom, de: Bad }, icon: mdi:shower }
+  - { id: landing, floor: upper, name: { en: Landing, de: Flur oben }, icon: mdi:stairs }
+  - { id: terrace, floor: outside, name: { en: Terrace, de: Terrasse }, icon: mdi:flower-outline }
+
+hue_bridge: { name: Demo Bridge, id: 00000000-0000-4000-8000-000000000001 }
+
+devices:
+  # living room
+  - { id: sofa_strip, area: living_room, via: hue, kind: light, can: gradient, points: 5, name: { en: Sofa strip, de: Sofa-Streifen }, state: { "on": true, bri: 45, xy: [0.55, 0.40] } }
+  - { id: tv_strip, area: living_room, via: hue, kind: light, can: gradient, points: 5, name: { en: TV strip, de: TV-Streifen }, state: { "on": true, bri: 30, xy: [0.20, 0.12] } }
+  - { id: reading_lamp, area: living_room, via: hue, kind: light, can: color, name: { en: Reading lamp, de: Leselampe }, state: { "on": true, bri: 60, kelvin: 2700 } }
+  - { id: arc_lamp, area: living_room, via: hue, kind: light, can: color, name: { en: Arc lamp, de: Bogenlampe }, state: { "on": true, bri: 40, kelvin: 2200 } }
+  - { id: living_spot_1, area: living_room, via: hue, kind: light, can: temp, name: { en: Spot window, de: Spot Fenster }, state: { "on": false } }
+  - { id: living_spot_2, area: living_room, via: hue, kind: light, can: temp, name: { en: Spot picture, de: Spot Bild }, state: { "on": true, bri: 25, kelvin: 2400 } }
+  - { id: living_presence, area: living_room, kind: presence, name: { en: Presence sensor, de: Präsenzmelder }, state: { occupied: true, lux: 38 } }
+  - { id: living_air, area: living_room, kind: air, name: { en: Climate sensor, de: Klimasensor }, state: { temperature: 21.2, humidity: 44, battery: 90 } }
+  - { id: living_climate, area: living_room, kind: climate, name: { en: Air conditioner, de: Klimaanlage }, state: { mode: 'off', target: 22 } }
+  - { id: living_blind, area: living_room, kind: cover, name: { en: Garden blind, de: Rollo Garten }, state: { position: 70 } }
+  - { id: living_tv, area: living_room, kind: media, name: { en: TV, de: Fernseher }, state: { "on": false } }
+  - { id: streaming_box, area: living_room, kind: plug, power: true, name: { en: Streaming box, de: Streaming-Box }, state: { "on": true, watts: 6 } }
+  # dining area
+  - { id: pendant_1, area: dining_room, via: hue, kind: light, can: color, name: { en: Pendant left, de: Pendel links }, state: { "on": true, bri: 55, kelvin: 2400 } }
+  - { id: pendant_2, area: dining_room, via: hue, kind: light, can: color, name: { en: Pendant right, de: Pendel rechts }, state: { "on": true, bri: 55, kelvin: 2400 } }
+  # kitchen
+  - { id: kitchen_spot_1, area: kitchen, via: hue, kind: light, can: temp, name: { en: Spot sink, de: Spot Spüle }, state: { "on": true, bri: 80, kelvin: 3000 } }
+  - { id: kitchen_spot_2, area: kitchen, via: hue, kind: light, can: temp, name: { en: Spot stove, de: Spot Herd }, state: { "on": true, bri: 80, kelvin: 3000 } }
+  - { id: kitchen_counter, area: kitchen, kind: light, can: dim, name: { en: Counter light, de: Arbeitsplatte }, state: { "on": true, bri: 70 } }
+  - { id: kitchen_motion, area: kitchen, kind: motion, name: { en: Motion sensor, de: Bewegungsmelder }, state: { motion: true, lux: 120, battery: 55 } }
+  # hallway
+  - { id: hallway_ceiling, area: hallway, via: hue, kind: light, can: temp, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
+  - { id: hallway_motion, area: hallway, kind: motion, name: { en: Motion sensor, de: Bewegungsmelder }, state: { motion: false, lux: 9, battery: 77 } }
+  - { id: front_door, area: hallway, kind: contact, name: { en: Front door, de: Haustür }, state: { open: false, battery: 83 } }
+  - { id: vacuum, area: hallway, kind: vacuum, name: { en: Vacuum, de: Saugroboter }, state: { status: docked, battery: 100 } }
+  # bedroom
+  - { id: bedside_left, area: bedroom, via: hue, kind: light, can: color, name: { en: Bedside left, de: Nachttisch links }, state: { "on": false } }
+  - { id: bedside_right, area: bedroom, via: hue, kind: light, can: color, name: { en: Bedside right, de: Nachttisch rechts }, state: { "on": false } }
+  - { id: bedroom_ceiling, area: bedroom, via: hue, kind: light, can: temp, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
+  - { id: bedroom_blind, area: bedroom, kind: cover, name: { en: Blind, de: Rollo }, state: { position: 0 } }
+  - { id: bedroom_air, area: bedroom, kind: air, name: { en: Climate sensor, de: Klimasensor }, state: { temperature: 18.6, humidity: 52, battery: 61 } }
+  # study, doubles as the guest room
+  - { id: desk_lamp, area: study, via: hue, kind: light, can: temp, name: { en: Desk lamp, de: Schreibtischlampe }, state: { "on": true, bri: 90, kelvin: 4000 } }
+  - { id: study_ceiling, area: study, via: hue, kind: light, can: color, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
+  # bathroom
+  - { id: bathroom_mirror, area: bathroom, kind: light, can: temp, name: { en: Mirror light, de: Spiegellampe }, state: { "on": false } }
+  - { id: bathroom_motion, area: bathroom, kind: motion, name: { en: Motion sensor, de: Bewegungsmelder }, state: { motion: false, lux: 3, battery: 18 } }
+  - { id: bathroom_air, area: bathroom, kind: air, name: { en: Climate sensor, de: Klimasensor }, state: { temperature: 23.1, humidity: 61, battery: 72 } }
+  # landing
+  - { id: landing_ceiling, area: landing, via: hue, kind: light, can: temp, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
+  - { id: landing_motion, area: landing, kind: motion, name: { en: Motion sensor, de: Bewegungsmelder }, state: { motion: false, lux: 5, battery: 69 } }
+  # terrace
+  - { id: terrace_wall, area: terrace, via: hue, kind: light, can: color, name: { en: Wall light, de: Wandlampe }, state: { "on": false } }
+  - { id: terrace_string_lights, area: terrace, kind: plug, name: { en: String lights, de: Lichterkette }, state: { "on": false } }
+  # no room yet
+  - { id: new_bulb, via: hue, kind: light, can: color, name: { en: New bulb, de: Neue Lampe }, state: { "on": false } }
+  - { id: wall_button, via: hue, kind: button, name: { en: Wall button, de: Wandschalter } }
+
+groups:
+  - { id: hue_living, source: hue_room, area: living_room, name: { en: Living room, de: Wohnzimmer }, members: [sofa_strip, tv_strip, reading_lamp, arc_lamp, living_spot_1, living_spot_2] }
+  - { id: hue_dining, source: hue_room, area: dining_room, name: { en: Dining area, de: Essbereich }, members: [pendant_1, pendant_2] }
+  - { id: hue_kitchen, source: hue_room, area: kitchen, name: { en: Kitchen, de: Küche }, members: [kitchen_spot_1, kitchen_spot_2] }
+  - { id: hue_hallway, source: hue_room, area: hallway, name: { en: Hallway, de: Flur }, members: [hallway_ceiling] }
+  - { id: hue_bedroom, source: hue_room, area: bedroom, name: { en: Bedroom, de: Schlafzimmer }, members: [bedside_left, bedside_right, bedroom_ceiling] }
+  - { id: hue_study, source: hue_room, area: study, name: { en: Study, de: Arbeitszimmer }, members: [desk_lamp, study_ceiling] }
+  - { id: hue_landing, source: hue_room, area: landing, name: { en: Landing, de: Flur oben }, members: [landing_ceiling] }
+  - { id: hue_terrace, source: hue_room, area: terrace, name: { en: Terrace, de: Terrasse }, members: [terrace_wall] }
+  - { id: zone_sofa, source: hue_zone, name: { en: Sofa corner, de: Sofaecke }, members: [sofa_strip, reading_lamp, arc_lamp] }
+  - { id: zone_open_space, source: hue_zone, name: { en: Open space, de: Wohnküche }, members: [sofa_strip, tv_strip, reading_lamp, arc_lamp, pendant_1, pendant_2, kitchen_spot_1, kitchen_spot_2] }
+
+scenes:
+  - { id: cosy, group: hue_living, name: { en: Cosy, de: Gemütlich }, lights: { sofa_strip: { "on": true, bri: 40, xy: [0.55, 0.40] }, tv_strip: { "on": false }, reading_lamp: { "on": true, bri: 30, kelvin: 2200 }, arc_lamp: { "on": true, bri: 35, kelvin: 2200 }, living_spot_1: { "on": false }, living_spot_2: { "on": true, bri: 20, kelvin: 2300 } } }
+  - { id: bright, group: hue_living, name: { en: Bright, de: Hell }, lights: { sofa_strip: { "on": true, bri: 90, kelvin: 3200 }, tv_strip: { "on": true, bri: 60, kelvin: 3200 }, reading_lamp: { "on": true, bri: 100, kelvin: 3200 }, arc_lamp: { "on": true, bri: 100, kelvin: 3200 }, living_spot_1: { "on": true, bri: 100, kelvin: 3200 }, living_spot_2: { "on": true, bri: 100, kelvin: 3200 } } }
+  - { id: dinner, group: hue_dining, name: { en: Dinner, de: Abendessen }, lights: { pendant_1: { "on": true, bri: 45, kelvin: 2300 }, pendant_2: { "on": true, bri: 45, kelvin: 2300 } } }
+  - { id: night, group: hue_bedroom, name: { en: Night, de: Nacht }, lights: { bedside_left: { "on": true, bri: 5, xy: [0.60, 0.38] }, bedside_right: { "on": true, bri: 5, xy: [0.60, 0.38] }, bedroom_ceiling: { "on": false } } }
+
+guest:
+  room: study
+  wifi: { name: Demo Guest, note: invented }
