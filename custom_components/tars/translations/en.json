@@ -1,0 +1,134 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add TARS",
+        "description": "After this, TARS appears in the sidebar. There it guides you through the setup, step by step. Nothing is switched before you start it."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "TARS is already there. You find it in the sidebar."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "day_phase": {
+        "state": {
+          "early": "Early",
+          "waking": "Waking up",
+          "active": "Morning",
+          "day": "Day",
+          "evening": "Evening",
+          "winddown": "Winding down",
+          "night": "Night"
+        },
+        "state_attributes": {
+          "next": {
+            "state": {
+              "early": "Early",
+              "waking": "Waking up",
+              "active": "Morning",
+              "day": "Day",
+              "evening": "Evening",
+              "winddown": "Winding down",
+              "night": "Night"
+            }
+          }
+        }
+      },
+      "house_mode": {
+        "state": {
+          "normal": "Normal",
+          "holiday": "Holiday at home",
+          "away": "Away"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_running": {
+      "message": "TARS is not running."
+    },
+    "not_ready": {
+      "message": "TARS has not been set up yet."
+    },
+    "unknown_room": {
+      "message": "TARS knows no room called {room}."
+    },
+    "unknown_person": {
+      "message": "TARS knows nobody called {person}."
+    },
+    "mode_not_chosen": {
+      "message": "This mode is switched off in the settings of TARS: {mode}."
+    }
+  },
+  "selector": {
+    "level": {
+      "options": {
+        "danger": "Danger",
+        "urgent": "Urgent",
+        "normal": "Normal",
+        "quiet": "Just show"
+      }
+    },
+    "until": {
+      "options": {
+        "hour": "For 1 hour",
+        "night": "Until night",
+        "morning": "Until morning"
+      }
+    }
+  },
+  "services": {
+    "hold": {
+      "name": "Keep by hand",
+      "description": "TARS leaves the light in these rooms as it is.",
+      "fields": {
+        "room": {
+          "name": "Rooms",
+          "description": "Name of the room in TARS."
+        },
+        "until": {
+          "name": "How long",
+          "description": "One of the choices, or a time such as 21:30. Left empty, your setting applies."
+        }
+      }
+    },
+    "release": {
+      "name": "Back to automatic",
+      "description": "TARS looks after the light again.",
+      "fields": {
+        "room": {
+          "name": "Rooms",
+          "description": "Left empty, it applies everywhere."
+        }
+      }
+    },
+    "notify": {
+      "name": "Send a message",
+      "description": "TARS decides who gets it and how loud it is.",
+      "fields": {
+        "level": {
+          "name": "Urgency",
+          "description": "Danger is loud even on a muted phone."
+        },
+        "message": {
+          "name": "Message",
+          "description": "One short sentence."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Shown in bold above it."
+        },
+        "people": {
+          "name": "People",
+          "description": "Left empty, everybody who wants this level."
+        },
+        "tag": {
+          "name": "Replaces",
+          "description": "A new message with the same word replaces the one before."
+        }
+      }
+    }
+  }
+}

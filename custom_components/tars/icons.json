@@ -1,0 +1,59 @@
+{
+  "entity": {
+    "sensor": {
+      "day_phase": {
+        "default": "mdi:theme-light-dark",
+        "state": {
+          "early": "mdi:weather-sunset-up",
+          "waking": "mdi:alarm",
+          "active": "mdi:coffee-outline",
+          "day": "mdi:weather-sunny",
+          "evening": "mdi:pot-steam-outline",
+          "winddown": "mdi:sofa-outline",
+          "night": "mdi:weather-night"
+        }
+      },
+      "house_mode": {
+        "default": "mdi:home-outline",
+        "state": {
+          "holiday": "mdi:palm-tree",
+          "away": "mdi:shield-home-outline"
+        }
+      },
+      "light_level": {
+        "default": "mdi:brightness-6"
+      },
+      "light_warmth": {
+        "default": "mdi:thermometer-lines"
+      },
+      "status": {
+        "default": "mdi:message-text-outline"
+      }
+    },
+    "switch": {
+      "holiday": {
+        "default": "mdi:palm-tree"
+      },
+      "away": {
+        "default": "mdi:shield-home-outline"
+      },
+      "guests": {
+        "default": "mdi:account-multiple-outline"
+      },
+      "party": {
+        "default": "mdi:party-popper"
+      }
+    }
+  },
+  "services": {
+    "hold": {
+      "service": "mdi:hand-back-right-outline"
+    },
+    "release": {
+      "service": "mdi:autorenew"
+    },
+    "notify": {
+      "service": "mdi:bell-outline"
+    }
+  }
+}

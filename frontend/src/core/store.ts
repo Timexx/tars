@@ -14,7 +14,7 @@ export class Store extends EventTarget {
     readonly inv: Inventory,
     public s: Settings,
     public place: Place,
-    private readonly save: (s: Settings, place: Place) => void = () => {},
+    private readonly save: (s: Settings, place: Place, label: string) => void = () => {},
   ) {
     super();
   }
@@ -37,12 +37,17 @@ export class Store extends EventTarget {
     this.s = last.s;
     this.tell("");
   }
+  /** Somebody else changed it. Older steps no longer fit, so they can't be undone here any more. */
+  adopt(s: Settings) {
+    this.s = s; this.past = [];
+    this.dispatchEvent(new CustomEvent("change", { detail: "" }));
+  }
   go(place: Partial<Place>) {
     this.place = { ...this.place, ...place };
     this.tell("");
   }
   private tell(label: string) {
-    this.save(this.s, this.place);
+    this.save(this.s, this.place, label);
     this.dispatchEvent(new CustomEvent("change", { detail: label }));
   }
 }

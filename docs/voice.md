@@ -68,7 +68,7 @@ Never talk down what people have built. It is "today", not "the old way".
 | your day | euer Tag | schedule, phases |
 | away | verreist | absence mode, vacation mode |
 | by hand | von Hand | manual override |
-| light choreography | Licht-Choreo | sequence, transition |
+| light moment | Lichtmoment | choreography, sequence, transition, scene editor |
 | secure guest access | gesicherter Gästezugang | guest remote |
 | light through the day | Tageskurve | circadian lighting, adaptive lighting |
 | backup | Sicherung | snapshot |

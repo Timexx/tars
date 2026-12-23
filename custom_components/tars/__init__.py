@@ -1,0 +1,65 @@
+"""TARS: one calm place for the whole home. How it is built: docs/architecture.md."""
+
+from __future__ import annotations
+
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
+
+from . import panel, services, websocket
+from .const import DOMAIN
+from .runtime import Tars, TarsConfigEntry
+from .store import Memory, SettingsStore
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Actions and commands exist for as long as Home Assistant runs, even while TARS is being reloaded."""
+    services.async_register(hass)
+    websocket.async_register(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> bool:
+    entry.runtime_data = tars = await Tars.async_create(hass)
+    module = await panel.async_serve(hass)
+    await tars.async_start()
+    entry.async_on_unload(tars.async_stop)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    shown: tuple[bool, bool, str | None] | None = None
+
+    @callback
+    def show() -> None:
+        """Only when something in the sidebar changes, and never in the middle of a page.
+
+        Home Assistant builds an open panel anew when its entry in the sidebar changes. So the first page and the
+        last one of the setup stay as they are until the person moves on.
+        """
+        nonlocal shown
+        store, page = tars.store, tars.store.place["page"]
+        if shown is not None and page in ("language", "done"):
+            return
+        now = (store.started, page == "language", store.language)
+        if now != shown:
+            shown = now
+            panel.async_show(hass, store, module)
+
+    show()
+    entry.async_on_unload(tars.store.async_listen(show))
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> bool:
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        panel.async_hide(hass)
+    return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> None:
+    """Leave nothing behind."""
+    await SettingsStore(hass).async_remove()
+    await Memory(hass).async_remove()

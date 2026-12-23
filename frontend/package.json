@@ -6,6 +6,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
     "preview:dev": "vite --config vite.preview.config.ts",
     "preview:build": "tsc --noEmit && vite build --config vite.preview.config.ts"
   },

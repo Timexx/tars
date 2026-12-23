@@ -19,14 +19,14 @@ export function chapter(page: PageId): Chapter {
 }
 
 /** The pages this person will see, in order. Only what was chosen is asked. */
-export function flow(s: Settings, place: Place, found = false): PageId[] {
+export function flow(s: Settings, place: Place, found = false, hue = true): PageId[] {
   const asks = FEATURES.filter((f): f is Ask => s.features[f] && (ASKS as readonly string[]).includes(f));
   return [
     // first why it is worth it, then how
     "language", "why", "way",
     ...(place.way === "ai" ? (["ai"] as const) : []),
     // Hue comes first and in every home: its lamps and rooms are then there when the rooms are sorted
-    "hue", "rooms", "devices",
+    ...(hue ? (["hue"] as const) : []), "rooms", "devices",
     "house", "messages", "features",
     ...asks.map((f) => `ask:${f}` as const),
     // only now is it clear what TARS can do instead

@@ -1,0 +1,30 @@
+hold:
+  fields:
+    room:
+      required: true
+      example: living_room
+      selector: { text: { multiple: true } }
+    until:
+      example: night
+      selector: { select: { custom_value: true, options: [hour, night, morning], translation_key: until } }
+release:
+  fields:
+    room:
+      example: living_room
+      selector: { text: { multiple: true } }
+notify:
+  fields:
+    level:
+      required: true
+      default: normal
+      selector: { select: { options: [danger, urgent, normal, quiet], translation_key: level } }
+    message:
+      required: true
+      selector: { text: { multiline: true } }
+    title:
+      selector: { text: }
+    people:
+      selector: { entity: { multiple: true, filter: { domain: person } } }
+    tag:
+      example: washing_machine
+      selector: { text: }

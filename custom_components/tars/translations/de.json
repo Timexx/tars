@@ -1,0 +1,134 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "TARS hinzufügen",
+        "description": "Danach erscheint TARS in der Seitenleiste. Dort führt es dich Schritt für Schritt durch die Einrichtung. Geschaltet wird nichts, bevor du es startest."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "TARS ist schon da. Du findest es in der Seitenleiste."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "day_phase": {
+        "state": {
+          "early": "Früh",
+          "waking": "Aufwachen",
+          "active": "Morgen",
+          "day": "Tag",
+          "evening": "Abend",
+          "winddown": "Ausklang",
+          "night": "Nacht"
+        },
+        "state_attributes": {
+          "next": {
+            "state": {
+              "early": "Früh",
+              "waking": "Aufwachen",
+              "active": "Morgen",
+              "day": "Tag",
+              "evening": "Abend",
+              "winddown": "Ausklang",
+              "night": "Nacht"
+            }
+          }
+        }
+      },
+      "house_mode": {
+        "state": {
+          "normal": "Normal",
+          "holiday": "Urlaub zu Hause",
+          "away": "Verreist"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_running": {
+      "message": "TARS läuft gerade nicht."
+    },
+    "not_ready": {
+      "message": "TARS ist noch nicht eingerichtet."
+    },
+    "unknown_room": {
+      "message": "TARS kennt keinen Raum namens {room}."
+    },
+    "unknown_person": {
+      "message": "TARS kennt niemanden namens {person}."
+    },
+    "mode_not_chosen": {
+      "message": "Dieser Modus ist in den Einstellungen von TARS ausgeschaltet: {mode}."
+    }
+  },
+  "selector": {
+    "level": {
+      "options": {
+        "danger": "Gefahr",
+        "urgent": "Eilig",
+        "normal": "Normal",
+        "quiet": "Nur anzeigen"
+      }
+    },
+    "until": {
+      "options": {
+        "hour": "1 Stunde lang",
+        "night": "Bis zur Nacht",
+        "morning": "Bis zum Morgen"
+      }
+    }
+  },
+  "services": {
+    "hold": {
+      "name": "Von Hand behalten",
+      "description": "TARS lässt das Licht in diesen Räumen, wie es ist.",
+      "fields": {
+        "room": {
+          "name": "Räume",
+          "description": "Name des Raums in TARS."
+        },
+        "until": {
+          "name": "Wie lange",
+          "description": "Eine Auswahl oder eine Uhrzeit wie 21:30. Ohne Angabe gilt deine Einstellung."
+        }
+      }
+    },
+    "release": {
+      "name": "Wieder automatisch",
+      "description": "TARS kümmert sich wieder um das Licht.",
+      "fields": {
+        "room": {
+          "name": "Räume",
+          "description": "Ohne Angabe gilt es überall."
+        }
+      }
+    },
+    "notify": {
+      "name": "Meldung senden",
+      "description": "TARS entscheidet, wer sie bekommt und wie laut sie ist.",
+      "fields": {
+        "level": {
+          "name": "Dringlichkeit",
+          "description": "Gefahr ist laut, auch wenn das Handy stumm ist."
+        },
+        "message": {
+          "name": "Text",
+          "description": "Ein kurzer Satz."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Steht fett darüber."
+        },
+        "people": {
+          "name": "Personen",
+          "description": "Ohne Angabe alle, die diese Stufe möchten."
+        },
+        "tag": {
+          "name": "Ersetzt",
+          "description": "Eine neue Meldung mit demselben Wort ersetzt die alte."
+        }
+      }
+    }
+  }
+}

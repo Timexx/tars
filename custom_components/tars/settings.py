@@ -1,0 +1,174 @@
+"""The settings document: what the person decided. The same for assistant, settings page and AI.
+
+Its twin is `Settings` in frontend/src/core/model.ts, tests/tars/test_settings.py keeps them the same.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import probatio as vol
+
+from .const import DAY_END, DAY_START, FEATURES, HOLDS, LANGUAGES, LEVELS, PHASES
+
+VERSION = 1
+MAX_ROOMS = 100
+MAX_ITEMS = 3000
+
+type Settings = dict[str, Any]
+
+
+def _text(longest: int, shortest: int = 0) -> vol.All:
+    return vol.All(str, vol.Length(min=shortest, max=longest))
+
+
+def _unique(items: list[str]) -> list[str]:
+    if len(set(items)) != len(items):
+        raise vol.Invalid("contains the same entry twice")
+    return items
+
+
+def _whole(value: Any) -> int:
+    """Whole numbers only. True is a number in Python, but not here."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise vol.Invalid("expected a whole number")
+    return value
+
+
+def _number(low: int, high: int) -> vol.All:
+    return vol.All(_whole, vol.Range(min=low, max=high))
+
+
+ID = _text(255, 1)
+NAME = _text(80, 1)
+IDS = vol.All([ID], vol.Length(max=MAX_ITEMS), _unique)
+MINUTE_OF_DAY = _number(0, 1439)
+
+
+def _plan(plan: dict[str, int]) -> dict[str, int]:
+    times = [plan[phase] for phase in PHASES]
+    if any(later < earlier for earlier, later in zip(times, times[1:], strict=False)):
+        raise vol.Invalid("the times of the day are not in order")
+    return plan
+
+
+PLAN = vol.All({vol.Required(phase): _number(DAY_START, DAY_END) for phase in PHASES}, _plan)
+# at least two times stay, otherwise there is no day
+SKIP = vol.All([vol.In(PHASES)], vol.Length(max=len(PHASES) - 2), _unique)
+
+# how bright and how warm the light is, see "The light curve" in docs/architecture.md
+CURVE = {
+    vol.Required(phase): {vol.Required("level"): _number(1, 100), vol.Required("kelvin"): _number(1800, 6500)}
+    for phase in PHASES
+}
+
+ROOM = {
+    vol.Required("id"): ID,
+    vol.Required("name"): NAME,
+    vol.Required("icon"): _text(80),
+    vol.Optional("floor"): ID,
+    vol.Required("groups"): vol.All(
+        [{vol.Required("id"): ID, vol.Required("name"): NAME, vol.Required("devices"): IDS}], vol.Length(max=100)
+    ),
+}
+PLACED = {
+    vol.Optional("room"): ID,
+    vol.Optional("name"): NAME,
+    vol.Optional("lamp"): bool,
+    vol.Optional("hidden"): bool,
+}
+DECISION = {
+    vol.Required("do"): vol.In(("keep", "replace")),
+    vol.Optional("alone"): bool,
+    vol.Optional("lamps"): IDS,
+    vol.Optional("brought"): {
+        vol.Optional("feature"): vol.In(FEATURES),
+        vol.Optional("rooms"): IDS,
+        vol.Optional("lamps"): IDS,
+    },
+}
+OPTIONS = {
+    vol.Required("motion"): {vol.Required("rooms"): IDS, vol.Required("minutes"): _number(1, 240)},
+    vol.Required("wake"): {vol.Optional("room"): ID, vol.Required("lamps"): IDS},
+    vol.Required("timer"): {vol.Required("devices"): IDS},
+    vol.Required("climate"): {
+        vol.Required("rooms"): IDS,
+        vol.Required("from"): _number(0, 100),
+        vol.Required("to"): _number(0, 100),
+    },
+    vol.Required("simulation"): {vol.Required("lamps"): IDS},
+    vol.Required("guard"): {
+        vol.Required("sensors"): IDS,
+        vol.Required("robot"): bool,
+        vol.Required("calm"): _number(1, 240),
+    },
+    vol.Required("guests"): {
+        vol.Required("rooms"): IDS,
+        vol.Required("shared"): IDS,
+        vol.Required("wifi"): _text(32),
+    },
+}
+
+
+def _belongs_together(settings: Settings) -> Settings:
+    """What a single field can't know."""
+    rooms = [room["id"] for room in settings["rooms"]]
+    _unique(rooms)
+    floors = {floor["id"] for floor in settings["floors"]}
+    for room in settings["rooms"]:
+        if room.get("floor") is not None and room["floor"] not in floors:
+            raise vol.Invalid("a room is on a floor that does not exist")
+        _unique([group["id"] for group in room["groups"]])
+    for placed in settings["devices"].values():
+        if placed.get("room") is not None and placed["room"] not in rooms:
+            raise vol.Invalid("a device is in a room that does not exist")
+    climate = settings["options"]["climate"]
+    if climate["from"] >= climate["to"]:
+        raise vol.Invalid("the lower limit is not below the upper one")
+    return settings
+
+
+SCHEMA = vol.Schema(
+    vol.All(
+        {
+            vol.Required("version"): vol.All(_whole, VERSION),
+            vol.Required("language"): vol.In(LANGUAGES),
+            vol.Required("floors"): vol.All(
+                [{vol.Required("id"): ID, vol.Required("name"): NAME}], vol.Length(max=MAX_ROOMS)
+            ),
+            vol.Required("rooms"): vol.All([ROOM], vol.Length(max=MAX_ROOMS)),
+            vol.Required("devices"): vol.All({ID: PLACED}, vol.Length(max=MAX_ITEMS)),
+            vol.Required("huePaired"): bool,
+            vol.Required("house"): {
+                vol.Required("freeDays"): vol.All([_number(0, 6)], vol.Length(max=7), _unique),
+                vol.Required("plan"): {vol.Required("work"): PLAN, vol.Required("free"): PLAN},
+                vol.Required("freeOwn"): bool,
+                vol.Required("curve"): CURVE,
+                vol.Required("skip"): {vol.Required("work"): SKIP, vol.Required("free"): SKIP},
+                vol.Required("modes"): {
+                    vol.Required("holiday"): bool,
+                    vol.Required("away"): bool,
+                    vol.Required("guests"): bool,
+                    vol.Required("party"): bool,
+                },
+                vol.Required("hold"): vol.In(HOLDS),
+            },
+            vol.Required("messages"): {
+                vol.Required("people"): vol.All(
+                    {ID: vol.All([vol.In(LEVELS)], vol.Length(max=len(LEVELS)), _unique)}, vol.Length(max=100)
+                ),
+                vol.Required("quiet"): {vol.Required("from"): MINUTE_OF_DAY, vol.Required("to"): MINUTE_OF_DAY},
+            },
+            vol.Required("features"): {vol.Required(feature): bool for feature in FEATURES},
+            vol.Required("options"): OPTIONS,
+            vol.Required("others"): vol.All({ID: DECISION}, vol.Length(max=MAX_ITEMS)),
+            vol.Required("backup"): bool,
+        },
+        _belongs_together,
+    )
+)
+
+
+def check(raw: Any) -> Settings:
+    """The checked document, or vol.Invalid. Unknown fields are refused, so nothing gets lost in silence."""
+    return SCHEMA(raw)

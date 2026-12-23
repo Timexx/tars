@@ -1,0 +1,239 @@
+"""TARS in a real test Home Assistant: set up, used by a foreign automation, restarted, attacked and removed.
+
+    .local/venv-ha/bin/python -m pytest tests/dev/test_real_tars.py
+
+The tests build on each other, in the order in which they stand here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+import pytest
+
+aiohttp = pytest.importorskip("aiohttp")
+yaml = pytest.importorskip("yaml")
+
+from test_demo_home import HOMES, REPO, RUN, Instance, free_port, wait_for
+
+SUGGESTED = json.loads((REPO / "tests" / "shared" / "settings_flat.json").read_text(encoding="utf-8"))
+SUGGESTED |= {"language": "en"}
+SUGGESTED["house"]["modes"] |= {"guests": True, "away": True}
+
+
+class TarsHome(Instance):
+    """The flat, in English and without Hue. Can be stopped and started again with everything it knows."""
+
+    def __init__(self, folder) -> None:
+        self.lang, self.bridge_port = "en", None
+        self.home = yaml.safe_load((REPO / "dev" / "homes" / "flat.yaml").read_text(encoding="utf-8"))
+        self.folder, self.logs, self.starts = HOMES / "flat-en-tars", folder, 0
+        self.port = free_port()
+        self.start("--reset")
+
+    def start(self, *extra: str) -> None:
+        self.starts += 1
+        self.output = self.logs / f"{self.starts}.out"
+        command = [sys.executable, str(RUN), "flat", "--lang", "en", "--port", str(self.port), "--instance", "tars"]
+        with self.output.open("w") as handle:
+            self.process = subprocess.Popen([*command, *extra], cwd=REPO, stdout=handle, stderr=subprocess.STDOUT)
+        self.wait_until_ready()
+
+    def ask(self, *messages: dict, visitor: bool = False) -> list:
+        """The results, or the codes of the errors."""
+
+        async def run() -> list:
+            token = self.login["visitor" if visitor else "admin"]["token"]
+            url = self.login["url"].replace("http", "ws") + "/api/websocket"
+            async with aiohttp.ClientSession() as session, session.ws_connect(url, max_msg_size=0) as ws:
+                await ws.receive_json()
+                await ws.send_json({"type": "auth", "access_token": token})
+                assert (await ws.receive_json())["type"] == "auth_ok"
+                results = []
+                for number, message in enumerate(messages, 1):
+                    await ws.send_json({"id": number, **message})
+                    while (answer := await ws.receive_json())["id"] != number or answer["type"] != "result":
+                        pass
+                    results.append(answer["result"] if answer["success"] else answer["error"]["code"])
+                return results
+
+        return asyncio.run(run())
+
+    def anonymous(self, path: str) -> tuple[int, bytes]:
+        try:
+            with urllib.request.urlopen(self.login["url"] + path, timeout=10) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
+
+    def log(self) -> str:
+        return (self.folder / "home-assistant.log").read_text(encoding="utf-8")
+
+    def names(self) -> set[str]:
+        """What must never be seen by strangers: how rooms, devices and people are called."""
+        inventory = self.ask({"type": "tars/get"})[0]["inventory"]
+        return {item["name"] for key in ("areas", "devices", "people") for item in inventory[key]}
+
+
+@pytest.fixture(scope="module")
+def home(tmp_path_factory):
+    instance = TarsHome(tmp_path_factory.mktemp("tars"))
+    try:
+        yield instance
+    finally:
+        instance.stop()
+
+
+def test_it_is_added_with_one_click(home):
+    flow = home.request("/api/config/config_entries/flow", {"handler": "tars"})
+    assert (flow["type"], flow["step_id"]) == ("form", "user")
+    result = home.request(f"/api/config/config_entries/flow/{flow['flow_id']}", {})
+    assert (result["type"], result["result"]["state"]) == ("create_entry", "loaded")
+    panels = home.ask({"type": "get_panels"})[0]
+    assert (panels["tars"]["title"], panels["tars"]["require_admin"]) == ("Set up TARS", True)
+
+
+def test_a_second_one_is_refused(home):
+    assert home.request("/api/config/config_entries/flow", {"handler": "tars"})["type"] == "abort"
+
+
+def test_nothing_is_switched_before_the_start(home):
+    before = {key: value["state"] for key, value in home.states().items() if key.startswith(("light.", "switch.demo"))}
+    settings = home.ask({"type": "tars/get"})[0]
+    assert settings["settings"] is None
+    assert home.states()["sensor.tars_status"]["state"] == "unknown"
+    assert before == {key: home.states()[key]["state"] for key in before}
+
+
+def test_visitors_get_nothing(home):
+    """Somebody who is signed in, but no administrator."""
+    commands = [
+        {"type": "tars/get"}, {"type": "tars/subscribe"}, {"type": "tars/undo", "revision": 0},
+        {"type": "tars/save", "settings": SUGGESTED, "revision": 0}, {"type": "tars/place", "page": "rooms"},
+        {"type": "tars/start"}, {"type": "tars/test_message"}, {"type": "tars/blink", "devices": ["light.x"]},
+    ]  # fmt: skip
+    assert home.ask(*commands, visitor=True) == ["unauthorized"] * len(commands)
+    assert "tars" not in home.ask({"type": "get_panels"}, visitor=True)[0]
+    assert home.ask({"type": "tars/get"})[0]["revision"] == 0
+
+
+def test_strangers_see_only_the_empty_interface(home):
+    module = home.ask({"type": "get_panels"})[0]["tars"]["config"]["_panel_custom"]["module_url"]
+    status, content = home.anonymous(module)
+    assert status == 200
+    text = content.decode()
+    rooms = {area["name"] for area in home.ask({"type": "tars/get"})[0]["inventory"]["areas"]}
+    people = {person["name"] for person in home.ask({"type": "tars/get"})[0]["inventory"]["people"]}
+    assert not [name for name in people if name in text]
+    assert rooms  # their names are ordinary words, so they may be part of the texts
+    for path in (
+        "/tars_files", "/tars_files/", "/tars_files/../manifest.json", "/tars_files/%2e%2e/manifest.json",
+        "/tars_files/..%2f..%2f..%2fconfiguration.yaml", "/tars_files/%2e%2e/%2e%2e/%2e%2e/.storage/tars.settings",
+        "/tars_files//etc/passwd", "/api/tars", "/local/tars",
+    ):  # fmt: skip
+        status, content = home.anonymous(path)
+        assert status in (400, 401, 403, 404), (path, status)
+        assert b"version" not in content, path
+
+
+def test_the_setup_is_saved_and_started(home):
+    first = home.ask({"type": "tars/save", "settings": SUGGESTED | {"backup": True}, "revision": 0})[0]
+    assert first["revision"] == 1
+    assert home.ask({"type": "tars/save", "settings": SUGGESTED, "revision": 0}) == ["conflict"]
+    before = len(home.ask({"type": "backup/info"})[0]["backups"])
+    assert home.ask({"type": "tars/start"}) == [None]
+    backups = home.ask({"type": "backup/info"})[0]["backups"]
+    assert [backup["name"] for backup in backups[before:]] == ["TARS"]
+    home.ask({"type": "tars/place", "page": "rooms"})
+    assert home.ask({"type": "get_panels"})[0]["tars"]["title"] == "TARS settings"
+
+
+def test_the_layers_are_there_for_everybody(home):
+    states = home.states()
+    assert states["sensor.tars_day_phase"]["state"] in (
+        "early", "waking", "active", "day", "evening", "winddown", "night",
+    )  # fmt: skip
+    assert states["sensor.tars_house_mode"]["state"] == "normal"
+    assert 1 <= int(states["sensor.tars_light_level"]["state"]) <= 100
+
+
+def test_a_foreign_automation_builds_on_them(home):
+    """Somebody's own automation asks for the day phase and reports through TARS."""
+    phase = home.state("sensor.tars_day_phase")["state"]
+    automation = {
+        "alias": "Built by somebody else",
+        "triggers": [{"trigger": "event", "event_type": "test_event"}],
+        "conditions": [{"condition": "state", "entity_id": "sensor.tars_day_phase", "state": phase}],
+        "actions": [
+            {"action": "tars.notify", "data": {"level": "urgent", "message": "The cellar is damp", "tag": "cellar"}},
+            {"action": "tars.hold", "data": {"room": SUGGESTED["rooms"][0]["name"], "until": "hour"}},
+        ],
+        "mode": "single",
+    }
+    home.request("/api/config/automation/config/tars_test", automation)
+    wait_for(lambda: "automation.built_by_somebody_else" in home.states())
+    home.request("/api/events/test_event", {})
+    status = home.wait_state("sensor.tars_status", "The cellar is damp")
+    assert status["attributes"]["kind"] == "urgent"
+
+
+def test_modes_are_switches(home):
+    home.call("switch.turn_on", {"entity_id": "switch.tars_guests"})
+    wait_for(lambda: home.state("sensor.tars_house_mode")["attributes"]["guests"])
+    assert home.state("sensor.tars_house_mode")["state"] == "normal"
+    home.call("switch.turn_on", {"entity_id": "switch.tars_away"})
+    home.wait_state("sensor.tars_house_mode", "away")
+    assert home.state("sensor.tars_light_level")["state"] == "unknown"
+    home.call("switch.turn_off", {"entity_id": "switch.tars_away"})
+    home.wait_state("sensor.tars_house_mode", "normal")
+    assert "switch.tars_party" not in home.states() or SUGGESTED["house"]["modes"]["party"]
+
+
+def test_wrong_calls_are_refused_with_words(home):
+    for service, data in (
+        ("tars.hold", {"room": "Nowhere"}), ("tars.notify", {"level": "loud", "message": "x"}),
+        ("tars.notify", {"level": "normal", "message": "x", "people": ["person.nobody"]}),
+    ):  # fmt: skip
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            home.call(service, data)
+        assert refused.value.code in (400, 500)
+
+
+def test_everything_is_still_there_after_a_restart(home):
+    before = home.ask({"type": "tars/get"})[0]
+    assert home.stop() == 0
+    home.start()
+    wait_for(lambda: home.states().get("sensor.tars_status", {}).get("state") == "The cellar is damp", 20)
+    after = home.ask({"type": "tars/get"})[0]
+    assert after == before
+    assert home.ask({"type": "get_panels"})[0]["tars"]["title"] == "TARS settings"
+
+
+def test_the_log_stays_quiet_and_names_nobody(home):
+    lines = [line for line in home.log().splitlines() if "tars" in line.lower()]
+    trouble = [
+        line for line in lines
+        if any(word in line for word in (" ERROR ", " CRITICAL ", "Traceback")) and "Unauthorized" not in line
+    ]  # fmt: skip
+    assert not trouble
+    assert not [line for line in lines for person in ("Robin", "Sam", "Alex") if person in line]
+
+
+def test_removing_it_leaves_nothing_behind(home):
+    entry = next(e for e in home.request("/api/config/config_entries/entry") if e["domain"] == "tars")
+    request = urllib.request.Request(
+        f"{home.login['url']}/api/config/config_entries/entry/{entry['entry_id']}",
+        method="DELETE",
+        headers={"Authorization": f"Bearer {home.login['token']}"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        assert response.status == 200
+    wait_for(lambda: not [key for key in home.states() if ".tars_" in key])
+    assert not list((home.folder / ".storage").glob("tars*"))
+    assert "tars" not in home.ask({"type": "get_panels"})[0]
+    assert home.ask({"type": "tars/get"})[0] not in (None, [])

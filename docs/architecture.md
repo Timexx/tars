@@ -112,6 +112,8 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
   revision they started from. If it is no longer the current one, nothing is overwritten.
 - The last 20 states stay available for undo.
 - Rooms in TARS are its own. Areas in Home Assistant are read, never changed.
+- Light moments (`choreo` in the settings) get a section of their own with their editor, next to rooms, devices and the
+  day. It appears once the feature is switched on.
 
 ## Safety
 

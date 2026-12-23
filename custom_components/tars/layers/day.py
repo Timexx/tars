@@ -1,0 +1,246 @@
+"""The day phase: what time is it for this home, and which light goes with it?
+
+A TARS day begins at 03:00. Its morning follows the plan of the day itself, its evening the plan of the next day.
+
+The phases of several days are laid out as one row of starting points in real time, and every answer is read from
+that row. So nothing happens at 03:00 by itself: the last phase of yesterday just goes on, its light included. And
+because real time only goes forward, a changing clock can't run a phase twice.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_right
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from typing import Any, NamedTuple
+
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers.event import async_track_point_in_time
+from homeassistant.util import dt as dt_util
+
+from ..const import DAY_START, MORNING, PHASES
+from ..settings import Settings
+from ..store import Memory, SettingsStore
+from . import Layer
+from .curve import Glow, light_at
+from .mode import ModeLayer
+
+# Days looked at before and after today. In every week at least one day has phases, so a week and one is enough.
+REACH = 8
+
+
+@dataclass(frozen=True, slots=True)
+class EffectiveDay:
+    """The plan in force on one TARS day, put together from its own morning and the evening before the next day."""
+
+    date: date
+    plan: Mapping[str, int]
+    """Minutes after midnight of `date` for every phase. The phases that are used are in order."""
+    skip: frozenset[str]
+    free_morning: bool
+    free_evening: bool
+
+    def day_off(self, phase: str) -> bool:
+        """Whether this phase comes from the plan of a day off."""
+        return self.free_morning if phase in MORNING else self.free_evening
+
+
+class Start(NamedTuple):
+    """A phase begins."""
+
+    at: float
+    phase: str
+    day_off: bool
+
+
+class Moment(NamedTuple):
+    """Where in the row of phases a point in time is."""
+
+    phase: str
+    day_off: bool
+    before: str
+    """The phase the light comes from."""
+    since: float
+    until: float
+    """The next starting point, even if the same phase starts again there."""
+    next_phase: str
+    next_at: float | None
+    """None if this home only ever has this one phase."""
+
+
+def tars_date(now: datetime) -> date:
+    """The TARS day a moment belongs to: everything before 03:00 belongs to the day before."""
+    return (dt_util.as_local(now) - timedelta(minutes=DAY_START)).date()
+
+
+def wall_time(day: date, minute: int) -> float:
+    """The timestamp at which the clock of the home shows `minute` minutes after midnight of `day`.
+
+    A time the clock jumps over counts as later by the length of the jump, a time that comes twice counts the first
+    time. That is what Python does with fold=0.
+    """
+    midnight = datetime.combine(day, time(), dt_util.get_default_time_zone())
+    return (midnight + timedelta(minutes=minute)).timestamp()
+
+
+def effective_day(settings: Settings, holiday: bool, day: date) -> EffectiveDay:
+    house = settings["house"]
+    free_morning, free_evening = (
+        holiday or each.weekday() in house["freeDays"] for each in (day, day + timedelta(days=1))
+    )
+    plan: dict[str, int] = {}
+    skip: set[str] = set()
+    latest = DAY_START
+    for phase in PHASES:
+        kind = "free" if (free_morning if phase in MORNING else free_evening) else "work"
+        minute = house["plan"][kind][phase]
+        if phase in house["skip"][kind]:
+            skip.add(phase)
+        else:
+            # a late morning of one plan may reach past an early evening of the other
+            latest = minute = max(latest, minute)
+        plan[phase] = minute
+    return EffectiveDay(day, plan, frozenset(skip), free_morning, free_evening)
+
+
+def day_of(settings: Settings, holiday: bool, now: datetime) -> EffectiveDay:
+    """The plan in force for the TARS day of this moment."""
+    return effective_day(settings, holiday, tars_date(now))
+
+
+def _row(settings: Settings, holiday: bool, today: date) -> list[Start]:
+    """Every start of a phase around today, in the order in which they happen."""
+    row: list[Start] = []
+    latest = float("-inf")
+    for offset in range(-REACH, REACH + 1):
+        day = effective_day(settings, holiday, today + timedelta(days=offset))
+        for phase in PHASES:
+            if phase in day.skip:
+                continue
+            latest = max(latest, wall_time(day.date, day.plan[phase]))
+            if row and row[-1].at == latest:
+                row.pop()  # it never gets any time, so the light must not start from it either
+            row.append(Start(latest, phase, day.day_off(phase)))
+    return row
+
+
+def moment_at(settings: Settings, holiday: bool, now: datetime) -> Moment:
+    row = _row(settings, holiday, tars_date(now))
+    index = bisect_right(row, now.timestamp(), key=lambda start: start.at) - 1
+    current = row[index]
+    following = next((start for start in row[index + 1 :] if start.phase != current.phase), None)
+    return Moment(
+        current.phase,
+        current.day_off,
+        row[index - 1].phase if index else current.phase,
+        current.at,
+        row[index + 1].at,
+        following.phase if following else current.phase,
+        following.at if following else None,
+    )
+
+
+def light_of(curve: Mapping[str, Mapping[str, int]], moment: Moment, at: float, mode: str) -> Glow | None:
+    """The light at a timestamp within a moment.
+
+    curve.light_at knows one plan for all days, but the phase before and the one after may belong to other days with
+    other times. It therefore gets a plan of only the two phases that matter: the running one, beginning at minute 0,
+    and the one the light comes from, placed so that the running one lasts exactly as long as it really does.
+    """
+    length = round((moment.until - moment.since) / 60)
+    plan = {moment.phase: 0}
+    if moment.before != moment.phase:
+        later_in_the_day = PHASES.index(moment.before) > PHASES.index(moment.phase)
+        plan[moment.before] = length if later_in_the_day else length - 1440
+    skip = [phase for phase in PHASES if phase not in plan]
+    return light_at(plan, skip, curve, (at - moment.since) / 60, mode)
+
+
+class DayLayer(Layer):
+    """The running phase and the light that goes with it."""
+
+    def __init__(self, hass: HomeAssistant, store: SettingsStore, memory: Memory, mode: ModeLayer) -> None:
+        super().__init__(hass, store, memory)
+        self.mode = mode
+        self._unsubscribe: list[CALLBACK_TYPE] = []
+        self._timer: CALLBACK_TYPE | None = None
+        self._told: tuple[Any, ...] | None = None
+
+    async def async_start(self) -> None:
+        self._unsubscribe = [
+            self.store.async_listen(self._async_update),
+            self.mode.async_listen(self._async_update),
+            self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._async_config_changed),
+        ]
+        self._async_update()
+
+    async def async_stop(self) -> None:
+        while self._unsubscribe:
+            self._unsubscribe.pop()()
+        self._async_cancel_timer()
+
+    @property
+    def state(self) -> str | None:
+        return moment.phase if (moment := self._moment()) else None
+
+    @property
+    def phase(self) -> str | None:
+        return self.state
+
+    @property
+    def day_off(self) -> bool:
+        return bool((moment := self._moment()) and moment.day_off)
+
+    @property
+    def attributes(self) -> dict[str, Any]:
+        if (moment := self._moment()) is None:
+            return {}
+        next_at = None
+        if moment.next_at is not None:
+            next_at = dt_util.as_local(dt_util.utc_from_timestamp(moment.next_at)).isoformat()
+        return {"next": moment.next_phase, "next_at": next_at, "day_off": moment.day_off}
+
+    @property
+    def light(self) -> Glow | None:
+        if (moment := self._moment()) is None:
+            return None
+        return self._light(moment, dt_util.utcnow().timestamp())
+
+    def _moment(self) -> Moment | None:
+        if (settings := self.store.settings) is None:
+            return None
+        return moment_at(settings, self.mode.is_on("holiday"), dt_util.utcnow())
+
+    def _light(self, moment: Moment, at: float) -> Glow | None:
+        assert self.store.settings is not None
+        return light_of(self.store.settings["house"]["curve"], moment, at, self.mode.light_mode)
+
+    @callback
+    def _async_config_changed(self, event: Event) -> None:
+        self._async_update()  # the time zone may be another one now
+
+    @callback
+    def _async_update(self, _: datetime | None = None) -> None:
+        """Look again, plan the next look and tell if the answer is another one."""
+        self._async_cancel_timer()
+        answer = None
+        if moment := self._moment():
+            now = dt_util.utcnow().timestamp()
+            light = self._light(moment, now)
+            wake = moment.until
+            # the light only glides one way, so once it shows what it will show at the end it stays there
+            if light != self._light(moment, moment.until - 1):
+                wake = min(wake, (now // 60 + 1) * 60)
+            self._timer = async_track_point_in_time(self.hass, self._async_update, dt_util.utc_from_timestamp(wake))
+            answer = (moment.phase, moment.day_off, moment.next_phase, moment.next_at, light)
+        if answer != self._told:
+            self._told = answer
+            self.async_tell()
+
+    @callback
+    def _async_cancel_timer(self) -> None:
+        if self._timer:
+            self._timer()
+            self._timer = None

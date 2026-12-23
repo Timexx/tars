@@ -1,0 +1,202 @@
+"""Hold: who is in charge? What people set by hand wins over the automatic, room by room, until it ends."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+from typing import Any, NamedTuple
+
+from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.event import async_track_point_in_time
+from homeassistant.util import dt as dt_util
+
+from ..const import DOMAIN, MORNING
+from ..settings import Settings
+from ..store import Memory, SettingsStore
+from . import Layer
+from .day import DayLayer, EffectiveDay, effective_day, tars_date, wall_time
+
+
+class _Hold(NamedTuple):
+    until: str
+    """What was chosen: "hour", "night", "morning" or "time"."""
+    end: datetime
+    """In UTC, so that comparing and subtracting stay right when the clock changes."""
+    day: date | None = None
+    """For "night" and "morning": the first TARS day whose night or morning can end this hold."""
+
+
+def _turn(day: EffectiveDay, until: str) -> float | None:
+    """When the night or the morning of a day begins, if it has one."""
+    phases = ("night", "winddown", "evening") if until == "night" else MORNING
+    phase = next((phase for phase in phases if phase not in day.skip), None)
+    return None if phase is None else wall_time(day.date, day.plan[phase])
+
+
+def _planned(day: EffectiveDay, until: str) -> float:
+    """When it would begin, for a day that does without."""
+    return wall_time(day.date, day.plan["night" if until == "night" else "early"])
+
+
+def _first_day(settings: Settings, holiday: bool, until: str, now: datetime) -> date:
+    """The first TARS day whose night or morning is still to come."""
+    today = tars_date(now)
+    for offset in (-1, 0):
+        day = effective_day(settings, holiday, today + timedelta(days=offset))
+        if (_turn(day, until) or _planned(day, until)) > now.timestamp():
+            return day.date
+    return today + timedelta(days=1)
+
+
+def _turn_from(settings: Settings, holiday: bool, until: str, first: date) -> datetime:
+    """The first night or morning that begins on this TARS day or later."""
+    for offset in range(8):
+        if (at := _turn(effective_day(settings, holiday, first + timedelta(days=offset)), until)) is not None:
+            return dt_util.utc_from_timestamp(at)
+    # no day of the week has one: then the time it is planned for
+    return dt_util.utc_from_timestamp(_planned(effective_day(settings, holiday, first), until))
+
+
+def _next_clock(at: time, now: datetime) -> datetime:
+    """The next moment the clock of the home shows this time."""
+    zone = dt_util.get_default_time_zone()
+    today = dt_util.as_local(now).date()
+    found: list[float] = []
+    for offset in range(3):
+        first = datetime.combine(today + timedelta(days=offset), at.replace(tzinfo=None), zone)
+        second = first.replace(fold=1)
+        found.append(first.timestamp())
+        if second.utcoffset() < first.utcoffset():  # the hour that comes twice
+            found.append(second.timestamp())
+    return dt_util.utc_from_timestamp(min(each for each in found if each > now.timestamp()))
+
+
+class HoldLayer(Layer):
+    """The rooms in which the automatic keeps its hands off, and until when."""
+
+    def __init__(self, hass: HomeAssistant, store: SettingsStore, memory: Memory, day: DayLayer) -> None:
+        super().__init__(hass, store, memory)
+        self.day = day
+        self._holds: dict[str, _Hold] = {}
+        self._unsubscribe: list[CALLBACK_TYPE] = []
+        self._timer: CALLBACK_TYPE | None = None
+
+    async def async_start(self) -> None:
+        self._holds = {
+            room: _Hold(
+                saved["until"],
+                dt_util.parse_datetime(saved["end"], raise_on_error=True),
+                date.fromisoformat(saved["day"]) if saved.get("day") else None,
+            )
+            for room, saved in (self.memory.get("hold") or {}).items()
+        }
+        self._unsubscribe = [
+            self.store.async_listen(self._async_review),
+            self.day.mode.async_listen(self._async_review),
+            self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._async_config_changed),
+        ]
+        self._async_review()
+
+    async def async_stop(self) -> None:
+        while self._unsubscribe:
+            self._unsubscribe.pop()()
+        self._async_cancel_timer()
+
+    @property
+    def holds(self) -> dict[str, datetime]:
+        now = dt_util.utcnow()
+        return {room: hold.end for room, hold in self._holds.items() if now < hold.end}
+
+    def is_held(self, room: str) -> bool:
+        return (hold := self._holds.get(room)) is not None and dt_util.utcnow() < hold.end
+
+    @property
+    def state(self) -> str:
+        return str(len(self.holds))
+
+    @property
+    def attributes(self) -> dict[str, Any]:
+        return {"rooms": sorted(self.holds)}
+
+    async def async_hold(self, rooms: list[str], until: str | time | None = None) -> None:
+        """Hold these rooms. Without `until`, what is set in the settings applies."""
+        if (settings := self.store.settings) is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_running")
+        known = {room["id"] for room in settings["rooms"]}
+        if unknown := [room for room in rooms if room not in known]:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="unknown_room", translation_placeholders={"room": unknown[0]}
+            )
+        chosen = settings["house"]["hold"] if until is None else until
+        now = dt_util.utcnow()
+        match chosen:
+            case time():
+                hold = _Hold("time", _next_clock(chosen, now))
+            case "hour":
+                hold = _Hold("hour", now + timedelta(hours=1))
+            case "night" | "morning":
+                holiday = self.day.mode.is_on("holiday")
+                first = _first_day(settings, holiday, chosen, now)
+                hold = _Hold(chosen, _turn_from(settings, holiday, chosen, first), first)
+            case _:
+                raise ValueError(f"unknown end of a hold: {chosen}")
+        self._async_take(self._holds | dict.fromkeys(rooms, hold))
+
+    async def async_release(self, rooms: list[str] | None = None) -> None:
+        """End the hold of these rooms, without rooms of all of them."""
+        if rooms is None:
+            self._async_take({})
+        else:
+            self._async_take({room: hold for room, hold in self._holds.items() if room not in rooms})
+
+    @callback
+    def _async_config_changed(self, event: Event) -> None:
+        self._async_review()  # the time zone may be another one now
+
+    @callback
+    def _async_review(self, _: datetime | None = None) -> None:
+        """Move the ends that depend on the plan, and drop what is over or has lost its room."""
+        settings = self.store.settings
+        known = {room["id"] for room in settings["rooms"]} if settings else set()
+        holiday = self.day.mode.is_on("holiday")
+        now = dt_util.utcnow()
+        holds: dict[str, _Hold] = {}
+        for room, hold in self._holds.items():
+            if settings is None or room not in known:
+                continue
+            if hold.day is not None:
+                hold = hold._replace(end=_turn_from(settings, holiday, hold.until, hold.day))
+            if now < hold.end:
+                holds[room] = hold
+        self._async_take(holds)
+
+    @callback
+    def _async_take(self, holds: dict[str, _Hold]) -> None:
+        """Remember, plan the next end and tell if anything changed."""
+        changed = holds != self._holds
+        self._holds = holds
+        self._async_cancel_timer()
+        if holds:
+            self._timer = async_track_point_in_time(
+                self.hass, self._async_review, min(hold.end for hold in holds.values())
+            )
+        if changed:
+            self.memory.async_set(
+                "hold",
+                {
+                    room: {
+                        "until": hold.until,
+                        "end": hold.end.isoformat(),
+                        "day": hold.day.isoformat() if hold.day else None,
+                    }
+                    for room, hold in holds.items()
+                },
+            )
+            self.async_tell()
+
+    @callback
+    def _async_cancel_timer(self) -> None:
+        if self._timer:
+            self._timer()
+            self._timer = None

@@ -1,4 +1,5 @@
 // Design preview: the real assistant and settings with a played Home Assistant around them.
+import { aiText, readAnswer } from "../src/core/ai";
 import "@fontsource-variable/geist/wght.css";
 import { LitElement, css, html, nothing } from "lit";
 import { knownRooms, suggest, type Lang, type Settings } from "../src/core/model";
@@ -55,28 +56,8 @@ class Preview extends LitElement {
     aiAccess: false,
     blink: () => {},
     openAiAccess: async () => { await new Promise((r) => setTimeout(r, 1700)); return (this.act.aiAccess = true); },
-    aiText: (copy) => {
-      const de = this.store.s.language === "de", { inv } = this.store;
-      const how = copy
-        ? `\n${de ? "Antworte zum Schluss nur mit diesem Block" : "At the end, answer with this block only"}:\ntars: 1\n${de ? "Raum" : "Room"} = id, id\nend\n\n${de ? "Meine Geräte" : "My devices"}:\n${inv.devices.map((d) => `${d.id} · ${d.name} · ${d.kind}`).join("\n")}`
-        : `\n${de ? "Adresse" : "Address"}: http://homeassistant.local:8123/api/mcp/tars`;
-      return (de ? "Hilf mir, TARS für mein Zuhause einzurichten.\nFrag mich der Reihe nach, immer nur eine Sache: Räume, Geräte, Tagesablauf, Meldungen, Funktionen.\nMach Vorschläge aus dem, was du siehst. Schalte nichts und frag nie nach Passwörtern."
-        : "Help me set up TARS for my home.\nAsk me one thing at a time: rooms, devices, daily routine, messages, features.\nMake suggestions from what you see. Switch nothing and never ask for passwords.") + how;
-    },
-    readAnswer: (text) => {
-      const lines = text.trim().split("\n").map((l) => l.trim()).filter(Boolean);
-      if (!/^tars:\s*1$/.test(lines[0] ?? "") || lines.at(-1) !== "end") return undefined;
-      const s = structuredClone(this.store.s), known = suggest(this.store.inv, s.language).rooms;
-      s.rooms = []; for (const d of Object.values(s.devices)) delete d.room;
-      for (const line of lines.slice(1, -1)) {
-        const [name, ids] = line.split("=").map((x) => x.trim());
-        if (!name || ids === undefined) return undefined;
-        const same = known.find((r) => r.name === name), id = same?.id ?? `r${s.rooms.length}`;
-        s.rooms.push({ ...(same ?? { icon: "mdi:home-outline", floor: s.floors.at(-1)?.id }), id, name, groups: same?.groups ?? [] });
-        for (const x of ids.split(",").map((y) => y.trim())) if (s.devices[x]) s.devices[x].room = id;
-      }
-      return s;
-    },
+    aiText: (copy) => aiText(this.store.inv, this.store.s, copy, "http://homeassistant.local:8123/api/mcp/tars"),
+    readAnswer: (text) => readAnswer(this.store.inv, this.store.s, text),
     example: () => {
       const s = suggest(this.store.inv, this.store.s.language), rooms = s.rooms.length ? s.rooms : [{ id: "x", name: say(s.language)("type.living") }];
       return `tars: 1\n${rooms.map((r, i) => `${r.name} = ${[...this.store.inv.devices.filter((d) => (r.id === "x" ? d.kind === "light" : s.devices[d.id].room === r.id)), ...(i === 0 ? this.store.inv.devices.filter((d) => !s.devices[d.id].room && r.id !== "x") : [])].map((d) => d.id).join(", ")}`).join("\n")}\nend`;
@@ -86,7 +67,7 @@ class Preview extends LitElement {
       if (!this.store.inv.hue) { this.bridge = true; Object.assign(this.store.inv, inventory(this.home, this.store.s.language, true)); }
       done(true);
     } }; },
-    testMessage: () => new Promise((r) => setTimeout(r, 500)),
+    testMessage: () => new Promise((r) => setTimeout(() => r(true), 500)),
     leave: () => { this.from = this.store.place.page === "ai" ? "samba" : "pause"; this.view = "ha"; },
   };
 

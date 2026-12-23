@@ -37,7 +37,7 @@ BINARIES = "tools/privacy/binaries.txt"
 MIN_TERMS = 20
 
 # Invented people and phones that documentation, tests and the demo homes may use.
-DEMO_NAMES = {"alex", "sam", "robin", "kim", "guest", "demo", "test", "example", "someone", "phone", "tablet"}
+DEMO_NAMES = {"alex", "sam", "robin", "kim", "guest", "demo", "test", "example", "someone", "nobody", "phone", "tablet"}
 
 
 class Finding(NamedTuple):

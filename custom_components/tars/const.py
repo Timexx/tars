@@ -1,0 +1,24 @@
+"""Fixed names of TARS. They match frontend/src/core/model.ts."""
+
+from typing import Final
+
+DOMAIN: Final = "tars"
+
+PHASES: Final = ("early", "waking", "active", "day", "evening", "winddown", "night")
+MORNING: Final = ("early", "waking", "active", "day")
+MODES: Final = ("holiday", "away", "guests", "party")
+LEVELS: Final = ("danger", "urgent", "normal", "quiet")
+FEATURES: Final = ("motion", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound")
+KINDS: Final = (
+    "light", "plug", "cover", "motion", "presence", "contact", "air", "climate", "vacuum", "media", "button",
+)  # fmt: skip
+LANGUAGES: Final = ("en", "de")
+HOLDS: Final = ("hour", "night", "morning")
+
+# A day begins at 3 o'clock. Times of the plan are minutes after midnight and may go beyond 24 hours.
+DAY_START: Final = 180
+DAY_END: Final = DAY_START + 1440
+
+SERVICE_HOLD: Final = "hold"
+SERVICE_RELEASE: Final = "release"
+SERVICE_NOTIFY: Final = "notify"

@@ -28,7 +28,12 @@ export interface Actions {
   aiText(copy: boolean): string;
   readAnswer(text: string): Settings | undefined;
   pairBridge(): { pressed: Promise<boolean>; cancel(): void; press?(): void };
-  testMessage(): Promise<void>;
+  /** whether a phone got it */
+  testMessage(): Promise<boolean>;
+  /** Starts TARS. "backup": the backup before it didn't work, nothing was started. */
+  start?(): Promise<"ok" | "backup" | "failed">;
+  /** what works here already. Without it, everything does. */
+  can?: { hue: boolean; mcp: boolean };
   leave(): void;
   aiAccess: boolean;
   /** only in the preview: an answer to try things out with */
@@ -117,7 +122,7 @@ export class TarsPage extends LitElement {
       if (this.page === "rooms" && !this.inSettings && !this._looked) this.later("look", () => (this._looked = true), 2200);
       this.stopDemo(); this.unpair();
       if (this.page === "devices") this.later("demo", () => this.startDemo(), 900);
-      if (this.page === "ai") this._ai = this.act.aiAccess ? "on" : "ask";
+      if (this.page === "ai") this._ai = this.act.aiAccess ? "on" : this.act.can?.mcp === false ? "copy" : "ask";
     }
   }
   private later(key: string, fn: () => void, ms: number) { clearTimeout(this._timers[key]); this._timers[key] = window.setTimeout(fn, ms); }
@@ -542,9 +547,9 @@ export class TarsPage extends LitElement {
     const wrap = (v: number) => ((v % 1440) + 1440) % 1440;
     return html`${this.head(t("messages.title"), t("messages.lead"))}
       <div class="cols"><ol class="levels">${LEVELS.map((l) => html`<li class=${l}><span class="disc">${icon(LI[l])}</span><span class="t"><b>${t(`level.${l}`)}</b><small>${t(`level.${l}.sub`)}</small></span></li>`)}</ol>
-      <div class="col"><section><h2 class="lab">${t("messages.who")}</h2>${this.inv.people.length ? html`<div class="stack">${this.inv.people.map((p) => html`<div class="card who"><b>${p.name}</b><div class="chips">${LEVELS.filter((l) => l !== "quiet").map((l) => this.pick(t(`level.${l}`), !!m.people[p.id]?.includes(l), () => this.store.change((s) => { const list = (s.messages.people[p.id] ??= []); this.flip(list, l); })))}</div></div>`)}</div>` : html`<p class="hint calm">${icon("person")}<span>${t("messages.nophone")}</span></p>`}</section>
+      <div class="col"><section><h2 class="lab">${t("messages.who")}</h2>${this.inv.people.length ? html`<div class="stack">${this.inv.people.map((p) => html`<div class="card who"><b>${p.name}</b>${p.phone ? nothing : html`<small>${t("messages.phoneless")}</small>`}<div class="chips">${LEVELS.filter((l) => l !== "quiet").map((l) => this.pick(t(`level.${l}`), !!m.people[p.id]?.includes(l), () => this.store.change((s) => { const list = (s.messages.people[p.id] ??= []); this.flip(list, l); })))}</div></div>`)}</div>` : html`<p class="hint calm">${icon("person")}<span>${t("messages.nophone")}</span></p>`}</section>
       <section class="card quiet"><div><span class="lab">${t("messages.quiet.from")}</span>${this.time(m.quiet.from, (v) => this.store.change((s) => (s.messages.quiet.from = wrap(v))), t("messages.quiet.from"))}</div><div><span class="lab">${t("messages.quiet.to")}</span>${this.time(m.quiet.to, (v) => this.store.change((s) => (s.messages.quiet.to = wrap(v))), t("messages.quiet.to"))}</div>${this.taken(this.inv.learned.find((l) => l.what === "quiet" && l.start === m.quiet.from && l.end === m.quiet.to)?.from)}</section>
-      ${this.inv.people.length ? html`<button class="btn" @click=${async () => { await this.act.testMessage(); this._phone = true; this.later("phone", () => (this._phone = false), 6000); }}>${icon("bell")}${t("messages.test")}</button>` : nothing}</div></div>`;
+      ${this.inv.people.some((p) => p.phone) ? html`<button class="btn" @click=${async () => { if (!(await this.act.testMessage())) { this.say(t("messages.test.nobody")); return; } if (this.act.can) { this.say(t("messages.test.sent")); return; } this._phone = true; this.later("phone", () => (this._phone = false), 6000); }}>${icon("bell")}${t("messages.test")}</button>` : nothing}</div></div>`;
   }
 
   // ------------------------------------------------------------------ features
@@ -747,7 +752,7 @@ export class TarsPage extends LitElement {
     .levels { display: grid; gap: 2px; border-radius: 22px; overflow: hidden; box-shadow: var(--edge); } .levels li { display: flex; gap: 14px; align-items: center; padding: 13px 16px; background: var(--card); } .levels .t { line-height: 1.35; } .levels b { font-weight: 500; } .levels small { display: block; font-size: 14.5px; color: var(--dim); text-wrap: pretty; }
     .danger .disc { background: #ff6b54; color: #2a0b05; } .urgent .disc { background: #ffb547; color: #2c1a02; } .normal .disc { background: var(--warm-bg); color: var(--warm); } .levels .danger { background: #43271f; } .levels .urgent { background: #3f3220; }
     .wk { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 18px; } .wk .r { flex: 1 1 240px; background: none; } .wk .time { padding: 4px 12px 8px; }
-    .who { display: grid; gap: 10px; } .who b { font-weight: 500; font-size: 17px; } .quiet { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; } .quiet .lab { margin-bottom: 6px; } .quiet .time input, .quiet .time b { font-size: 26px; width: 88px; }
+    .who { display: grid; gap: 10px; } .who b { font-weight: 500; font-size: 17px; } .who small { margin-top: -6px; color: var(--dim); font-size: 14.5px; line-height: 1.4; } .quiet { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; } .quiet .lab { margin-bottom: 6px; } .quiet .time input, .quiet .time b { font-size: 26px; width: 88px; }
     label .note { display: block; margin-top: 8px; }
     .taken { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 15px; line-height: 1.3; color: var(--warm); } .taken svg { flex: none; } .q .taken { margin-top: 0; color: var(--warm); font-size: 15px; } .quiet .taken { grid-column: 1 / -1; }
     .goods { display: grid; gap: 10px; } .good { display: flex; gap: 14px; align-items: center; padding: 14px 16px; } .good .t { line-height: 1.35; } .good b { display: block; font-weight: 500; font-size: 17px; } .good small { font-size: 15px; color: var(--dim); text-wrap: pretty; }

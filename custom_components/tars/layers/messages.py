@@ -1,0 +1,213 @@
+"""Layer 5: how urgent is it, and who has to know?"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components import persistent_notification
+from homeassistant.core import callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+from homeassistant.util.ulid import ulid_now
+
+from ..const import DOMAIN
+from ..phones import Phone, Platform, phones_of
+from . import Layer
+
+_LOGGER = logging.getLogger(__name__)
+
+MEMORY = "messages"
+KEPT = 50
+# seconds a phone gets before TARS gives up on it
+PHONE_LIMIT = 10
+
+
+def is_quiet(quiet: dict[str, int], now: datetime) -> bool:
+    """Whether this local time lies in the quiet hours. The end does not belong to them."""
+    start, end = quiet["from"], quiet["to"]
+    minute = now.hour * 60 + now.minute
+    if start <= end:
+        return start <= minute < end
+    return minute >= start or minute < end
+
+
+def payload(
+    level: str, quiet: bool, platform: Platform, title: str | None, message: str, tag: str | None
+) -> dict[str, Any]:
+    """What goes to a notify action of the Home Assistant companion app. `quiet`: the quiet hours are on."""
+    silent = level == "quiet" or (level == "normal" and quiet)
+    data: dict[str, Any] = {"tag": tag} if tag else {}
+    if platform == "ios":
+        if level == "danger":
+            data["push"] = {
+                "sound": {"name": "default", "critical": 1, "volume": 1.0},
+                "interruption-level": "critical",
+            }
+        elif level == "urgent":
+            data["push"] = {"interruption-level": "time-sensitive"}
+        elif silent:
+            data["push"] = {"sound": "none", "interruption-level": "passive"}
+    elif platform == "android":
+        # Android fixes how loud a channel is when it is first used, so silent messages need a channel of their own
+        if level in ("danger", "urgent"):
+            channel = "alarm_stream" if level == "danger" else "TARS: Urgent"
+            data |= {"channel": channel, "importance": "high", "ttl": 0, "priority": "high"}
+        elif silent:
+            data |= {"channel": "TARS: Quiet hours", "importance": "low"}
+        else:
+            data |= {"channel": "TARS: Messages", "importance": "default"}
+    result: dict[str, Any] = {"message": message}
+    if title:
+        result["title"] = title
+    if data:
+        result["data"] = data
+    return result
+
+
+class MessagesLayer(Layer):
+    """Keeps what TARS was told and brings it to the right phones."""
+
+    @property
+    def items(self) -> list[dict[str, Any]]:
+        """The last messages, the newest first."""
+        return self.memory.get(MEMORY, [])
+
+    @property
+    def state(self) -> str:
+        return str(len(self.items))
+
+    async def async_notify(
+        self,
+        level: str,
+        message: str,
+        title: str | None = None,
+        people: list[str] | None = None,
+        tag: str | None = None,
+    ) -> dict[str, list[str]]:
+        """Keep the message and send it. Returns which persons were reached and which were not."""
+        if (settings := self.store.settings) is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_ready")
+        chosen: dict[str, list[str]] = settings["messages"]["people"]
+        if people is None:
+            wanted = [person for person, levels in chosen.items() if level in levels]
+        else:
+            wanted = list(dict.fromkeys(self._person(person) for person in people))
+            if level != "danger":
+                wanted = [person for person in wanted if level in chosen.get(person, [])]
+
+        item = {
+            "id": ulid_now(),
+            "level": level,
+            "title": title,
+            "message": message,
+            "tag": tag,
+            "at": dt_util.utcnow().isoformat(),
+            "failed": [],
+        }
+        self._keep(item)
+        if level == "quiet":
+            return {"sent": [], "failed": []}
+
+        quiet = is_quiet(settings["messages"]["quiet"], dt_util.now())
+        content = (level, quiet, title, message, tag)
+        sent, failed = await self._async_send({person: phones_of(self.hass, person) for person in wanted}, content)
+        if level == "danger" and not sent:
+            # danger has to reach somebody: everybody else who has a phone
+            others = {
+                person: phones
+                for person in self._everybody()
+                if person not in wanted and (phones := phones_of(self.hass, person))
+            }
+            sent, more = await self._async_send(others, content)
+            failed += more
+            if not sent:
+                persistent_notification.async_create(self.hass, message, title or "TARS", _note_id(item["id"]))
+        if failed:
+            self._note_failed(item["id"], failed)
+        return {"sent": sent, "failed": failed}
+
+    async def async_dismiss(self, message_id: str) -> None:
+        items = self.items
+        rest = [item for item in items if item["id"] != message_id]
+        if len(rest) == len(items):
+            return
+        persistent_notification.async_dismiss(self.hass, _note_id(message_id))
+        self.memory.async_set(MEMORY, rest)
+        self.async_tell()
+
+    @callback
+    def _keep(self, item: dict[str, Any]) -> None:
+        older = []
+        for old in self.items:
+            if item["tag"] and old["tag"] == item["tag"]:
+                persistent_notification.async_dismiss(self.hass, _note_id(old["id"]))
+            else:
+                older.append(old)
+        self.memory.async_set(MEMORY, [item, *older][:KEPT])
+        self.async_tell()
+
+    @callback
+    def _note_failed(self, message_id: str, failed: list[str]) -> None:
+        # read again: other messages may have come while this one was being sent
+        items = self.items
+        for item in items:
+            if item["id"] == message_id:
+                item["failed"] = failed
+                self.memory.async_set(MEMORY, items)
+                self.async_tell()
+
+    def _person(self, given: str) -> str:
+        """The id the settings use, for a person given by id or entity id."""
+        registry = er.async_get(self.hass)
+        chosen = self.store.settings["messages"]["people"] if self.store.settings else {}
+        entry = registry.async_get(given)
+        entity_id = entry.entity_id if entry else given
+        for person in chosen:
+            known = registry.async_get(person)
+            if (known.entity_id if known else person) == entity_id:
+                return person
+        if entity_id.startswith("person.") and (entry or self.hass.states.get(entity_id)):
+            return entry.id if entry else entity_id
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_person",
+            translation_placeholders={"person": given},
+        )
+
+    def _everybody(self) -> list[str]:
+        """All persons: the ones of the settings and the ones Home Assistant has besides."""
+        chosen = self.store.settings["messages"]["people"] if self.store.settings else {}
+        others = (self._person(entity_id) for entity_id in self.hass.states.async_entity_ids("person"))
+        return list(dict.fromkeys([*chosen, *others]))
+
+    async def _async_send(
+        self, people: dict[str, list[Phone]], content: tuple[str, bool, str | None, str, str | None]
+    ) -> tuple[list[str], list[str]]:
+        """Send to all phones at once. A person is reached if one of their phones took it."""
+        phones = {phone.service: phone for owned in people.values() for phone in owned}
+        results = await asyncio.gather(*(self._async_send_to(phone, content) for phone in phones.values()))
+        reached = {service for service, ok in zip(phones, results, strict=True) if ok}
+        if len(reached) < len(phones):
+            _LOGGER.warning("A message did not reach %d of %d phones", len(phones) - len(reached), len(phones))
+        sent = [person for person, owned in people.items() if any(phone.service in reached for phone in owned)]
+        return sent, [person for person in people if person not in sent]
+
+    async def _async_send_to(self, phone: Phone, content: tuple[str, bool, str | None, str, str | None]) -> bool:
+        level, quiet, title, message, tag = content
+        try:
+            async with asyncio.timeout(PHONE_LIMIT):
+                await self.hass.services.async_call(
+                    "notify", phone.service, payload(level, quiet, phone.platform, title, message, tag), blocking=True
+                )
+        except Exception as error:  # whatever one phone raises must not stop the others
+            _LOGGER.warning("A phone could not be reached: %s", type(error).__name__)
+            return False
+        return True
+
+
+def _note_id(message_id: str) -> str:
+    return f"{DOMAIN}_{message_id}"

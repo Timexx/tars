@@ -56,7 +56,8 @@ export interface Inventory {
   areas: { id: string; name: string; icon: string; floor?: string }[];
   devices: Device[];
   groups: { id: string; name: string; source: GroupSource; area?: string; icon?: string; members: string[] }[];
-  people: { id: string; name: string; phone: "ios" | "android" }[];
+  /** `phone` only if one with the Home Assistant app belongs to them */
+  people: { id: string; name: string; phone?: "ios" | "android" }[];
   found: Found[];
   learned: Learned[];
   /** a Hue Bridge is connected to Home Assistant */
