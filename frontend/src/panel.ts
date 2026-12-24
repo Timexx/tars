@@ -77,12 +77,12 @@ export class TarsPanel extends LitElement {
     const t = say(this.tongue), v = this._view, store = this.sync?.store;
     return html`${v === "wait" ? html`<div class="mid" role="status"><i class="spin"></i><p>${t("panel.wait")}</p></div>` : v === "problem" ? html`<div class="mid"><h1 class="h">${t("panel.problem")}</h1><p class="lead">${t("panel.problem.sub")}</p><button class="btn pri" @click=${() => { this.sync?.close(); this.sync = undefined; this._view = "wait"; }}>${t("panel.again")}</button></div>`
       : v === "setup" ? html`<tars-setup .store=${store} .act=${this.act} @back=${() => this.leave()} @finished=${() => { store!.go({ page: "rooms" }); this.leave(); }}></tars-setup>` : html`<tars-settings .store=${store} .act=${this.act} @close=${() => this.leave()}></tars-settings>`}
-      ${this._news && this._news !== "saved" ? html`<p class="news ${this._news}" role="status">${icon(this._news === "elsewhere" ? "check" : "alert", 20)}<span>${t(`panel.${this._news}`)}</span></p>` : nothing}`;
+      ${this._news && this._news !== "saved" ? html`<p class="news ${this._news}" role="status">${icon(this._news === "elsewhere" ? "check" : "alert", 18)}<span>${t(`panel.${this._news}`)}</span></p>` : nothing}`;
   }
   static styles = [style, css`
     :host { display: block; position: relative; height: 100%; min-height: 100dvh; background: var(--bg); overflow: hidden; }
     .mid { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 18px; padding: 24px; text-align: center; } .mid .btn { width: auto; min-width: 220px; }
-    .news { position: absolute; z-index: 20; top: calc(12px + env(safe-area-inset-top)); left: 16px; right: 16px; width: fit-content; max-width: calc(100% - 32px); margin: 0 auto; display: flex; gap: 10px; align-items: center; padding: 11px 18px 11px 14px; border-radius: 24px; background: #38352f; box-shadow: var(--edge), 0 10px 30px rgba(0, 0, 0, .45); font-size: 15px; line-height: 1.3; } .news svg { color: var(--amber); } .news.elsewhere svg { color: var(--green); }
+    .news { position: absolute; z-index: 20; top: calc(12px + env(safe-area-inset-top)); left: 16px; right: 16px; width: fit-content; max-width: calc(100% - 32px); margin: 0 auto; display: flex; gap: 10px; align-items: center; padding: 11px 18px 11px 14px; border-radius: 24px; background: #38352f; box-shadow: var(--edge), 0 10px 30px rgba(0, 0, 0, .45); font-size: 13.5px; line-height: 1.3; } .news svg { color: var(--amber); } .news.elsewhere svg { color: var(--green); }
   `];
 }
 if (!customElements.get("tars-panel")) customElements.define("tars-panel", TarsPanel);

@@ -2,7 +2,7 @@
 // room (<tars-guest-room>), or one calm sentence when there is no visit.
 import { mdiCameraOutline, mdiCheck, mdiDotsHorizontal, mdiDotsVertical, mdiExportVariant, mdiMenu, mdiPlusBoxOutline, mdiWifi } from "@mdi/js";
 import { LitElement, css, html, nothing, svg } from "lit";
-import { style } from "../ui/style";
+import { roomy, style } from "../ui/style";
 import { deviceOf, wayOf, type Device, type Way } from "./device";
 import { post, type Answer, type Server } from "./net";
 import { buzz, wifiCard, wifiStyles } from "./parts";
@@ -276,7 +276,7 @@ export class TarsGuest extends LitElement {
     return html`<tars-guest-room .stay=${g} .offline=${this._offline} lang=${this.lang} @act=${(e: CustomEvent<Act>) => void this.send(e.detail)} @home-screen=${() => this.addHome()}></tars-guest-room>`;
   }
 
-  static styles = [style, pictureStyles, wifiStyles, css`
+  static styles = [style, roomy, pictureStyles, wifiStyles, css`
     :host { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background: var(--bg); }
     tars-guest-room { flex: 1; }
     main { flex: 1; width: 100%; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: calc(28px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left)); animation: rise .56s var(--out); }

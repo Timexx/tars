@@ -6,7 +6,7 @@ import { repeat } from "lit/directives/repeat.js";
 import { icon, roomIcon, type IconName } from "../ui/icons";
 import { still } from "../ui/motion";
 import "../ui/sheet";
-import { style } from "../ui/style";
+import { roomy, style } from "../ui/style";
 import { Own, type Part } from "./own";
 import { Held, buzz, wifiCard, wifiStyles } from "./parts";
 import { SCENE_LEVEL, pictureStyles, roomPicture, switchPicture, switchStyles } from "./picture";
@@ -276,7 +276,7 @@ export class TarsGuestRoom extends LitElement {
     const t = this.t, sent = Date.now() - this.asked < HELP_AGAIN, wifi = this.wifi;
     const guest = this.stay && "home" in this.stay ? this.stay : null;
     return html`<div class="sheetbody">
-      ${sent ? html`<div class="hint calm" role="status">${icon("check")}<p><b>${t("help.sent")}</b><br>${t("help.sent.sub")}</p></div>`
+      ${sent ? html`<div class="hint calm" role="status">${icon("check", 22)}<p><b>${t("help.sent")}</b><br>${t("help.sent.sub")}</p></div>`
         : html`<button class="btn pri" @click=${(e: Event) => { buzz(e.currentTarget!); this.help(); }}>${icon("hand", 20)}${t("help.ask")}</button>`}
       ${wifi?.password ? html`<section><h3 class="lab">${t("wifi.title")}</h3>${wifiCard(t, wifi, this._copied, () => (this._copied = true))}</section>` : nothing}
       ${guest && !guest.home ? html`<button class="btn" @click=${() => { this.shut(); this.dispatchEvent(new Event("home-screen", { bubbles: true, composed: true })); }}>${icon("plus", 20)}${t("help.home")}</button>` : nothing}
@@ -337,7 +337,7 @@ export class TarsGuestRoom extends LitElement {
     const t = this.t;
     return html`${s.blind === undefined ? nothing : html`<section><h2 class="lab">${t("blind.name")}</h2>${this.segment(t("blind.name"), [["up", t("blind.up")], ["down", t("blind.down")]], s.blind, (to: "up" | "down") => this.blind(to))}</section>`}
       ${s.rooms.length ? html`<section><h2 class="lab">${t("rooms.name")}</h2><div class="stack">${s.rooms.map((r) => html`<button class="r ${r.on ? "on" : ""}" role="switch" aria-checked=${r.on} @click=${(e: Event) => { buzz(e.currentTarget!); this.lightIn(r.id, !r.on); }}>
-        <span class="disc ${r.on ? "on" : ""}">${roomIcon(r.icon)}</span><span class="t"><b>${r.name}</b></span><span class="sw"></span></button>`)}</div></section>` : nothing}
+        <span class="disc ${r.on ? "on" : ""}">${roomIcon(r.icon, 22)}</span><span class="t"><b>${r.name}</b></span><span class="sw"></span></button>`)}</div></section>` : nothing}
       <p class="note end">${t("note")}</p>`;
   }
 
@@ -385,7 +385,7 @@ export class TarsGuestRoom extends LitElement {
     </div>`;
   }
 
-  static styles = [style, pictureStyles, switchStyles, wifiStyles, roomStyles];
+  static styles = [style, roomy, pictureStyles, switchStyles, wifiStyles, roomStyles];
 }
 if (!customElements.get("tars-guest-room")) customElements.define("tars-guest-room", TarsGuestRoom);
 declare global { interface HTMLElementTagNameMap { "tars-guest-room": TarsGuestRoom } }

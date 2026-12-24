@@ -61,7 +61,7 @@ export class TarsTimer extends LitElement {
   }
   static styles = [style, motion, css`
     :host { display: block; } .run, .choose, .own { animation: come .5s var(--out) backwards; }
-    .run { display: grid; gap: 14px; padding: 18px 20px; } p { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; } p b { font-size: 24px; font-weight: 450; letter-spacing: -.03em; } p span { color: var(--dim); }
+    .run { display: grid; gap: 14px; padding: 18px 20px; } p { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; } p b { font-size: 22px; font-weight: 450; letter-spacing: -.03em; } p span { color: var(--dim); }
     /* the time runs out like light that ebbs away */
     .drain { display: block; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden; } .drain::before { content: ""; display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, rgba(255, 190, 122, .35), var(--warm)); transform-origin: 0 50%; transform: scaleX(var(--k)); transition: transform 1.4s var(--out); }
     .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .chips { margin-top: 8px; } .own { display: grid; gap: 12px; margin-top: 14px; }

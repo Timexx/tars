@@ -30,15 +30,15 @@ export function heatCard(ctx: Ctx, d: HomeDevice, withRoom = true) {
   const { home, t } = ctx, c = climateOf(ctx, d);
   return html`<article class="card heat"><button class="all" aria-label=${d.name} @click=${() => ctx.show(d.id)}></button>
     <div class="who"><span class="disc ${c.on ? "on" : ""}">${icon("climate")}</span><span><b>${d.name}</b><small>${[withRoom ? roomNamed(home, d.room) : "", stateWords(ctx, d)].filter(Boolean).join(" · ")}</small></span></div>
-    ${!c.reach ? nothing : c.on ? target(ctx, d) : html`<div class="start"><button class="btn small" aria-label=${`${t("climate.on")}: ${d.name}`} @click=${() => void switchOn(ctx, d)}>${icon("power", 20)}${t("climate.on")}</button></div>`}</article>`;
+    ${!c.reach ? nothing : c.on ? target(ctx, d) : html`<div class="start"><button class="btn small" aria-label=${`${t("climate.on")}: ${d.name}`} @click=${() => void switchOn(ctx, d)}>${icon("power", 18)}${t("climate.on")}</button></div>`}</article>`;
 }
 export const heatStyle = css`
   .heat { position: relative; display: flex; flex-wrap: wrap; align-content: space-between; align-items: center; gap: 14px; }
   .all { position: absolute; inset: 0; border-radius: inherit; } .all:focus-visible { outline-offset: -3px; }
   /* a touch beside the buttons opens the sheet */
   .who, .target, .start { position: relative; pointer-events: none; } .target button, .start button { pointer-events: auto; }
-  .who { display: flex; align-items: center; gap: 12px; flex: 1 1 210px; line-height: 1.3; } .target, .start { margin: 0 auto; } .who b { display: block; font-weight: 500; overflow-wrap: anywhere; } .who small { display: block; font-size: 14px; color: var(--dim); }
-  .start { display: flex; justify-content: center; align-items: center; min-height: 48px; } .start .btn { gap: 8px; }
+  .who { display: flex; align-items: center; gap: 12px; flex: 1 1 150px; line-height: 1.3; } .target, .start { margin: 0 auto; } .who b { display: block; font-weight: 500; overflow-wrap: anywhere; } .who small { display: block; font-size: 12.5px; color: var(--dim); }
+  .start { display: flex; justify-content: center; align-items: center; min-height: 44px; } .start .btn { gap: 8px; }
 `;
 /** Heading and the line below it. */
 export function airHead(ctx: Ctx, room: string): [string, string] {
@@ -56,7 +56,7 @@ export class TarsAir extends LitElement {
   private draw = () => this.requestUpdate();
 
   private row(d: HomeDevice, sub: string, mark: IconName) {
-    return html`<button class="r" @click=${() => this.ctx.show(d.id)}><span class="disc">${icon(mark)}</span><span class="t"><b>${d.name}</b><small>${sub}</small></span>${icon("chevron", 20)}</button>`;
+    return html`<button class="r" @click=${() => this.ctx.show(d.id)}><span class="disc">${icon(mark)}</span><span class="t"><b>${d.name}</b><small>${sub}</small></span>${icon("chevron", 18)}</button>`;
   }
   render() {
     const { ctx } = this, { home, states, t, lang, ask, now } = ctx, out = outsideOf(home, states), place = home.rooms.find((r) => r.id === this.room);
@@ -72,14 +72,14 @@ export class TarsAir extends LitElement {
       ${day?.mean === undefined || !home.band ? nothing : html`<div class="day">${band(home.band, day)}<p class="note">${t("air.mean", percent(Math.round(day.mean)), home.band.from, percent(home.band.to))}</p></div>`}
       ${here?.heaters.length ? html`<div class="stack">${here.heaters.map((d) => heatCard(ctx, d, false))}</div>` : nothing}
       ${here?.open.length ? html`<div class="stack">${here.open.map(({ d }) => this.row(d, deviceSub(ctx, d.id, false), "open"))}</div>` : nothing}
-      ${here && out ? html`<button class="r" @click=${() => ctx.air("")}><span class="disc">${icon("weather")}</span><span class="t"><b>${t("climate.outside")}</b><small class="num">${[out.warm === undefined ? "" : degrees(lang, out.warm), out.damp === undefined ? "" : damp(out.damp)].filter(Boolean).join(" · ")}</small></span>${icon("chevron", 20)}</button>` : nothing}
+      ${here && out ? html`<button class="r" @click=${() => ctx.air("")}><span class="disc">${icon("weather")}</span><span class="t"><b>${t("climate.outside")}</b><small class="num">${[out.warm === undefined ? "" : degrees(lang, out.warm), out.damp === undefined ? "" : damp(out.damp)].filter(Boolean).join(" · ")}</small></span>${icon("chevron", 18)}</button>` : nothing}
       ${by.length ? html`<div><h3 class="lab">${t("climate.by")}</h3><div class="stack">${by.map((d) => this.row(d, deviceSub(ctx, d.id, false), "air"))}</div></div>` : nothing}`;
   }
   static styles = [style, controls, motion, bandStyle, heatStyle, css`
     :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
     :host > * { animation: come .5s var(--out) backwards; } :host > :nth-child(2) { animation-delay: 50ms; } :host > :nth-child(n + 3) { animation-delay: 95ms; }
     .two { display: grid; grid-template-columns: 1fr 1fr; margin-top: -4px; } .two .chip { justify-content: center; } h3.lab { font-weight: 400; margin: 0 0 10px; }
-    .tip { display: flex; gap: 14px; align-items: center; background: var(--amber-bg); } .tip p { margin: 0; line-height: 1.35; } .tip b { display: block; font-weight: 500; } .tip small { display: block; margin-top: 2px; font-size: 15px; color: var(--dim); text-wrap: pretty; }
+    .tip { display: flex; gap: 14px; align-items: center; background: var(--amber-bg); } .tip p { margin: 0; line-height: 1.35; } .tip b { display: block; font-weight: 500; } .tip small { display: block; margin-top: 2px; font-size: 13.5px; color: var(--dim); text-wrap: pretty; }
     .day { padding: 0 7px; } .day .note { margin-top: 10px; }
   `];
 }

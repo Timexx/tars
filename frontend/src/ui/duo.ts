@@ -68,17 +68,17 @@ export class TarsDuo extends LitElement {
   }
   static styles = [style, css`
     :host { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-    .values { display: flex; flex-wrap: wrap; gap: 6px 36px; } .v { min-width: 116px; line-height: 1.35; } .v b { display: block; font-size: 52px; font-weight: 390; letter-spacing: -.05em; line-height: 1.05; margin-left: -2px; } .v span { display: block; } .v small { display: block; font-size: 14px; color: var(--dim); }
+    .values { display: flex; flex-wrap: wrap; gap: 6px 36px; } .v { min-width: 116px; line-height: 1.35; } .v b { display: block; font-size: 47px; font-weight: 390; letter-spacing: -.05em; line-height: 1.05; margin-left: -2px; } .v span { display: block; } .v small { display: block; font-size: 12.5px; color: var(--dim); }
     .warm b { color: var(--amber); } .damp b { color: var(--blue); }
     .plot { position: relative; height: 216px; border-radius: 22px; background: var(--row); box-shadow: var(--edge); touch-action: pan-y; cursor: crosshair; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
     .plot:focus { outline: none; } .plot:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
     .in { position: absolute; inset: 30px 0 34px; } svg { display: block; width: 100%; height: 100%; overflow: visible; animation: draw 1.1s cubic-bezier(.4, 0, .1, 1) backwards; } @keyframes draw { from { clip-path: inset(-40px 100% -40px 0); } to { clip-path: inset(-40px 0 -40px 0); } }
     path { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; } path.under { fill: url(#g); stroke: none; } path.warm { stroke: var(--amber); } path.damp { stroke: var(--blue); stroke-width: 2; opacity: .85; }
     i { position: absolute; top: -30px; bottom: -34px; width: 1px; background: var(--faint); pointer-events: none; }
-    em { position: absolute; top: -24px; left: clamp(30px, calc(var(--x) * 100%), calc(100% - 30px)); transform: translateX(-50%); padding: 1px 9px; border-radius: 10px; background: var(--sheet); font-style: normal; font-size: 13px; white-space: nowrap; pointer-events: none; }
+    em { position: absolute; top: -24px; left: clamp(30px, calc(var(--x) * 100%), calc(100% - 30px)); transform: translateX(-50%); padding: 1px 9px; border-radius: 10px; background: var(--sheet); font-style: normal; font-size: 12px; white-space: nowrap; pointer-events: none; }
     u { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--c); pointer-events: none; } u.warm { --c: var(--amber); } u.damp { --c: var(--blue); }
     u.warm.live::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 1.5px solid var(--c); opacity: .5; animation: breathe 3.2s ease-in-out infinite; } @keyframes breathe { 50% { transform: scale(1.35); opacity: .12; } }
-    .hours { position: absolute; left: 0; right: 0; bottom: 6px; height: 20px; font-size: 12.5px; color: var(--dim); } .hours span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+    .hours { position: absolute; left: 0; right: 0; bottom: 6px; height: 20px; font-size: 12px; color: var(--dim); } .hours span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
     @media (prefers-reduced-motion: reduce) { svg, u.warm.live::after { animation: none; } }
   `];
 }

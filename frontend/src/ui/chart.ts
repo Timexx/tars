@@ -88,13 +88,13 @@ export class TarsChart extends LitElement {
   }
   static styles = css`
     :host { display: block; }
-    p { margin: 0; font-size: 14px; color: var(--dim); } .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-height: 21px; } b { font-weight: 500; color: var(--text); }
+    p { margin: 0; font-size: 12.5px; color: var(--dim); } .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-height: 21px; } b { font-weight: 500; color: var(--text); }
     .plot { position: relative; height: 96px; margin-top: 6px; color: var(--text); touch-action: pan-y; cursor: crosshair; border-bottom: 1px solid var(--line); -webkit-tap-highlight-color: transparent; }
     .plot:focus { outline: none; } .plot:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
     svg { display: block; animation: draw 1s cubic-bezier(.4, 0, .1, 1) backwards; } @keyframes draw { from { clip-path: inset(0 100% 0 0); } } @media (prefers-reduced-motion: reduce) { svg { animation: none; } }
     i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--faint); pointer-events: none; }
     u { position: absolute; left: -4px; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--text); }
-    .hours { position: relative; height: 20px; font-size: 12.5px; color: var(--dim); } .hours span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+    .hours { position: relative; height: 20px; font-size: 12px; color: var(--dim); } .hours span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
     .ends { margin-top: 4px; }
   `;
 }

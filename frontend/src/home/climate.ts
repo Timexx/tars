@@ -45,7 +45,7 @@ export class TarsClimate extends LitElement {
     const key = (a: Air) => a.temperature ?? a.humidity!, line = past(ask, [...rooms, ...(out ? [out] : [])].map(key), now.getTime(), this.draw), tips = tipsOf(home, states, rooms, out, now.getTime()).slice(0, MOST);
     const outside = out && line(key(out)), [name, where] = airHead(ctx, "");
     return html`<div class="wrap cascade">
-      ${tips.length ? html`<section class="stack">${tips.map((tip) => { const w = tipWords(ctx, tip, out); return html`<button class="tip" @click=${() => ctx.air(tip.air.room.id)}><span class="disc on">${icon(w.mark)}</span><span class="t"><b>${w.title}</b><small>${w.why}</small></span>${icon("chevron", 20)}</button>`; })}</section>`
+      ${tips.length ? html`<section class="stack">${tips.map((tip) => { const w = tipWords(ctx, tip, out); return html`<button class="tip" @click=${() => ctx.air(tip.air.room.id)}><span class="disc on">${icon(w.mark)}</span><span class="t"><b>${w.title}</b><small>${w.why}</small></span>${icon("chevron", 18)}</button>`; })}</section>`
         : allGood(home, rooms) ? html`<p class="good"><i></i>${t("climate.good")}</p>` : nothing}
       ${rooms.length || out ? html`<section class="rows">
         ${out ? this.row("", name, out, outside, outside && out.warm !== undefined ? t("climate.span", degrees(lang, outside.min), degrees(lang, outside.max)) : where) : nothing}
@@ -53,18 +53,18 @@ export class TarsClimate extends LitElement {
       ${heats.length ? html`<section><h2 class="lab">${t("climate.devices")}</h2><div class="grid">${heats.map((d) => heatCard(ctx, d))}</div></section>` : nothing}</div>`;
   }
   static styles = [style, grid, controls, motion, heatStyle, css`
-    :host { display: block; } .wrap { display: grid; gap: 26px; grid-template-columns: minmax(0, 1fr); } .wrap .lab { margin-bottom: 12px; } .none { padding: 20px 0; } .none h2 { font-size: 22px; font-weight: 450; margin-bottom: 6px; }
-    .good { display: flex; align-items: center; gap: 12px; margin: 0 4px; font-size: 19px; letter-spacing: -.015em; } .good i { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 5px var(--green-bg); }
+    :host { display: block; } .wrap { display: grid; gap: 26px; grid-template-columns: minmax(0, 1fr); } .wrap .lab { margin-bottom: 12px; } .none { padding: 20px 0; } .none h2 { font-size: 20px; font-weight: 450; margin-bottom: 6px; }
+    .good { display: flex; align-items: center; gap: 12px; margin: 0 4px; font-size: 17px; letter-spacing: -.015em; } .good i { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 5px var(--green-bg); }
     .tip { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px 14px 14px; border-radius: 22px; background: var(--amber-bg); box-shadow: var(--edge); text-align: left; transition: transform .5s var(--spring); } .tip:active { transform: scale(.985); transition-duration: .12s; }
-    .tip .t { flex: 1; line-height: 1.35; } .tip b { display: block; font-weight: 500; overflow-wrap: anywhere; } .tip small { display: block; margin-top: 2px; font-size: 15px; color: var(--dim); text-wrap: pretty; } .tip > svg { flex: none; color: var(--dim); }
+    .tip .t { flex: 1; line-height: 1.35; } .tip b { display: block; font-weight: 500; overflow-wrap: anywhere; } .tip small { display: block; margin-top: 2px; font-size: 13.5px; color: var(--dim); text-wrap: pretty; } .tip > svg { flex: none; color: var(--dim); }
     .rows { border-radius: 22px; background: var(--card); box-shadow: var(--edge); overflow: hidden; }
-    .row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 3.1em 3em; align-items: center; column-gap: 10px; width: 100%; min-height: 70px; padding: 11px 16px; text-align: left; transition: background-color .24s var(--out); } .row + .row { border-top: 1px solid var(--line); }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 3.1em 3em; align-items: center; column-gap: 10px; width: 100%; min-height: 62px; padding: 11px 16px; text-align: left; transition: background-color .24s var(--out); } .row + .row { border-top: 1px solid var(--line); }
     .row:active { background: var(--row); } .row:focus-visible { outline-offset: -3px; } @media (hover: hover) and (pointer: fine) { .row:hover { background: var(--row); } }
-    .name { line-height: 1.3; } .name b { display: block; font-weight: 500; overflow-wrap: anywhere; hyphens: auto; } .name small { display: block; margin-top: 1px; font-size: 14px; color: var(--dim); text-wrap: pretty; } em { font-style: normal; color: var(--amber); }
+    .name { line-height: 1.3; } .name b { display: block; font-weight: 500; overflow-wrap: anywhere; hyphens: auto; } .name small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--dim); text-wrap: pretty; } em { font-style: normal; color: var(--amber); }
     .line { position: relative; display: block; height: 30px; color: var(--amber); opacity: .85; } .line i { position: absolute; left: 99.6%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: currentColor; } .line svg { overflow: visible; animation: draw 1.3s .2s cubic-bezier(.4, 0, .1, 1) backwards; } @keyframes draw { from { clip-path: inset(-4px 100% -4px 0); } to { clip-path: inset(-4px); } }
-    .warm, .damp { font-size: 19px; letter-spacing: -.02em; text-align: right; white-space: nowrap; } .warm { color: var(--amber); } .damp { color: var(--blue); }
+    .warm, .damp { font-size: 17px; letter-spacing: -.02em; text-align: right; white-space: nowrap; } .warm { color: var(--amber); } .damp { color: var(--blue); }
     @container (max-width: 320px) { .row { grid-template-columns: minmax(0, 1fr) 40px 2.9em 2.8em; column-gap: 8px; padding: 11px 14px; } }
-    @container (min-width: 480px) { .row { grid-template-columns: minmax(0, 1fr) minmax(90px, 30%) 3.4em 3.2em; column-gap: 20px; padding: 12px 20px; } .warm, .damp { font-size: 21px; } }
+    @container (min-width: 480px) { .row { grid-template-columns: minmax(0, 1fr) minmax(90px, 30%) 3.4em 3.2em; column-gap: 20px; padding: 12px 20px; } .warm, .damp { font-size: 19px; } }
     @media (prefers-reduced-motion: reduce) { .line svg { animation: none; } }
   `];
 }

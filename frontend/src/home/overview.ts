@@ -49,21 +49,21 @@ export class TarsOverview extends LitElement {
       ${told.length ? html`<section class="grid">${repeat(told, (x) => x.item.id, ({ item: m, going }) => messageCard(this.ctx, m, going, () => dismiss(this.ctx, [m.id])))}</section>` : nothing}
       ${home.guests?.length ? html`<section class="grid">${visitRows(this.ctx)}</section>` : nothing}
       ${home.offer === "start_page" ? this.offer() : nothing}
-      ${lit.length ? html`<section><div class="top2"><h2 class="lab">${t("home.light")}</h2><button class="more" @click=${() => this.ctx.go("rooms")}>${t("home.allrooms")}${icon("chevron", 18)}</button></div>
+      ${lit.length ? html`<section><div class="top2"><h2 class="lab">${t("home.light")}</h2><button class="more" @click=${() => this.ctx.go("rooms")}>${t("home.allrooms")}${icon("chevron", 16)}</button></div>
         <div class="grid">${repeat(lit, (x) => x.item.id, ({ item: r, going }) => html`<tars-room-card data-k=${`room:${r.id}`} class=${going ? "going" : ""} .ctx=${this.ctx} .room=${home.rooms.find((x) => x.id === r.id)!}></tars-room-card>`)}</div></section>`
-        : home.rooms.length ? html`<button class="r calm" @click=${() => this.ctx.go("rooms")}><span class="disc">${icon("bulb")}</span><span class="t"><b>${t("home.calm")}</b><small>${t("home.calm.sub", home.rooms.length)}</small></span>${icon("chevron", 20)}</button>`
+        : home.rooms.length ? html`<button class="r calm" @click=${() => this.ctx.go("rooms")}><span class="disc">${icon("bulb")}</span><span class="t"><b>${t("home.calm")}</b><small>${t("home.calm.sub", home.rooms.length)}</small></span>${icon("chevron", 18)}</button>`
         : html`<div class="none"><h2>${t("home.empty")}</h2><p class="note">${t("home.empty.sub")}</p></div>`}
       ${running.length ? html`<section><h2 class="lab">${t("home.running")}</h2><div class="grid">${repeat(running, (x) => x.item.id, ({ item: d, going }) => html`<div class="r on run ${going ? "going" : ""}" data-k=${`dev:${d.id}`}><button class="open" @click=${() => this.ctx.show(d.id)}><span class="disc">${icon(d.kind as IconName)}</span><span class="t"><b>${d.name}</b><small>${deviceSub(this.ctx, d.id) || roomNamed(home, d.room)}</small></span></button>
-        ${d.kind === "media" ? html`<button class="round" aria-label=${t("dev.pause")} @click=${() => void hand.do("media_player.media_pause", [d.entities.main], {}, "paused")}>${icon("pause", 20)}</button>` : icon("chevron", 20)}</div>`)}</div></section>` : nothing}
+        ${d.kind === "media" ? html`<button class="round" aria-label=${t("dev.pause")} @click=${() => void hand.do("media_player.media_pause", [d.entities.main], {}, "paused")}>${icon("pause", 18)}</button>` : icon("chevron", 18)}</div>`)}</div></section>` : nothing}
       ${home.wake?.now ? nothing : wakes}</div>`;
   }
   static styles = [style, artStyle, grid, messageStyle, motion, wakeStyle, visitStyle, css`
     :host { display: block; } .wrap { display: grid; gap: 24px; } tars-watch:not([shown]) { display: none; } section > .lab { margin-bottom: 12px; } .top2 { margin-bottom: 4px; }
-    .more { display: flex; align-items: center; gap: 2px; min-height: 44px; font-size: 15px; color: var(--dim); margin-right: -4px; } .calm { min-height: 76px; background: var(--card); }
-    .run { background: var(--card); box-shadow: var(--edge); border-radius: 22px; min-height: 76px; padding-right: 12px; } .run > svg { color: var(--dim); } .open { flex: 1; display: flex; align-items: center; gap: 12px; align-self: stretch; }
-    .offer { padding: 0; overflow: hidden; container-type: inline-size; } .offer .in { display: grid; } .offer .im { height: clamp(150px, 44cqw, 236px); overflow: hidden; } .offer .say { display: grid; gap: 8px; padding: 18px; align-content: center; } .offer h2 { font-size: 21px; font-weight: 450; letter-spacing: -.02em; line-height: 1.2; } .offer .two { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .offer .btn { flex: 1 1 150px; width: auto; min-height: 50px; padding: 0 14px; white-space: nowrap; }
+    .more { display: flex; align-items: center; gap: 2px; min-height: 40px; font-size: 13.5px; color: var(--dim); margin-right: -4px; } .calm { min-height: 68px; background: var(--card); }
+    .run { background: var(--card); box-shadow: var(--edge); border-radius: 22px; min-height: 68px; padding-right: 12px; } .run > svg { color: var(--dim); } .open { flex: 1; display: flex; align-items: center; gap: 12px; align-self: stretch; }
+    .offer { padding: 0; overflow: hidden; container-type: inline-size; } .offer .in { display: grid; } .offer .im { height: clamp(150px, 44cqw, 236px); overflow: hidden; } .offer .say { display: grid; gap: 8px; padding: 18px; align-content: center; } .offer h2 { font-size: 19px; font-weight: 450; letter-spacing: -.02em; line-height: 1.2; } .offer .two { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .offer .btn { flex: 1 1 150px; width: auto; min-height: 46px; padding: 0 14px; white-space: nowrap; }
     @container (min-width: 740px) { .offer .in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .offer .im { height: 100%; min-height: 210px; } .offer .say { padding: 22px 26px; } }
-    .none h2 { font-size: 22px; font-weight: 450; margin-bottom: 6px; } @media (hover: hover) and (pointer: fine) { .more:hover { color: var(--text); } }
+    .none h2 { font-size: 20px; font-weight: 450; margin-bottom: 6px; } @media (hover: hover) and (pointer: fine) { .more:hover { color: var(--text); } }
   `];
 }
 customElements.define("tars-overview", TarsOverview);

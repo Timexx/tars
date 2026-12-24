@@ -77,7 +77,7 @@ export function target(ctx: Ctx, d: HomeDevice) {
 }
 export const controls = css`
   .target { display: flex; align-items: center; justify-content: center; gap: 16px; }
-  .huge { font-size: 44px; font-weight: 390; letter-spacing: -.045em; line-height: 1.1; text-align: center; min-width: 2.4em; }
+  .huge { font-size: 40px; font-weight: 390; letter-spacing: -.045em; line-height: 1.1; text-align: center; min-width: 2.4em; }
 `;
 
 // ---- blinds
@@ -95,11 +95,11 @@ function coverWords(ctx: Ctx, c: ReturnType<typeof coverOf>): string {
 }
 function coverButtons(ctx: Ctx, d: HomeDevice) {
   const c = coverOf(ctx, d), send = (what: "open" | "stop" | "close") => void ctx.hand.do(`cover.${what}_cover`, [d.entities.main], {}, what === "open" ? "opening" : what === "close" ? "closing" : undefined);
-  const one = (what: "open" | "stop" | "close", name: IconName, can: boolean) => (can ? html`<button class="btn" ?disabled=${!c.reach} @click=${() => send(what)}>${icon(name, 20)}${ctx.t(`dev.cover.${what}`)}</button>` : nothing);
+  const one = (what: "open" | "stop" | "close", name: IconName, can: boolean) => (can ? html`<button class="btn" ?disabled=${!c.reach} @click=${() => send(what)}>${icon(name, 18)}${ctx.t(`dev.cover.${what}`)}</button>` : nothing);
   return html`<div class="acts">${one("open", "up", c.open)}${one("stop", "stop", c.stop)}${one("close", "down", c.close)}</div>`;
 }
 const acts = css`
-  .acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; } .acts .btn { flex-direction: column; gap: 4px; min-height: 66px; padding: 10px 6px; border-radius: 20px; font-size: 15px; line-height: 1.2; text-align: center; }
+  .acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; } .acts .btn { flex-direction: column; gap: 4px; min-height: 60px; padding: 10px 6px; border-radius: 20px; font-size: 13.5px; line-height: 1.2; text-align: center; }
 `;
 
 /** A tile that is its own slider, filled from the left. Sends `set` when let go. */
@@ -144,10 +144,10 @@ export class TarsFill extends LitElement {
   }
   static styles = [style, css`
     :host { display: grid; }
-    .f { position: relative; display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 10px 16px 10px 10px; border-radius: 20px; background: var(--card); box-shadow: var(--edge); overflow: hidden; isolation: isolate; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: pointer; }
+    .f { position: relative; display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 16px 10px 10px; border-radius: 20px; background: var(--card); box-shadow: var(--edge); overflow: hidden; isolation: isolate; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: pointer; }
     .f.drags { cursor: ew-resize; } .f:focus-visible { outline-offset: -3px; } .f[aria-disabled="true"] { opacity: .55; cursor: default; }
     i { position: absolute; z-index: -1; inset: 0 auto 0 0; width: calc(var(--k) * 100%); background: var(--row-hi); transition: width .6s var(--out); } .moves i { transition: width .9s linear; } .drags i { transition: none; }
-    em { font-style: normal; } span { line-height: 1.3; } u + span { padding-left: 8px; } b { display: block; font-weight: 500; overflow-wrap: anywhere; } small { display: block; font-size: 14px; color: var(--dim); }
+    em { font-style: normal; } span { line-height: 1.3; } u + span { padding-left: 8px; } b { display: block; font-weight: 500; overflow-wrap: anywhere; } small { display: block; font-size: 12.5px; color: var(--dim); }
     u { position: absolute; z-index: -1; top: 26%; bottom: 26%; left: clamp(6px, calc(var(--k) * 100% - 9px), calc(100% - 9px)); width: 3px; border-radius: 2px; background: rgba(255, 255, 255, .6); transition: left .6s var(--out), scale .4s var(--spring); } .moves u { transition: left .9s linear; } .drags u { transition: scale .4s var(--spring); scale: 1.5 1.12; background: #fff; }
   `];
 }
@@ -171,7 +171,7 @@ export class TarsCover extends LitElement {
   }
   static styles = [style, acts, css`
     :host { display: grid; gap: 8px; align-content: start; }
-    .head { min-height: 44px; line-height: 1.3; } .head b { display: block; font-weight: 500; overflow-wrap: anywhere; } .head small { display: block; font-size: 14px; color: var(--dim); }
+    .head { min-height: 40px; line-height: 1.3; } .head b { display: block; font-weight: 500; overflow-wrap: anywhere; } .head small { display: block; font-size: 12.5px; color: var(--dim); }
   `];
 }
 if (!customElements.get("tars-cover")) customElements.define("tars-cover", TarsCover);
@@ -301,7 +301,7 @@ export class TarsDevice extends LitElement {
   }
   private climate(d: HomeDevice, lines: Lines) {
     const { t, lang, hand } = this.ctx, c = climateOf(this.ctx, d), fans: string[] = c.a.fan_modes ?? [], id = [d.entities.main];
-    return html`${c.on ? target(this.ctx, d) : html`<button class="btn pri" @click=${() => void switchOn(this.ctx, d)}>${icon("power", 20)}${t("climate.on")}</button>`}
+    return html`${c.on ? target(this.ctx, d) : html`<button class="btn pri" @click=${() => void switchOn(this.ctx, d)}>${icon("power", 18)}${t("climate.on")}</button>`}
       ${c.modes.length > 1 ? this.chips(t("dev.hvac"), c.modes, c.mode, (m) => (HVAC.includes(m) ? t(`dev.hvac.${m}` as Key) : m), (m) => void hand.do("climate.set_hvac_mode", id, { hvac_mode: m }, m)) : nothing}
       ${c.on && fans.length ? this.chips(t("dev.fan"), fans, c.a.fan_mode, (m) => { const key = FANS[m.toLowerCase()]; return key ? t(key) : m; }, (m) => void hand.do("climate.set_fan_mode", id, { fan_mode: m }, undefined, { fan_mode: m })) : nothing}
       ${this.value(t("dev.climate.room"), c.room, lines.temperature, (v) => degrees(lang, v), 2)}`;
@@ -309,7 +309,7 @@ export class TarsDevice extends LitElement {
   private media(d: HomeDevice) {
     const { t, hand, states } = this.ctx, e = states[d.entities.main]!, a = e.attributes, f: number = a.supported_features ?? 0, id = [d.entities.main];
     const on = !["off", "standby", "unknown"].includes(e.state), playing = e.state === "playing", volume = real(a.volume_level);
-    const key = (label: Key, name: IconName, service: string, state?: string, main = false) => html`<button class="round ${main ? "main" : ""}" aria-label=${t(label)} @click=${() => void hand.do(`media_player.${service}`, id, {}, state)}>${icon(name, main ? 30 : 24)}</button>`;
+    const key = (label: Key, name: IconName, service: string, state?: string, main = false) => html`<button class="round ${main ? "main" : ""}" aria-label=${t(label)} @click=${() => void hand.do(`media_player.${service}`, id, {}, state)}>${icon(name, main ? 27 : 22)}</button>`;
     const level = (v: number) => t("dev.media.level", percent(Math.round(v)));
     const by = [a.media_artist, a.app_name].filter(Boolean).join(" · ");
     return html`${on && (a.media_title || by) ? html`<div>${a.media_title ? html`<p class="title">${a.media_title}</p>` : nothing}${by ? html`<p class="note">${by}</p>` : nothing}</div>` : nothing}
@@ -317,11 +317,11 @@ export class TarsDevice extends LitElement {
         ${playing && f & 1 ? key("dev.pause", "pause", "media_pause", "paused", true) : !playing && f & 16384 ? key("dev.media.play", "play", "media_play", "playing", true) : nothing}
         ${f & 32 ? key("dev.media.next", "nextTrack", "media_next_track") : nothing}</div>` : nothing}
       ${on && f & 4 && volume !== undefined ? html`<tars-fill label=${t("dev.media.volume")} .step=${5} .value=${Math.round(volume * 100)} .words=${level} @set=${(x: CustomEvent<number>) => void hand.do("media_player.volume_set", id, { volume_level: x.detail / 100 }, undefined, { volume_level: x.detail / 100 })}></tars-fill>` : nothing}
-      ${on && f & 256 ? html`<button class="btn" @click=${() => void hand.do("media_player.turn_off", id, {}, "off")}>${icon("power", 20)}${t("dev.switch.off")}</button>` : !on && f & 128 ? html`<button class="btn pri" @click=${() => void hand.do("media_player.turn_on", id, {}, "on")}>${icon("power", 20)}${t("dev.switch.on")}</button>` : nothing}`;
+      ${on && f & 256 ? html`<button class="btn" @click=${() => void hand.do("media_player.turn_off", id, {}, "off")}>${icon("power", 18)}${t("dev.switch.off")}</button>` : !on && f & 128 ? html`<button class="btn pri" @click=${() => void hand.do("media_player.turn_on", id, {}, "on")}>${icon("power", 18)}${t("dev.switch.on")}</button>` : nothing}`;
   }
   private vacuum(d: HomeDevice) {
     const { t, hand, states } = this.ctx, e = states[d.entities.main]!, f: number = e.attributes.supported_features ?? 8192 | 4 | 16, id = [d.entities.main];
-    const key = (label: Key, name: IconName, service: string, state: string) => html`<button class="btn" ?disabled=${e.state === state} @click=${() => void hand.do(`vacuum.${service}`, id, {}, state)}>${icon(name, 20)}${t(label)}</button>`;
+    const key = (label: Key, name: IconName, service: string, state: string) => html`<button class="btn" ?disabled=${e.state === state} @click=${() => void hand.do(`vacuum.${service}`, id, {}, state)}>${icon(name, 18)}${t(label)}</button>`;
     return html`<div class="acts">${f & (8192 | 1) ? key("dev.vac.start", "play", f & 8192 ? "start" : "turn_on", "cleaning") : nothing}${f & 4 ? key("dev.vac.pause", "pause", "pause", "paused") : nothing}${f & 16 ? key("dev.vac.dock", "dock", "return_to_base", "returning") : nothing}</div>
       ${this.battery(d)}`;
   }
@@ -362,13 +362,13 @@ export class TarsDevice extends LitElement {
   static styles = [style, controls, acts, motion, bandStyle, css`
     :host > * { animation: come .5s var(--out) backwards; } :host > :nth-child(2) { animation-delay: 50ms; } :host > :nth-child(n + 3) { animation-delay: 95ms; }
     :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
-    .huge { font-size: 60px; } .target .round { width: 54px; height: 54px; }
-    .say { font-size: 30px; font-weight: 420; letter-spacing: -.035em; line-height: 1.15; }
-    .fact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; min-height: 44px; border-bottom: 1px solid var(--line); } .fact span:first-child { color: var(--dim); } .fact b { font-weight: 500; }
-    .title { font-size: 22px; font-weight: 450; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
-    .keys { display: flex; justify-content: center; align-items: center; gap: 18px; } .keys .round { width: 54px; height: 54px; } .keys .main { width: 68px; height: 68px; background: var(--text); color: var(--ink); }
-    .big { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 76px; padding: 0 24px; border-radius: 24px; background: var(--card); box-shadow: var(--edge); transition: background-color .4s, color .4s, transform .5s var(--spring); } .big:active { transform: scale(.98); transition-duration: .12s; }
-    .big b { font-size: 24px; font-weight: 450; letter-spacing: -.03em; } .big[aria-checked="true"] { background: var(--warm-bg); color: var(--warm); }
+    .huge { font-size: 54px; } .target .round { width: 50px; height: 50px; }
+    .say { font-size: 27px; font-weight: 420; letter-spacing: -.035em; line-height: 1.15; }
+    .fact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; min-height: 40px; border-bottom: 1px solid var(--line); } .fact span:first-child { color: var(--dim); } .fact b { font-weight: 500; }
+    .title { font-size: 20px; font-weight: 450; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
+    .keys { display: flex; justify-content: center; align-items: center; gap: 18px; } .keys .round { width: 50px; height: 50px; } .keys .main { width: 62px; height: 62px; background: var(--text); color: var(--ink); }
+    .big { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 68px; padding: 0 24px; border-radius: 24px; background: var(--card); box-shadow: var(--edge); transition: background-color .4s, color .4s, transform .5s var(--spring); } .big:active { transform: scale(.98); transition-duration: .12s; }
+    .big b { font-size: 22px; font-weight: 450; letter-spacing: -.03em; } .big[aria-checked="true"] { background: var(--warm-bg); color: var(--warm); }
   `];
 }
 if (!customElements.get("tars-device")) customElements.define("tars-device", TarsDevice);

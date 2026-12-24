@@ -51,7 +51,7 @@ export class TarsTech extends LitElement {
       const e = states[d.entities.main];
       if (d.kind !== "plug") {
         const title = d.kind === "media" && e?.state === "playing" ? (e.attributes.media_title as string | undefined) : undefined;
-        return this.row(d, d.kind, busy(d, states) ? "on" : "", [stateWords(this.ctx, d), title].filter(Boolean).join(" · "), html`<span class="go">${icon("chevron", 20)}</span>`);
+        return this.row(d, d.kind, busy(d, states) ? "on" : "", [stateWords(this.ctx, d), title].filter(Boolean).join(" · "), html`<span class="go">${icon("chevron", 18)}</span>`);
       }
       const on = e?.state === "on", power = powerOf(this.ctx, d);
       return html`<div class="r plug"><button class="open" @click=${() => this.ctx.show(d.id)}><span class="disc ${on ? "on" : ""}">${icon("plug")}</span>${this.text(d, gone(e) ? t("tech.lost") : power === undefined ? "" : watts(lang, power))}</button>
@@ -67,16 +67,16 @@ export class TarsTech extends LitElement {
     const { home, t, settings } = this.ctx;
     return html`<div class="wrap cascade">
       ${home.devices.length ? html`${this.needs()}${this.openings()}${this.others()}${this.batteries()}` : html`<div class="none"><h2>${t("tech.empty.title")}</h2><p class="note">${t("tech.empty.lead")}</p></div>`}
-      ${settings ? html`<div class="grid"><button class="r settings" @click=${() => settings()}><span class="disc">${icon("cog")}</span><span class="t"><b>${t("settings.title")}</b><small>${t("settings.sub")}</small></span><span class="go">${icon("chevron", 20)}</span></button></div>` : nothing}</div>`;
+      ${settings ? html`<div class="grid"><button class="r settings" @click=${() => settings()}><span class="disc">${icon("cog")}</span><span class="t"><b>${t("settings.title")}</b><small>${t("settings.sub")}</small></span><span class="go">${icon("chevron", 18)}</span></button></div>` : nothing}</div>`;
   }
   static styles = [style, grid, motion, css`
-    :host { display: block; } .wrap { display: grid; gap: 26px; } .wrap .lab { margin-bottom: 12px; } .none h2 { font-size: 22px; font-weight: 450; margin-bottom: 6px; }
-    .fine { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--green); }
+    :host { display: block; } .wrap { display: grid; gap: 26px; } .wrap .lab { margin-bottom: 12px; } .none h2 { font-size: 20px; font-weight: 450; margin-bottom: 6px; }
+    .fine { display: flex; align-items: center; gap: 10px; min-height: 40px; color: var(--green); }
     .disc.amber { background: var(--amber-bg); color: var(--amber); }
     .more { margin-top: 10px; } .go { color: var(--dim); } .left { color: var(--dim); flex: none; }
     .grid > .r { background: var(--card); box-shadow: var(--edge); border-radius: 20px; } .plug { padding-right: 6px; } .open { flex: 1; display: flex; align-items: center; gap: 12px; align-self: stretch; }
-    .swb { display: grid; place-items: center; width: 62px; height: 44px; border-radius: 18px; flex: none; } .swb:disabled { opacity: .4; cursor: default; } .swb .sw { display: block; }
-    .settings { min-height: 76px; }
+    .swb { display: grid; place-items: center; width: 56px; height: 40px; border-radius: 18px; flex: none; } .swb:disabled { opacity: .4; cursor: default; } .swb .sw { display: block; }
+    .settings { min-height: 68px; }
   `];
 }
 if (!customElements.get("tars-tech")) customElements.define("tars-tech", TarsTech);

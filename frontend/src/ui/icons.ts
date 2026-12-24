@@ -36,5 +36,5 @@ export const ROOM_ICONS: Record<string, string> = {
 };
 
 const draw = (d: string, size: number) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true">${svg`<path d=${d}></path>`}</svg>`;
-export const icon = (name: IconName, size = 22) => draw(P[name], size);
-export const roomIcon = (name: string, size = 22) => draw(ROOM_ICONS[name] ?? mdiHomeOutline, size);
+export const icon = (name: IconName, size = 20) => draw(P[name], size);
+export const roomIcon = (name: string, size = 20) => draw(ROOM_ICONS[name] ?? mdiHomeOutline, size);

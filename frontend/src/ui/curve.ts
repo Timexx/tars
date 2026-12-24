@@ -50,7 +50,7 @@ export class TarsCurve extends LitElement {
   }
   static styles = css`
     :host { display: block; } svg { display: block; width: 100%; height: var(--curve, 150px); overflow: visible; } .line { fill: none; stroke-width: 3.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; } .base, .tick { stroke: currentColor; stroke-opacity: .16; vector-effect: non-scaling-stroke; } .tick { stroke-dasharray: 2 5; }
-    .times { position: relative; height: 22px; margin-top: 6px; font-size: 13px; opacity: .7; font-variant-numeric: tabular-nums; } .times span { position: absolute; transform: translateX(-50%); }
+    .times { position: relative; height: 22px; margin-top: 6px; font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; } .times span { position: absolute; transform: translateX(-50%); }
   `;
 }
 if (!customElements.get("tars-curve")) customElements.define("tars-curve", TarsCurve);
