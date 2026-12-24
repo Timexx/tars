@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from custom_components.tars.layers.automatic import AutomaticLayer
+from custom_components.tars.layers.automatic import AutomaticLayer, Order
 from custom_components.tars.store import Memory, SettingsStore
 
 
@@ -789,3 +789,83 @@ async def test_a_lamp_that_is_in_other_hands_by_now(hass: HomeAssistant, home: H
     await hass.async_block_till_done()
 
     assert said == ["other", "hand"] and home.layer.why(home.sofa) is None
+
+
+# ---------------------------------------------------------------------- what light moments need
+
+
+async def test_in_the_name_of_a_person(hass: HomeAssistant, home: Home) -> None:
+    await home.save()
+    human = Context(user_id="somebody")
+    await home.switch([home.sofa], by=human, urgent=True, share=40, own=True, follow=True, ticket="run")
+    context = home.house.calls[0][4]
+    assert (context.user_id, context.parent_id) == ("somebody", human.id) and context.id != human.id
+    assert home.layer.by_person(home.sofa) and home.layer.light_share(home.sofa) == (40, True)
+    assert home.layer.mark(home.sofa) == "run"
+    # what TARS did stays what TARS did, although it carries a human
+    old, new = (hass.states.get("light.couch"), hass.states.get("light.couch"))
+    assert home.layer.who(home.sofa, old, new) == "tars"
+    await home.layer.async_adjust([home.sofa], {"brightness_pct": 10})
+    assert home.layer.by_person(home.sofa) and home.layer.light_share(home.sofa) == (40, True)
+    assert home.layer.mark(home.sofa) == "run"
+
+
+async def test_what_was_saved_before_shares_and_tickets_still_loads(hass: HomeAssistant, home: Home) -> None:
+    await home.save()
+    await home.switch([home.sofa])
+    old = {"on": True, "reason": "motion", "at": "2026-06-10T10:00:00+00:00", "asked": {}, "follow": True, "own": True}
+    home.memory.async_set("automatic", {home.sofa: old})
+    await home.layer.async_stop()
+    await home.layer.async_start()
+    assert home.layer.why(home.sofa) == {"reason": "motion", "on": True, "at": old["at"]}
+    assert home.layer.light_share(home.sofa) == (100, False) and not home.layer.by_person(home.sofa)
+    assert home.layer.mark(home.sofa) == ""
+
+
+async def test_together(hass: HomeAssistant, home: Home) -> None:
+    await home.save()
+    told: list[tuple[list[str], bool]] = []
+    hass.bus.async_listen("tars_switched", callback(lambda e: told.append((e.data["entity_id"], e.data["on"]))))
+
+    async def works() -> bool:
+        hass.states.async_set("light.couch", "on", {"brightness": 128})
+        return True
+
+    orders = {home.sofa: Order(True, {"brightness_pct": 50}), home.spot: Order(False)}
+    assert await home.layer.async_together(orders, "choreo", works, ticket="run")
+    await hass.async_block_till_done()
+    assert home.house.calls == []  # `how` did the switching
+    assert told == [(["light.couch"], True), (["light.spot"], False)]
+    assert home.layer.why(home.sofa) == {"reason": "choreo", "on": True, "at": ANY}
+    assert home.layer.mark(home.sofa) == home.layer.mark(home.spot) == "run"
+
+
+@pytest.mark.parametrize("how", ["says no", "raises"])
+async def test_together_fails(hass: HomeAssistant, home: Home, how: str) -> None:
+    await home.save()
+    await home.switch([home.sofa], reason="evening")
+
+    async def fails() -> bool:
+        if how == "raises":
+            raise HomeAssistantError("cannot be reached")
+        return False
+
+    orders = {home.sofa: Order(False), home.spot: Order(True)}
+    assert not await home.layer.async_together(orders, "choreo", fails)
+    assert home.layer.why(home.sofa)["reason"] == "evening" and home.layer.why(home.spot) is None
+
+
+async def test_together_only_all_of_them(home: Home) -> None:
+    await home.save()
+    home.hold.rooms.add("kitchen")
+    ran: list[int] = []
+
+    async def works() -> bool:
+        ran.append(1)
+        return True
+
+    orders = {home.sofa: Order(True), home.kitchen: Order(True)}
+    assert not await home.layer.async_together(orders, "choreo", works)
+    assert ran == [] and home.layer.why(home.sofa) is None
+    assert await home.layer.async_together(orders, "choreo", works, urgent=True)
+    assert not await home.layer.async_together({}, "choreo", works)

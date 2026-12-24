@@ -60,6 +60,12 @@
     },
     "mode_not_chosen": {
       "message": "This mode is switched off in the settings of TARS: {mode}."
+    },
+    "unknown_moment": {
+      "message": "TARS knows no light moment called {moment}."
+    },
+    "moments_off": {
+      "message": "Light moments are switched off in the settings of TARS."
     }
   },
   "selector": {
@@ -127,6 +133,24 @@
         "tag": {
           "name": "Replaces",
           "description": "A new message with the same word replaces the one before."
+        }
+      }
+    },
+    "play": {
+      "name": "Play a light moment",
+      "description": "Lamps come on one group after the other, each with its own light.",
+      "fields": {
+        "moment": {
+          "name": "Light moment",
+          "description": "Its name in TARS. Give this or a room."
+        },
+        "room": {
+          "name": "Rooms",
+          "description": "The light of these rooms as a whole, with their light moment if they have one."
+        },
+        "on": {
+          "name": "On",
+          "description": "Switched off, the light goes out."
         }
       }
     }

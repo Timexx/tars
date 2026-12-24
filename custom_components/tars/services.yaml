@@ -28,3 +28,14 @@ notify:
     tag:
       example: washing_machine
       selector: { text: }
+play:
+  fields:
+    moment:
+      example: movie_night
+      selector: { text: }
+    room:
+      example: living_room
+      selector: { text: { multiple: true } }
+    "on":
+      default: true
+      selector: { boolean: }

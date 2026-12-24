@@ -1,15 +1,18 @@
 // <tars-room>: everything in one room. Scenes, lamps by group, blinds, what else is here, and the dock.
 import { LitElement, css, html, nothing } from "lit";
-import { lampsOf, roomDevices, type HomeDevice, type HomeRoom } from "../core/home";
+import { guard } from "lit/directives/guard.js";
+import { keyed } from "lit/directives/keyed.js";
+import { repeat } from "lit/directives/repeat.js";
+import { lampsOf, roomDevices, type HomeDevice, type HomeMoment, type HomeRoom } from "../core/home";
 import { lampNow, sceneNow, there, type Lamp } from "../core/live";
 import { icon, type IconName } from "../ui/icons";
-import { bloom, flow, motion } from "../ui/motion";
+import { Glide, bloom, flow, haptic, motion } from "../ui/motion";
 import { style } from "../ui/style";
 import type { Ctx } from "./ctx";
 import { deviceSub } from "./device";
 import "./dock";
 import { drag, stepOf } from "./drag";
-import { dimmer, grid, hm, percent, tiles, whole } from "./parts";
+import { began, dimmer, grid, hm, momentIcon, momentLamps, percent, tiles, whole } from "./parts";
 import { wakeRow, wakeStyle } from "./watch";
 
 const MOODS: [RegExp, IconName][] = [
@@ -25,14 +28,19 @@ export class TarsRoom extends LitElement {
   private _marked: string[] = [];
   private _drag = "";
   private _all = false;
+  private glide = new Glide(this);
   private keys = (e: KeyboardEvent) => { if (e.key === "Escape" && this._marked.length && !e.defaultPrevented) { e.preventDefault(); this._marked = []; } };
   connectedCallback() { super.connectedCallback(); addEventListener("keydown", this.keys); }
   disconnectedCallback() { super.disconnectedCallback(); removeEventListener("keydown", this.keys); }
   private get lamps() { return lampsOf(this.ctx.home, this.room.id).map((d) => ({ d, now: lampNow(d, this.ctx.states) })); }
+  /** the light moments that somebody taps, in this room */
+  private get moments() { return this.ctx.home.moments.filter((m) => m.room === this.room.id && m.plays === "button"); }
   willUpdate(changed: Map<string, unknown>) {
     // what is gone from the room can't stay marked
     const here = new Set(lampsOf(this.ctx.home, this.room.id).map((d) => d.id));
     if (changed.has("ctx") && this._marked.some((id) => !here.has(id))) this._marked = this._marked.filter((id) => here.has(id));
+    // a chip that gets its second line grows, and the others glide out of its way
+    this.glide.expect([...this.moments.map((m) => `${m.id}${m.until ? " running" : ""}`), ...this.room.scenes.map((s) => s.id), this._all ? "all" : ""]);
   }
   private pressed?: HTMLElement;
   updated(changed: Map<string, unknown>) {
@@ -64,13 +72,29 @@ export class TarsRoom extends LitElement {
       <button class="t" aria-pressed=${dock ? marked : nothing} aria-label=${dock ? t("lamp.mark", d.name) : d.name} ?disabled=${!now.reach} @click=${(e: Event) => { e.stopPropagation(); tap(e); }}><b>${d.name}</b>${sub ? html`<small class="num">${sub}</small>` : nothing}</button>
       ${dock ? html`<span class="tick">${marked ? icon("check", 16) : nothing}</span>` : nothing}</div>`;
   }
+  private play(m: HomeMoment, chip: HTMLElement) {
+    const { ask, told, hand, home, t } = this.ctx, lamps = whole(momentLamps(home, m)), back = hand.before(lamps);
+    bloom(chip);
+    hand.forget(lamps);
+    void ask({ type: "tars/home/moment", moment: m.id }).then(() => told(m.name, back), () => { haptic(this, "failure"); told(t("home.failed")); });
+  }
+  private moment(m: HomeMoment) {
+    const { t, lang, home } = this.ctx, end = m.until ? Date.parse(m.until) : 0, now = Date.now(), running = end > now, first = running ? began(m) : 0;
+    const reach = momentLamps(home, m).some((d) => lampNow(d, this.ctx.states).reach);
+    return html`<button class="chip mo" data-k=${m.id} style=${running ? `--k:${Math.min(1, (end - now) / (end - first)).toFixed(3)}` : nothing} aria-pressed=${!!m.now} ?disabled=${!reach} @click=${(e: Event) => this.play(m, e.currentTarget as HTMLElement)}>${momentIcon(m.icon)}<span>${m.name}${running ? html`<small class="num">${t("room.moment.until", hm(m.until!, lang))}</small>` : nothing}</span>
+      ${running ? keyed(m.until, guard([m.until], () => html`<i class="ebb" aria-hidden="true" style="animation-duration:${end - first}ms;animation-delay:${first - now}ms"></i>`)) : nothing}</button>`;
+  }
   private scenes() {
-    const { t, states, hand, told } = this.ctx, lamps = lampsOf(this.ctx.home, this.room.id), all = this.room.scenes.filter((s) => states[s.id] && states[s.id]!.state !== "unavailable"), now = sceneNow(this.room, lamps, states);
-    if (!all.length) return nothing;
-    const list = this._all ? all : all.slice(0, SCENES);
-    const start = (id: string, name: string) => { const back = hand.before(whole(lamps)); void hand.do("scene.turn_on", [id]).then((ok) => { if (ok) told(name, back); }); };
-    return html`<section class="sc"><h2 class="lab">${t("room.scenes")}</h2><div class="scenes ${this._all ? "all" : ""}" data-slide>${list.map((s) => html`<button class="chip" aria-pressed=${s.id === now} @click=${() => start(s.id, s.name)}>${icon(MOODS.find(([re]) => re.test(s.name))?.[1] ?? "palette", 20)}<span>${s.part ? html`<small>${s.part}</small>` : nothing}${s.name}</span></button>`)}
-      ${all.length > SCENES && !this._all ? html`<button class="chip more" @click=${() => (this._all = true)}>${t("room.scenes.all", all.length)}</button>` : nothing}</div></section>`;
+    const { t, states, hand, told } = this.ctx, lamps = lampsOf(this.ctx.home, this.room.id), all = this.room.scenes.filter((s) => states[s.id] && states[s.id]!.state !== "unavailable"), now = sceneNow(this.room, lamps, states), moments = this.moments;
+    if (!all.length && !moments.length) return nothing;
+    const list = this._all ? all : all.slice(0, SCENES), both = all.length > 0 && moments.length > 0;
+    const start = (id: string, name: string) => { const back = hand.before(whole(lamps)); hand.forget(whole(lamps)); void hand.do("scene.turn_on", [id]).then((ok) => { if (ok) told(name, back); }); };
+    const own = repeat(moments, (m) => m.id, (m) => this.moment(m));
+    const scenes = html`${repeat(list, (s) => s.id, (s) => html`<button class="chip" data-k=${s.id} aria-pressed=${s.id === now} @click=${() => start(s.id, s.name)}>${icon(MOODS.find(([re]) => re.test(s.name))?.[1] ?? "palette", 20)}<span>${s.part ? html`<small>${s.part}</small>` : nothing}${s.name}</span></button>`)}
+      ${all.length > SCENES && !this._all ? html`<button class="chip more" @click=${() => (this._all = true)}>${t("room.scenes.all", all.length)}</button>` : nothing}`;
+    const row = (name: string, chips: unknown) => html`<div class="row" role="group" aria-label=${name}><h3 class="lab">${name}</h3><div class="line">${chips}</div></div>`;
+    return html`<section class="sc ${both ? "both" : ""}"><h2 class="lab">${t(both ? "room.both" : moments.length ? "room.moments" : "room.scenes")}</h2>
+      <div class="scenes ${this._all ? "all" : ""}" data-slide>${both ? html`${row(t("room.moments"), own)}${row(t("room.scenes"), scenes)}` : html`${own}${scenes}`}</div></section>`;
   }
   private automatic() {
     const { t, ask, told, lang } = this.ctx, r = this.room;
@@ -94,13 +118,20 @@ export class TarsRoom extends LitElement {
   }
   static styles = [style, grid, tiles, motion, wakeStyle, css`
     :host { display: flex; flex-direction: column; flex: 1; } .wrap { flex: 1; display: grid; gap: 26px; align-content: start; padding-bottom: 24px; } section > .lab { margin-bottom: 12px; } .top2 { margin-bottom: 2px; }
-    .sc { min-width: 0; } .scenes { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--side, 20px) * -1); padding: 2px var(--side, 20px); scroll-padding: var(--side, 20px); } .scenes::-webkit-scrollbar { display: none; } .scenes.all { flex-wrap: wrap; overflow: visible; } .scenes .chip { min-height: 48px; border-radius: 24px; padding: 6px 18px 6px 14px; line-height: 1.15; background: var(--card); box-shadow: var(--edge); } .chip small { display: block; font-size: 12px; opacity: .7; } .chip[aria-pressed="true"] { background: var(--text); } .more { color: var(--dim); }
+    /* one row of chips that scrolls. The room above and below is for the light that leaves a chip that was tapped */
+    .sc { min-width: 0; } .scenes, .both .line { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: -12px calc(var(--side, 20px) * -1); padding: 14px var(--side, 20px); scroll-padding: var(--side, 20px); } .scenes::-webkit-scrollbar, .line::-webkit-scrollbar { display: none; } .scenes.all { flex-wrap: wrap; overflow: visible; }
+    .both .row, .both .line { display: contents; } .row > .lab { display: none; }
+    .scenes .chip { position: relative; overflow: hidden; min-height: 48px; border-radius: 24px; padding: 6px 18px 6px 14px; line-height: 1.15; background: var(--card); box-shadow: var(--edge); transition: transform .5s var(--spring), background-color .24s var(--out), color .24s; } .chip small { display: block; font-size: 12px; opacity: .7; } .scenes .chip[aria-pressed="true"] { background: var(--text); } .scenes .more { color: var(--dim); } .chip:disabled { opacity: .5; cursor: default; transform: none; }
+    /* the time of a running moment ebbs away like the light of a timer */
+    .ebb { position: absolute; left: 18px; right: 18px; bottom: 4px; height: 2px; border-radius: 1px; background: var(--warm); transform-origin: 0 50%; transform: scaleX(var(--k, 1)); animation: ebb linear forwards; } @keyframes ebb { from { transform: scaleX(1); } to { transform: scaleX(0); } } [aria-pressed="true"] > .ebb { background: var(--ink); opacity: .5; }
     .parts { display: grid; gap: 20px; } .part { display: grid; gap: 10px; align-content: start; } .gn { display: flex; align-items: center; gap: 8px; min-height: 30px; font-weight: 500; position: relative; width: fit-content; } button.gn::before { content: ""; position: absolute; inset: -8px -10px; }
     .lamps { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); grid-auto-rows: 1fr; } .tile { padding: 10px 4px 10px 5px; gap: 5px; } .tile .cover { pointer-events: none; } .ic { position: relative; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; flex: none; } .tile .t { position: relative; align-self: stretch; display: grid; align-content: center; padding-right: 10px; } .tile button:disabled { cursor: default; }
     .tick { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px rgba(242, 239, 233, .4); opacity: 0; scale: .4; transition: opacity .2s, scale .5s var(--spring), background-color .2s; flex: none; } .tile .tick { position: absolute; left: 34px; top: calc(50% - 23px); pointer-events: none; } .marking .gn .tick, .tile.marked .tick { opacity: 1; scale: 1; } .marked .tick, [aria-pressed="true"] .tick { background: var(--text); color: var(--ink); box-shadow: none; } .tile.marked { box-shadow: inset 0 0 0 2px var(--text); } 
     .grid > .r { background: var(--card); box-shadow: var(--edge); border-radius: 20px; min-height: 68px; } .grid > .r > svg:last-child { color: var(--dim); } .auto { background: none; box-shadow: var(--edge); border-radius: 20px; padding-right: 10px; }
     .foot { animation: come .6s .12s var(--out) backwards; position: sticky; bottom: 0; z-index: 3; margin: 0 calc(var(--side, 20px) * -1); padding: 14px var(--side, 20px) calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--ground, var(--bg)) 22px); }
-    @container (min-width: 640px) { .lamps { grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); } }
+    @container (min-width: 640px) { .lamps { grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); }
+      /* with room for it, moments and scenes each get a row of their own */
+      .both > .lab { display: none; } .both .scenes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 0; padding: 0; overflow: visible; } .both .row { display: block; } .both .row > .lab { display: block; margin-bottom: 12px; } .both .line { display: flex; } .both .all .line { flex-wrap: wrap; overflow: visible; } }
     @container (min-width: 760px) { .parts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 26px; } }
     @media (max-width: 899px) { .foot { padding: 0; background: none; } .foot tars-dock::part(dock) { border-radius: 26px 26px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); } }
     @media (hover: hover) and (pointer: fine) { button.gn:hover .tick { opacity: 1; scale: 1; } }

@@ -1,21 +1,23 @@
-"""Actions for your own automations: tars.hold, tars.release and tars.notify."""
+"""Actions for your own automations: tars.hold, tars.release, tars.notify and tars.play."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final, cast
 
 import probatio as vol
 from homeassistant.auth.models import User
 from homeassistant.auth.permissions.const import POLICY_CONTROL
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import Context, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, HOLDS, LEVELS, SERVICE_HOLD, SERVICE_NOTIFY, SERVICE_RELEASE
+from .features.choreo import Choreo
 from .home import entities_of, lamps_in
 from .rights import may_control
 from .runtime import Tars
 
+SERVICE_PLAY: Final = "play"
 ROOMS = vol.All(cv.ensure_list, [cv.string])
 HOLD = vol.Schema({vol.Required("room"): ROOMS, vol.Optional("until"): vol.Any(vol.In(HOLDS), cv.time)})
 RELEASE = vol.Schema({vol.Optional("room"): ROOMS})
@@ -27,6 +29,16 @@ NOTIFY = vol.Schema(
         vol.Optional("people"): vol.All(cv.ensure_list, [cv.string]),
         vol.Optional("tag"): vol.All(cv.string, vol.Length(max=100)),
     }
+)
+PLAY = vol.All(
+    vol.Schema(
+        {
+            vol.Exclusive("moment", "what"): cv.string,
+            vol.Exclusive("room", "what"): ROOMS,
+            vol.Optional("on", default=True): cv.boolean,
+        }
+    ),
+    cv.has_at_least_one_key("moment", "room"),
 )
 
 
@@ -69,6 +81,49 @@ def _need_lamps(hass: HomeAssistant, tars: Tars, call: ServiceCall, user: User, 
 
 
 @callback
+def _play_moment(tars: Tars, call: ServiceCall, user: User | None, by: Context | None) -> None:
+    choreo = cast(Choreo, tars.features["choreo"])
+    if not choreo.active:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="moments_off")
+    # by its id, or by the name people gave it
+    wanted: str = call.data["moment"]
+    moments = choreo.options["moments"]
+    found = next((each["id"] for each in moments if each["id"] == wanted), None) or next(
+        (each["id"] for each in moments if each["name"].casefold() == wanted.casefold()), None
+    )
+    if found is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="unknown_moment", translation_placeholders={"moment": wanted}
+        )
+    lamps: list[str] | None = None
+    if user:
+        lamps = _mine(tars, user, choreo.lamps_of(found))
+        if not lamps:
+            raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
+    choreo.play(found, call.data["on"], by=by, lamps=lamps)
+
+
+@callback
+def _play_rooms(tars: Tars, call: ServiceCall, user: User | None, by: Context | None) -> None:
+    choreo = cast(Choreo, tars.features["choreo"])
+    rooms = _rooms(tars, call.data["room"])
+    wanted = {room: tars.things.lamps(room) for room in rooms}
+    if user:
+        wanted = {room: _mine(tars, user, lamps) for room, lamps in wanted.items()}
+        # all or nothing: every room is checked before the first one is switched
+        if not all(wanted.values()):
+            raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
+    for room, lamps in wanted.items():
+        choreo.whole_room(room, call.data["on"], by=by, lamps=lamps)
+
+
+@callback
+def _mine(tars: Tars, user: User, lamps: list[str]) -> list[str]:
+    """Those of these lamps that this person may switch."""
+    return [lamp for lamp in lamps if (entity := tars.things.entity(lamp)) and may_control(user, [entity])]
+
+
+@callback
 def async_register(hass: HomeAssistant) -> None:
     """Registered once for as long as Home Assistant runs, so automations with these actions stay valid."""
 
@@ -104,6 +159,16 @@ def async_register(hass: HomeAssistant) -> None:
         data: dict[str, Any] = dict(call.data)
         await tars.messages.async_notify(data.pop("level"), data.pop("message"), **data)
 
+    async def play(call: ServiceCall) -> None:
+        user = await _person(hass, call)
+        tars = _running(hass)
+        if not tars.store.started:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_ready")
+        # a person, also one whose button an automation only passes on. Any other automation respects a hold.
+        by = call.context if user or tars.automatic.behind(call.context) == "hand" else None
+        (_play_moment if "moment" in call.data else _play_rooms)(tars, call, user, by)
+
+    hass.services.async_register(DOMAIN, SERVICE_PLAY, play, PLAY)
     hass.services.async_register(DOMAIN, SERVICE_HOLD, hold, HOLD)
     hass.services.async_register(DOMAIN, SERVICE_RELEASE, release, RELEASE)
     hass.services.async_register(DOMAIN, SERVICE_NOTIFY, notify, NOTIFY)

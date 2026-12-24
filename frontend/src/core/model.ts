@@ -1,5 +1,7 @@
 // What Home Assistant has (Inventory) and what the person decided (Settings).
 // The assistant, the settings page and the AI tools all work on the same Settings.
+import { compose } from "./compose";
+import { say } from "./texts";
 
 export type Lang = "en" | "de";
 
@@ -85,6 +87,27 @@ export type Curve = Record<Phase, Glow>;
 export const FEATURES = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound"] as const;
 export type Feature = (typeof FEATURES)[number];
 
+/** How a lamp looks when a step of a light moment is done, see docs/moments.md. `day`: as many percent of the brightness the
+ *  light of the day has, in its warmth unless a colour is named. `bri`: exactly this bright. */
+export type Goal = { off: true } | ({ day: number } | { bri: number }) & { kelvin?: number; rgb?: [number, number, number] };
+/** Times in milliseconds. `look`: how each lamp looks at this time of the day */
+export interface Step { id: string; track: string; at: number; len: number; to: "look" | "off" | Goal }
+export interface Moment {
+  id: string;
+  name: string;
+  icon: string;
+  room: string;
+  /** "room": the way the light of the room comes and goes · "button": when somebody asks for it */
+  plays: "room" | "button";
+  /** lamps that move together. A lamp is in one of them at most. */
+  tracks: { id: string; name: string; lamps: string[] }[];
+  on: Step[];
+  /** only for "room". Missing: the way back, by itself */
+  off?: Step[];
+  /** `all` always holds, a time of the day only names the lamps that are different then */
+  looks: { all: Record<string, Goal> } & Partial<Record<Phase, Record<string, Goal>>>;
+}
+
 export interface Room {
   id: string;
   name: string;
@@ -98,6 +121,8 @@ export interface Placed {
   name?: string;
   /** a socket with a lamp in it: treated as a light */
   lamp?: boolean;
+  /** where a lamp is in the picture of its room, in percent from the left and from above. Missing: as its name suggests */
+  at?: [number, number];
   hidden?: boolean;
 }
 export const LEVELS = ["danger", "urgent", "normal", "quiet"] as const;
@@ -152,6 +177,7 @@ export interface Settings {
     climate: { rooms: string[]; from: number; to: number };
     simulation: { lamps: string[] };
     guard: { sensors: string[]; robot: boolean; calm: number };
+    choreo: { moments: Moment[] };
     guests: { rooms: string[]; shared: string[]; wifi: string };
   };
   /** what the person decided about things that already switch light. Without an entry they stay on. */
@@ -256,7 +282,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
   const times = learned("time"), wake = learned("wake")[0], quiet = learned("quiet")[0], after = learned("after").map((l) => l.minutes);
   const plan = times.reduce((p, l) => movePhase(p, { phase: l.phase, to: l.at }), { ...DAY } as DayPlan);
   const wakeLamps = wake?.lamps.filter((id) => devices[id]?.room) ?? [], wakeRoom = (wakeLamps.length && devices[wakeLamps[0]].room) || bedroom?.id;
-  return {
+  const s: Settings = {
     version: 1,
     language,
     floors: [...inv.floors].sort((a, b) => b.level - a.level).map(({ id, name }) => ({ id, name })),
@@ -290,11 +316,16 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       // a few of each room in which people live: a home with light in one room only looks forgotten, not lived in
       simulation: { lamps: list.filter((r) => /sofa|bed|pot/.test(r.icon)).flatMap((r) => lampsIn(r.id).slice(0, /sofa/.test(r.icon) ? 3 : 2).map((d) => d.id)) },
       guard: { sensors: [...sensors, ...has("contact")].map((d) => d.id), robot: inv.devices.some((d) => d.kind === "vacuum"), calm: 10 },
+      choreo: { moments: [] },
       guests: { rooms: [], shared: [], wifi: "" },
     },
     others: {},
     backup: true,
   };
+  // where people sit in the evening it is worth most
+  const living = list.find((r) => /sofa/.test(r.icon));
+  if (living && lampsIn(living.id).length > 2) s.options.choreo.moments.push(compose("arrive", inv, s, living.id, say(language)));
+  return s;
 }
 
 /** Takes in what has turned up since, such as the lamps of a bridge. What the person arranged stays as it is. */

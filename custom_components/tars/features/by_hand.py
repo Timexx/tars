@@ -128,12 +128,27 @@ class ByHand(Feature):
         lit = any(
             states.is_state(entity_id, STATE_ON) for entity_id, (_, there) in self._lamps.items() if there == room
         )
+        self._take(room, lit)
+
+    @callback
+    def _take(self, room: str, lit: bool) -> None:
         dark = {other: since for other, since in self._dark.items() if other != room}
         if not lit:
             dark[room] = dt_util.utcnow()
         self.tars.hold.hold_by_hand(room)
         self._keep({other: since for other, since in dark.items() if self.tars.hold.is_by_hand(other)})
         self.async_review()
+
+    @callback
+    def used(self, room: str, lit: bool) -> None:
+        """A person has used the room as a whole through TARS, such as with a light moment: the same as if they had
+        switched one lamp after the other. `lit`: whether the room is meant to be lit now.
+        """
+        if not self.active or self.away or room not in self.tars.rooms():
+            return
+        self._before.pop(room, None)
+        self.forget(f"look {room}")
+        self._take(room, lit)
 
     # ------------------------------------------------------------------ a dark room that everybody has left
 

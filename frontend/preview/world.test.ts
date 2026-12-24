@@ -384,3 +384,109 @@ describe("whatever is done", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 });
+
+describe("light moments", () => {
+  const living = ["sofa_strip", "tv_strip", "reading_lamp", "arc_lamp", "living_spot_1", "living_spot_2"].map((id) => `light.${id}`);
+  /** by its picture: the one that `suggest()` brings along has a name of its own making */
+  const find = (w: World, icon: string) => w.home.moments.find((m) => m.icon === icon)!;
+  const lit = (w: World) => living.filter((id) => state(w, id) === "on");
+  const dark = async (w: World) => { await call(w, "light.turn_off", {}, ...living); };
+  const moment = async (w: World, message: Record<string, unknown>) => { await w.ask({ type: "tars/home/moment", ...message }); };
+  const tap = (w: World, icon: string) => moment(w, { moment: find(w, icon).id });
+
+  it("the house has three in the living room, the flat none", () => {
+    const w = new World("house", "de");
+    expect(w.home.moments.map((m) => [m.room, m.plays, m.icon])).toEqual([["living_room", "room", "arrive"], ["living_room", "button", "film"], ["living_room", "button", "winddown"]]);
+    expect(w.home.moments.map((m) => m.name)).toEqual(["Ankommen", "Filmabend", "Ausklang"]);
+    expect(w.settings.features.choreo).toBe(true);
+    expect(Object.keys(find(w, "arrive").off!)).toHaveLength(6);
+    expect(find(w, "film").off).toBeUndefined();
+    expect(new World("flat", "en").home.moments).toEqual([]);
+  });
+  it("has them too when the feature is on already, as the preview's start does it", () => {
+    const s = suggest(inventory("house", "en"), "en");
+    s.features.choreo = true;
+    expect(new World("house", "en", s).home.moments.map((m) => m.icon)).toEqual(["arrive", "film", "winddown"]);
+  });
+  it("plays the light of a room lamp after lamp, when `on` says so", async () => {
+    const w = new World("house", "en"), starts = find(w, "arrive").on, order = Object.entries(starts).sort((a, b) => a[1] - b[1]);
+    await dark(w);
+    await moment(w, { room: "living_room", on: true });
+    expect([lit(w), find(w, "arrive").now]).toEqual([[], true]);
+    await vi.advanceTimersByTimeAsync(250 + order[0][1]);
+    expect(lit(w).length).toBeGreaterThan(0);
+    expect(lit(w).length).toBeLessThan(6);
+    await vi.advanceTimersByTimeAsync(order.at(-1)![1]);
+    expect(lit(w).map((id) => id.slice(6)).sort()).toEqual(order.map((x) => x[0]).sort());
+    consistent(w);
+    // and off again, all of them
+    await moment(w, { room: "living_room", on: false });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([lit(w), find(w, "arrive").now]).toEqual([[], undefined]);
+    consistent(w);
+  });
+  it("leaves lamps dark at night, and says so beforehand", async () => {
+    vi.setSystemTime(new Date(2026, 0, 6, 2, 0));
+    const w = new World("house", "en"), starts = Object.keys(find(w, "arrive").on);
+    expect(w.home.day!.phase).toBe("night");
+    expect(starts.length).toBeLessThan(6);
+    await dark(w);
+    await moment(w, { room: "living_room", on: true });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(lit(w).map((id) => id.slice(6)).sort()).toEqual(starts.sort());
+  });
+  it("switches a room without one as a whole", async () => {
+    const w = new World("house", "en"), kitchen = ["light.kitchen_spot_1", "light.kitchen_spot_2", "light.kitchen_counter"];
+    await moment(w, { room: "kitchen", on: false });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(kitchen.map((id) => state(w, id))).toEqual(["off", "off", "off"]);
+    await moment(w, { room: "kitchen", on: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(kitchen.map((id) => state(w, id))).toEqual(["on", "on", "on"]);
+    await expect(moment(w, { room: "nowhere", on: true })).rejects.toThrow("Unknown");
+    await expect(moment(w, { moment: "none" })).rejects.toThrow("no such thing");
+  });
+  it("shows one as chosen until somebody changes one of its lamps, one lamp in one moment only", async () => {
+    const w = new World("house", "en");
+    await tap(w, "film");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect([find(w, "film").now, state(w, "light.living_spot_1"), a(w, "light.reading_lamp").color_temp_kelvin]).toEqual([true, "off", 2200]);
+    await tap(w, "winddown");
+    expect([find(w, "film").now, find(w, "winddown").now]).toEqual([undefined, true]);
+    await call(w, "light.turn_on", { brightness_pct: 90 }, "light.reading_lamp");
+    expect(find(w, "winddown").now).toBeUndefined();
+    consistent(w);
+  });
+  it("says until when a long one runs, and takes a lamp out that a hand touches", async () => {
+    const w = new World("house", "en");
+    await tap(w, "winddown");
+    const until = Date.parse(find(w, "winddown").until!);
+    expect(until - Date.now()).toBeGreaterThan(19 * 60_000);
+    await vi.advanceTimersByTimeAsync(1000);
+    await call(w, "light.turn_on", { brightness_pct: 90, color_temp_kelvin: 4000 }, "light.reading_lamp");
+    expect([find(w, "winddown").now, !!find(w, "winddown").until]).toEqual([undefined, true]);
+    await vi.advanceTimersByTimeAsync(21 * 60_000);
+    expect([state(w, "light.reading_lamp"), a(w, "light.reading_lamp").brightness, state(w, "light.arc_lamp"), find(w, "winddown").until]).toEqual(["on", 230, "off", undefined]);
+    expect(vi.getTimerCount()).toBe(0);
+    consistent(w);
+  });
+  it("says nothing of a run that was taken over as a whole", async () => {
+    const w = new World("house", "en");
+    await tap(w, "winddown");
+    await dark(w);
+    expect([find(w, "winddown").now, find(w, "winddown").until]).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(21 * 60_000);
+    expect([lit(w), vi.getTimerCount()]).toEqual([[], 0]);
+  });
+  it("follows the settings: what was made or removed in the editor", async () => {
+    const s = suggest(inventory("house", "en"), "en"), w = new World("house", "en", s);
+    s.options.choreo.moments = s.options.choreo.moments.filter((m) => m.icon === "film").map((m) => ({ ...m, name: "Cinema" }));
+    await dark(w);
+    expect(w.home.moments.map((m) => m.name)).toEqual(["Cinema"]);
+    s.options.choreo.moments = [];
+    expect(new World("house", "en", structuredClone(s)).home.moments).toEqual([]);
+    s.features.choreo = false;
+    s.options.choreo.moments = [{ id: "x", name: "X", icon: "moment", room: "living_room", plays: "button", tracks: [], on: [], looks: { all: {} } }];
+    expect(new World("house", "en", s).home.moments).toEqual([]);
+  });
+});

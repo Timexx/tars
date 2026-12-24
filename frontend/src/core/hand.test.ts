@@ -225,3 +225,70 @@ describe("taking something back", () => {
     expect(sent.at(-1)!.data.effect).toBe("off");
   });
 });
+
+describe("what somebody else is about to do, such as a light moment", () => {
+  const three = () => setup(off("light.a"), off("light.b"), off("light.c"));
+  const shown = (s: ReturnType<typeof three>) => ["light.a", "light.b", "light.c"].map((id) => s.see(id).state);
+
+  it("plays on screen lamp by lamp, without sending anything", async () => {
+    const s = three();
+    s.hand.expect({ "light.a": 0, "light.b": 400, "light.c": 900 }, "on", { level: 40, tone: { k: 2700 } });
+    expect(shown(s)).toEqual(["on", "off", "off"]);
+    expect(s.see("light.a").attributes).toMatchObject({ brightness: 102, color_temp_kelvin: 2700 });
+    // the ones to come already say where they are going, the one that is there needs no saying
+    expect(["light.a", "light.b", "light.c"].map((id) => s.hand.coming(id))).toEqual([undefined, "on", "on"]);
+    s.changed.mockClear();
+    await later(400);
+    expect([shown(s), s.changed.mock.calls.length > 0]).toEqual([["on", "on", "off"], true]);
+    await later(500);
+    expect([shown(s), s.hand.coming("light.c"), s.sent]).toEqual([["on", "on", "on"], undefined, []]);
+  });
+  it("trusts each one as long as a tap, from its own start on, and draws again when that is over", async () => {
+    const s = three();
+    s.hand.expect({ "light.a": 0, "light.b": 2000 }, "on");
+    await later(TRUST - 1);
+    expect(shown(s)).toEqual(["on", "on", "off"]);
+    s.changed.mockClear();
+    await later(40);
+    expect([shown(s), s.changed.mock.calls.length > 0]).toEqual([["off", "on", "off"], true]);
+    await later(2000 - 39 - 100);
+    expect(s.see("light.b").state).toBe("on");
+    s.changed.mockClear();
+    await later(200);
+    expect([s.see("light.b").state, s.changed.mock.calls.length > 0]).toEqual(["off", true]);
+  });
+  it("gives way to a hand on one of them, the others go on", async () => {
+    const s = three();
+    s.hand.expect({ "light.a": 0, "light.b": 500, "light.c": 500 }, "on");
+    void s.hand.turn(["light.b"], false);
+    expect([s.hand.coming("light.b"), s.hand.coming("light.c")]).toEqual([undefined, "on"]);
+    await later(500);
+    expect(shown(s)).toEqual(["on", "off", "on"]);
+  });
+  it("gives way to a later one, and to whoever says forget it", async () => {
+    const s = three();
+    s.hand.expect({ "light.a": 500, "light.b": 500, "light.c": 500 }, "on");
+    s.hand.expect({ "light.a": 800 }, "off");
+    s.hand.forget(["light.b"]);
+    expect([s.hand.coming("light.a"), s.hand.coming("light.b")]).toEqual(["off", undefined]);
+    await later(600);
+    expect(shown(s)).toEqual(["off", "off", "on"]);
+  });
+  it("takes back all of it, what was shown and what was to come, but nothing that was done since", async () => {
+    const s = three();
+    const back = s.hand.expect({ "light.a": 0, "light.b": 0, "light.c": 500 }, "on");
+    void s.hand.turn(["light.b"], true, { level: 80 });
+    back();
+    expect([shown(s), s.hand.coming("light.c")]).toEqual([["off", "on", "off"], undefined]);
+    await later(600);
+    expect(s.see("light.c").state).toBe("off");
+  });
+  it("leaves out what is unavailable or unknown, also if that happens in between", async () => {
+    const s = setup(ent("light.a", "unavailable"), off("light.b"));
+    s.hand.expect({ "light.a": 0, "light.b": 300, "light.nowhere": 0 }, "on");
+    expect([s.see("light.a").state, s.hand.coming("light.a"), s.hand.coming("light.nowhere")]).toEqual(["unavailable", undefined, undefined]);
+    s.hand.over(states(ent("light.b", "unavailable")));
+    await later(300);
+    expect(s.hand.over(states(ent("light.b", "unavailable")))["light.b"]!.state).toBe("unavailable");
+  });
+});

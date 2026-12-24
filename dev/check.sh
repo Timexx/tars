@@ -28,10 +28,11 @@ tests() {
 }
 
 # every file belongs to exactly one part, and a new one to `layers` until it gets a better place
-apart="takeover test_day test_messages test_feature test_evening_plan"
+apart="takeover test_day test_messages test_feature test_evening_plan test_hue"
 layers=$(ls tests/tars/test_*.py | grep -v $(printf ' -e %s' $apart))
 tests layers $layers &
 tests messages tests/tars/test_messages.py &
+tests hue tests/tars/test_hue.py &
 quiet=$(ls tests/tars/test_feature_*.py tests/tars/test_evening_plan.py | grep -v -e wake -e climate -e guard -e simulation -e timer)
 tests features-1 $quiet &
 tests features-2 tests/tars/test_feature_wake.py tests/tars/test_feature_climate.py tests/tars/test_feature_timer.py &

@@ -75,8 +75,94 @@ PLACED = {
     vol.Optional("room"): ID,
     vol.Optional("name"): NAME,
     vol.Optional("lamp"): bool,
+    vol.Optional("at"): vol.All([_number(0, 100)], vol.Length(min=2, max=2)),
     vol.Optional("hidden"): bool,
 }
+# light moments, see docs/moments.md. Times are milliseconds.
+LONGEST = 7_200_000
+# thirty lamps, each at its own time, have to fit
+MOST_MOMENTS, MOST_TRACKS, MOST_STEPS = 60, 60, 240
+_COLOUR = {
+    vol.Optional("kelvin"): _number(1000, 12000),
+    vol.Optional("rgb"): vol.All([_number(0, 255)], vol.Length(min=3, max=3)),
+}
+
+
+def _one_colour(goal: dict[str, Any]) -> dict[str, Any]:
+    if "kelvin" in goal and "rgb" in goal:
+        raise vol.Invalid("a goal has one colour")
+    return goal
+
+
+GOAL = vol.Any(
+    {vol.Required("off"): vol.All(bool, vol.Equal(True))},
+    vol.All({vol.Required("day"): _number(1, 200), **_COLOUR}, _one_colour),
+    vol.All({vol.Required("bri"): _number(1, 100), **_COLOUR}, _one_colour),
+)
+
+
+def _within(step: dict[str, Any]) -> dict[str, Any]:
+    if step["at"] + step["len"] > LONGEST:
+        raise vol.Invalid("a light moment takes too long")
+    return step
+
+
+STEPS = vol.All(
+    [
+        vol.All(
+            {
+                vol.Required("id"): ID,
+                vol.Required("track"): ID,
+                vol.Required("at"): _number(0, LONGEST),
+                vol.Required("len"): _number(0, LONGEST),
+                vol.Required("to"): vol.Any("look", "off", GOAL),
+            },
+            _within,
+        )
+    ],
+    vol.Length(max=MOST_STEPS),
+)
+LOOK = vol.All({ID: GOAL}, vol.Length(max=MAX_ITEMS))
+
+
+def _moment(moment: dict[str, Any]) -> dict[str, Any]:
+    """What belongs together within one."""
+    tracks = _unique([track["id"] for track in moment["tracks"]])
+    _unique([lamp for track in moment["tracks"] for lamp in track["lamps"]])
+    for way in (moment["on"], moment.get("off", [])):
+        _unique([step["id"] for step in way])
+        if any(step["track"] not in tracks for step in way):
+            raise vol.Invalid("a step belongs to lamps that do not exist")
+    if "off" in moment and moment["plays"] != "room":
+        raise vol.Invalid("only the light of a room has a way off")
+    return moment
+
+
+MOMENT = vol.All(
+    {
+        vol.Required("id"): ID,
+        vol.Required("name"): NAME,
+        vol.Required("icon"): _text(80),
+        vol.Required("room"): ID,
+        vol.Required("plays"): vol.In(("room", "button")),
+        vol.Required("tracks"): vol.All(
+            [{vol.Required("id"): ID, vol.Required("name"): NAME, vol.Required("lamps"): IDS}],
+            vol.Length(max=MOST_TRACKS),
+        ),
+        vol.Required("on"): STEPS,
+        vol.Optional("off"): STEPS,
+        vol.Required("looks"): {vol.Required("all"): LOOK, **{vol.Optional(phase): LOOK for phase in PHASES}},
+    },
+    _moment,
+)
+
+
+def _moments(moments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    _unique([moment["id"] for moment in moments])
+    _unique([moment["room"] for moment in moments if moment["plays"] == "room"])
+    return moments
+
+
 OPTIONS = {
     vol.Required("motion"): {
         vol.Required("rooms"): IDS,
@@ -103,6 +189,7 @@ OPTIONS = {
         vol.Required("robot"): bool,
         vol.Required("calm"): _number(1, 240),
     },
+    vol.Required("choreo"): {vol.Required("moments"): vol.All([MOMENT], vol.Length(max=MOST_MOMENTS), _moments)},
     vol.Required("guests"): {
         vol.Required("rooms"): IDS,
         vol.Required("shared"): IDS,

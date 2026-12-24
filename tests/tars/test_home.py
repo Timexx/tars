@@ -24,6 +24,7 @@ from test_websocket import Panel, signed_in
 
 import custom_components.tars as integration
 from custom_components.tars import home, panel, services, websocket
+from custom_components.tars.hue import OWN
 from custom_components.tars.inventory import async_inventory
 from custom_components.tars.runtime import Tars
 
@@ -330,7 +331,7 @@ async def test_before_the_settings_and_without_tars(hass: HomeAssistant, tars: T
     empty = {
         "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "floors": [],
         "rooms": [], "devices": [], "modes": {}, "day": None, "light": None, "why": {}, "messages": [], "timers": {},
-        "wake": None, "air": {}, "band": None, "away": None, "guard": None,
+        "wake": None, "air": {}, "band": None, "away": None, "guard": None, "moments": [],
     }  # fmt: skip
     assert home.home_of(tars, hass, admin) == empty
     assert home.home_of(None, hass, admin) == empty
@@ -485,6 +486,18 @@ async def test_every_scene_finds_its_room(world: World, admin: User) -> None:
     said = json.dumps(document)
     for left_out in ("across", "mixed", "attic", "nowhere", "concealed", "disabled", "gone", "quiet"):
         assert f"scene.{left_out}" not in said, left_out
+
+
+async def test_what_tars_has_made_itself_is_no_scene_of_a_room(hass: HomeAssistant, world: World, admin: User) -> None:
+    """A light moment is shown as what it is, and the scenes TARS keeps on a Hue Bridge are nobody's."""
+    registry, lounge = er.async_get(hass), world.settings["rooms"][0]["id"]
+    for platform, unique, name in (("tars", "film", "tars_film"), ("hue", "kept", "tars_kept"), ("hue", "own", "one")):
+        entry = registry.async_get_or_create("scene", platform, unique, suggested_object_id=name)
+        registry.async_update_entity(entry.entity_id, area_id=lounge)
+        hass.states.async_set(entry.entity_id, "unknown", {"friendly_name": name})
+    hass.data.setdefault(OWN, set()).add("kept")
+    shown = [scene for scene, _, _ in scenes(world.of(admin), "Lounge")]
+    assert "scene.one" in shown and not {"scene.tars_film", "scene.tars_kept"} & set(shown)
 
 
 async def test_a_zone_covers_the_room_without_its_hidden_lamps(world: World, admin: User) -> None:

@@ -75,7 +75,9 @@ watching, what has moved, and when the home looks lived in.
 **Rooms.** All rooms by floor. A card has the name, what is on, a switch and brightness: the card itself is the slider,
 its filling is the brightness in the colour of the light. A tap opens the room.
 
-**A room.** Scenes in a row. Lamps by group ("Sofa corner"), each a tile with the same slider. A tap marks a lamp, several
+**A room.** Light moments first, then scenes, in one row on a phone and in two with more space. A moment that takes a while shows until when, with a
+line that ebbs away. The switch of a room with a light moment of its own plays it: the switch shows at once where the light is going, the tiles
+light up one after the other as the lamps do. If the moment can't be played, the lamps go on the usual way. Lamps by group ("Sofa corner"), each a tile with the same slider. A tap marks a lamp, several
 can be marked, the icon switches it. The dock at the bottom works on what is marked, or on the whole room: on and off,
 brightness, the colours used last, plus for a new one. A strip with several colours gets a wheel with one point per part.
 Then blinds, climate, other devices, the waking light in its room, and one line about what TARS does here by itself.
@@ -88,5 +90,18 @@ watches the air, a line shows what is good and where a whole day in this room wa
 
 **Technology.** What can't be reached, weak batteries, doors and windows, sockets and other devices. Administrators find
 the settings here.
+
+**The editor for light moments** (settings) is a workbench, made for up to thirty lamps in one room. On large windows nothing scrolls but the list of
+lamps: one line with the name and the way on or off, below it the room as a picture with its lamps where they are (they can be moved, and the picture can be
+hidden), one line of tools, and the rest of the window belongs to the list. Beside it what is chosen, with everything that can be changed.
+
+- **The list.** One narrow row for each group with its light over time, and one for each lamp when the group is open. With up to twelve lamps they are open from
+  the beginning. Its head and "All together" stay in sight.
+- **Order.** Lamps and groups are dragged by their name: a line shows where they go, the name on the pointer says into which group. Between two groups, or on
+  "New group", a new one begins. With a finger by the handle, with keys Alt and up or down. Rows slide to their new place.
+- **Several at once.** Shift or Ctrl and a click. What is changed then holds for all of them, and they are dragged together.
+- **Groups by hand.** "New group" at the end of the list: tap the lamps, in the list or in the picture, give it a name. The groups a room has in the settings are
+  a short cut. "Split up" puts every lamp on its own, "Join" makes one of two, the name is changed where it stands. Times are never lost by any of it.
+- Everything is saved at once and can be taken back. On phones the picture stays on top and the list is as long as it is.
 
 **House mode.** The button beside the main button. Only modes this home uses.

@@ -1,7 +1,9 @@
 // Design preview: the real assistant and settings with a played Home Assistant around them.
+import type { Paired } from "../src/core/bridge";
 import { aiText, readAnswer } from "../src/core/ai";
 import "@fontsource-variable/geist/wght.css";
 import { LitElement, css, html, nothing } from "lit";
+import { fitting } from "../src/core/compose";
 import { knownRooms, suggest, type Lang, type Settings } from "../src/core/model";
 import { Store } from "../src/core/store";
 import { say } from "../src/core/texts";
@@ -52,7 +54,7 @@ class Preview extends LitElement {
     const inv = inventory(home, this.lang);
     const s = suggest(inv, this.lang);
     // straight into the home: with everything it can do by itself
-    if (view === "home") for (const f of ["evening", "follow", "simulation", "guard"] as const) s.features[f] = true;
+    if (view === "home" || view === "settings") for (const f of ["evening", "follow", "simulation", "guard", "choreo"] as const) s.features[f] = true;
     this.store = new Store(inv, s, { page: "language", done: false }, (x) => this.saved(x));
     if (view === "home") this.enter(); else this.view = view;
     this.requestUpdate();
@@ -77,11 +79,20 @@ class Preview extends LitElement {
       const s = suggest(this.store.inv, this.store.s.language), rooms = s.rooms.length ? s.rooms : [{ id: "x", name: say(s.language)("type.living") }];
       return `tars: 1\n${rooms.map((r, i) => `${r.name} = ${[...this.store.inv.devices.filter((d) => (r.id === "x" ? d.kind === "light" : s.devices[d.id].room === r.id)), ...(i === 0 ? this.store.inv.devices.filter((d) => !s.devices[d.id].room && r.id !== "x") : [])].map((d) => d.id).join(", ")}`).join("\n")}\nend`;
     },
-    pairBridge: () => { let done!: (ok: boolean) => void; const pressed = new Promise<boolean>((r) => (done = r)); return { pressed, cancel: () => done(false), press: () => {
-      // the invented bridge brings its lamps and rooms along
-      if (!this.store.inv.hue) { this.bridge = true; Object.assign(this.store.inv, inventory(this.home, this.store.s.language, true)); }
-      done(true);
-    } }; },
+    pairBridge: (left) => {
+      let end!: (how: Paired) => void, seconds = 30;
+      const done = new Promise<Paired>((r) => (end = r)), clock = setInterval(() => { if (--seconds > 0) left(seconds); else stop("late"); }, 1000), stop = (how: Paired) => { clearInterval(clock); end(how); };
+      return { done, cancel: () => stop("off"), press: () => {
+        // the invented bridge brings its lamps and rooms along
+        if (!this.store.inv.hue) { this.bridge = true; Object.assign(this.store.inv, inventory(this.home, this.store.s.language, true)); }
+        stop("paired");
+      } };
+    },
+    unpairBridge: async () => true,
+    live: {
+      play: async () => true, back: async () => true,
+      look: async (lamps) => Object.fromEntries(lamps.map((l, i) => { const can = this.store.inv.devices.find((d) => d.id === l)?.can; return [l, fitting(i % 3 === 0 ? { bri: 45, rgb: [255, 140, 58] } : { bri: 30 + i * 6, kelvin: 2400 }, can)]; })),
+    },
     testMessage: () => new Promise((r) => setTimeout(() => r(true), 500)),
     leave: () => { this.from = this.store.place.page === "ai" ? "samba" : "pause"; this.view = "ha"; },
   };
@@ -93,7 +104,10 @@ class Preview extends LitElement {
     if (q.get("lang")) this.lang = q.get("lang") as Lang;
     if (!home) return;
     this.path = q.get("path") ?? "";
-    this.begin(home, "home"); if (q.has("trouble")) this.enter(true);
+    this.begin(home, q.get("view") === "settings" ? "settings" : "home"); if (q.has("trouble")) this.enter(true);
+    // &page=moments&moment=arrive_living_room opens a page of the settings
+    const page = q.get("page");
+    if (page) void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page, moment: q.get("moment") ?? "" } })));
   }
   private start() {
     const card = (home: HomeId | "empty", i: IconName, title: string, sub: string, view: View = "setup") => html`<button class="r" @click=${() => this.begin(home, view)}><span class="disc on">${icon(i)}</span><span class="t"><b>${title}</b><small>${sub}</small></span>${icon("chevron")}</button>`;

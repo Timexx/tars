@@ -6,7 +6,7 @@ import asyncio
 import cmath
 import logging
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
@@ -67,6 +67,17 @@ def lamp_entity(hass: HomeAssistant, settings: Settings, lamp: str) -> str | Non
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class Order:
+    """What one lamp of `async_together` is asked to do. The fields are those of `async_switch`."""
+
+    on: bool
+    data: dict[str, Any] | None = None
+    follow: bool = False
+    share: int = 100
+    own: bool = False
+
+
 @dataclass(slots=True)
 class _Deed:
     """What TARS did last with a lamp."""
@@ -86,6 +97,13 @@ class _Deed:
     own: bool = True
     # how the lamp looked when it had arrived, for what was not asked for
     shown: State | None = None
+    # of the light of the day it gets so many percent of the brightness, and it may keep a colour of its own
+    share: int = 100
+    coloured: bool = False
+    # a person asked for it
+    hand: bool = False
+    # names a run of switches that belong together, so that whoever made them can tell whether the lamp is still theirs
+    ticket: str = ""
 
 
 class AutomaticLayer(Layer):
@@ -171,6 +189,19 @@ class AutomaticLayer(Layer):
         """Lamps that TARS switched on and that go with the light of the day."""
         return [lamp for lamp, deed in self._deeds.items() if deed.on and deed.own and deed.follow]
 
+    def mark(self, lamp: str) -> str:
+        """The ticket of what TARS did last with this lamp. Empty as soon as somebody else has changed it."""
+        return deed.ticket if (deed := self._deeds.get(lamp)) else ""
+
+    def light_share(self, lamp: str) -> tuple[int, bool]:
+        """What a lamp that goes with the day gets of it: percent of the brightness, and whether its colour stays."""
+        deed = self._deeds.get(lamp)
+        return (deed.share, deed.coloured) if deed else (100, False)
+
+    def by_person(self, lamp: str) -> bool:
+        """Whether the lamp is on because a person asked TARS for it."""
+        return (deed := self._deeds.get(lamp)) is not None and deed.on and deed.own and deed.hand
+
     async def async_switch(
         self,
         lamps: list[str],
@@ -180,15 +211,59 @@ class AutomaticLayer(Layer):
         *,
         urgent: bool = False,
         follow: bool = False,
+        by: Context | None = None,
+        share: int = 100,
+        own: bool = False,
+        ticket: str | None = None,
     ) -> list[str]:
         """Switch what may be switched and return it. `urgent` ignores a hold. `follow`: from now on the lamps go with
-        the light of the day. `data` may hold LIGHT_VALUES and `transition` in seconds.
+        the light of the day, with `share` percent of its brightness, and with `own` they keep their colour. `by`: the
+        context of the person behind it. `data` may hold LIGHT_VALUES and `transition` in seconds. `ticket`: see `mark`.
         """
         wanted: dict[str, str] = {}
         for lamp in dict.fromkeys(lamps):
             if entity_id := self._may_switch(lamp, urgent):
                 wanted[lamp] = entity_id
-        return await self._async_do(wanted, on, reason, data, follow=follow) if wanted else []
+        if not wanted:
+            return []
+        order = Order(on, data, follow, share, own)
+        return await self._async_do(wanted, order, reason, by=by, ticket=ticket)
+
+    async def async_together(
+        self,
+        orders: Mapping[str, Order],
+        reason: str,
+        how: Callable[[], Awaitable[bool]],
+        *,
+        urgent: bool = False,
+        by: Context | None = None,
+        ticket: str | None = None,
+    ) -> bool:
+        """For lamps that one message sets going: the same checks, the same memory and the same event, but `how` does
+        the switching. All of them or none: if one may not be switched, or `how` fails, nothing has been switched and
+        nothing is remembered.
+        """
+        wanted: dict[str, str] = {}
+        for lamp in orders:
+            if not (entity_id := self._may_switch(lamp, urgent)):
+                return False
+            wanted[lamp] = entity_id
+        if not wanted:
+            return False
+        context = _context(by)
+        before, deeds = self._note(wanted, orders, reason, context, hand=by is not None, ticket=ticket)
+        for on in (True, False):
+            if entity_ids := [entity_id for lamp, entity_id in wanted.items() if orders[lamp].on == on]:
+                self._sign(entity_ids, on, reason, context)
+        try:
+            done = await how()
+        except Exception as error:  # whatever it raises, the caller still has the normal way
+            _LOGGER.warning("Switching %d lamps together failed: %s", len(wanted), type(error).__name__)
+            done = False
+        if not done:
+            self._take_back(before, deeds, ())
+        self.async_tell()
+        return done
 
     async def async_adjust(self, lamps: list[str], data: dict[str, Any], *, held: bool = False) -> list[str]:
         """Take lamps that are on through the day. Who switched them on, when and why stays as it is.
@@ -198,7 +273,8 @@ class AutomaticLayer(Layer):
         for lamp in dict.fromkeys(lamps):
             if (entity_id := self._may_switch(lamp, held)) and self.hass.states.is_state(entity_id, STATE_ON):
                 wanted[lamp] = entity_id
-        return await self._async_do(wanted, True, "follow", data, adjust=True) if wanted else []
+        order = Order(True, data)
+        return await self._async_do(wanted, order, "follow", adjust=True) if wanted else []
 
     async def async_end(self, device: str, reason: str) -> bool:
         """Switch off a device that is no lamp. Only what the person has chosen for the timer."""
@@ -231,55 +307,73 @@ class AutomaticLayer(Layer):
     async def _async_do(
         self,
         wanted: dict[str, str],
-        on: bool,
+        order: Order,
         reason: str,
-        data: dict[str, Any] | None,
         *,
-        follow: bool = False,
         adjust: bool = False,
+        by: Context | None = None,
+        ticket: str | None = None,
     ) -> list[str]:
-        context = Context()
-        at = dt_util.utcnow().isoformat()
-        asked = {key: data[key] for key in LIGHT_VALUES if data.get(key) is not None} if on and data else {}
-        fade = data.get("transition") if data else None
-        if fade is None:
-            fade = FADE_ON if on else FADE_OFF
-        fading = self.hass.loop.time() + fade + ECHO
-        before: dict[str, _Deed | None] = {}
-        deeds: dict[str, _Deed] = {}
-        # noted before the call: the lamps report their new state while it is still running
-        for lamp, entity_id in wanted.items():
-            before[lamp] = old = self._deeds.get(lamp)
-            contexts = (context.id, *(old.contexts[:2] if old else ()))
-            was = self.hass.states.get(entity_id)
-            deed = _Deed(entity_id, on, reason, at, contexts, asked, was, fading, follow)
-            if adjust:
-                deed.own = old is not None and old.on and old.own
-                if old is not None and deed.own:
-                    deed.reason, deed.at, deed.follow = old.reason, old.at, old.follow
-            deeds[lamp] = deed
-            self._remember(lamp, deed)
-        self._save()
-
-        self._sign(list(wanted.values()), on, reason, context)
+        context = _context(by)
+        orders = dict.fromkeys(wanted, order)
+        before, deeds = self._note(wanted, orders, reason, context, adjust=adjust, hand=by is not None, ticket=ticket)
+        self._sign(list(wanted.values()), order.on, reason, context)
         domains: dict[str, dict[str, str]] = {}
         for lamp, entity_id in wanted.items():
             domains.setdefault(entity_id.partition(".")[0], {})[lamp] = entity_id
+        values = {**_asked(order), "transition": _fade(order)}
         results = await asyncio.gather(
-            *(
-                self._async_switch_domain(domain, group, on, {**asked, "transition": fade}, context)
-                for domain, group in domains.items()
-            )
+            *(self._async_switch_domain(domain, group, order.on, values, context) for domain, group in domains.items())
         )
         done = {lamp for result in results for lamp in result}
+        self._take_back(before, deeds, done)
+        self.async_tell()
+        return [lamp for lamp in wanted if lamp in done]
 
+    @callback
+    def _note(
+        self,
+        wanted: dict[str, str],
+        orders: Mapping[str, Order],
+        reason: str,
+        context: Context,
+        *,
+        adjust: bool = False,
+        hand: bool = False,
+        ticket: str | None = None,
+    ) -> tuple[dict[str, _Deed | None], dict[str, _Deed]]:
+        """Before the call: the lamps report their new state while it is running. Returns what was there before."""
+        at = dt_util.utcnow().isoformat()
+        before: dict[str, _Deed | None] = {}
+        deeds: dict[str, _Deed] = {}
+        for lamp, entity_id in wanted.items():
+            order = orders[lamp]
+            before[lamp] = old = self._deeds.get(lamp)
+            contexts = (context.id, *(old.contexts[:2] if old else ()))
+            was = self.hass.states.get(entity_id)
+            fading = self.hass.loop.time() + _fade(order) + ECHO
+            deed = _Deed(entity_id, order.on, reason, at, contexts, _asked(order), was, fading, order.follow)
+            deed.share, deed.coloured, deed.hand = order.share, order.own, hand
+            deed.ticket = ticket or context.id
+            if adjust:
+                # taking a lamp through the day changes neither who switched it on nor whose it is
+                deed.own = old is not None and old.on and old.own
+                deed.ticket = old.ticket if old else ""
+                if old is not None and deed.own:
+                    deed.reason, deed.at, deed.follow = old.reason, old.at, old.follow
+                    deed.share, deed.coloured, deed.hand = old.share, old.coloured, old.hand
+            deeds[lamp] = deed
+            self._remember(lamp, deed)
+        self._save()
+        return before, deeds
+
+    @callback
+    def _take_back(self, before: dict[str, _Deed | None], deeds: dict[str, _Deed], done: Collection[str]) -> None:
         for lamp, deed in deeds.items():
             # still ours means nobody touched it while the call was running
             if lamp not in done and self._deeds.get(lamp) is deed:
                 self._remember(lamp, before[lamp])
                 self._save()
-        self.async_tell()
-        return [lamp for lamp in wanted if lamp in done]
 
     def _may_switch(self, lamp: str, urgent: bool) -> str | None:
         """The entity to switch, or None if anything speaks against it."""
@@ -346,7 +440,7 @@ class AutomaticLayer(Layer):
         if new is not None and new is deed.was:
             return  # what made TARS switch it. The answer is still to come.
         if new is not None:
-            if old is not None and _seen(old) == _seen(new):
+            if old is not None and seen(old) == seen(new):
                 return
             if new.state in NOTHING:
                 self.async_tell()
@@ -375,6 +469,10 @@ class AutomaticLayer(Layer):
                 "asked": deed.asked,
                 "follow": deed.follow,
                 "own": deed.own,
+                "share": deed.share,
+                "coloured": deed.coloured,
+                "hand": deed.hand,
+                "ticket": deed.ticket,
             }
             for lamp, deed in self._deeds.items()
         }
@@ -398,6 +496,10 @@ class AutomaticLayer(Layer):
         self._ran[context.id] = who
         if len(self._ran) > RUNS:
             del self._ran[next(iter(self._ran))]
+
+    def behind(self, context: Context) -> Who | None:
+        """Who is behind the automation or script this context comes from. None if it is not known to come from one."""
+        return self._ran.get(context.id) or self._ran.get(context.parent_id or "")
 
     @callback
     def who(self, lamp: str, old: State | None, new: State | None) -> Who:
@@ -469,6 +571,23 @@ class AutomaticLayer(Layer):
         return self.hass.loop.time() < deed.fading
 
 
+def _context(by: Context | None) -> Context:
+    """A new one for every call. With a person behind it, history shows who it was."""
+    return Context() if by is None else Context(user_id=by.user_id, parent_id=by.id)
+
+
+def _asked(order: Order) -> dict[str, Any]:
+    """The light an order asks for."""
+    data = order.data or {}
+    return {key: data[key] for key in LIGHT_VALUES if data.get(key) is not None} if order.on else {}
+
+
+def _fade(order: Order) -> float:
+    if (fade := (order.data or {}).get("transition")) is None:
+        fade = FADE_ON if order.on else FADE_OFF
+    return fade
+
+
 def _dimmer(state: State, was: State | None) -> bool:
     level, before = state.attributes.get("brightness"), was.attributes.get("brightness") if was else None
     return level is not None and before is not None and level <= before
@@ -480,5 +599,6 @@ def near(one: Sequence[float], other: Sequence[float]) -> bool:
     return abs(points[0] - points[1]) <= ECHO_COLOUR
 
 
-def _seen(state: State) -> tuple[Any, ...]:
+def seen(state: State) -> tuple[Any, ...]:
+    """What somebody sees of a lamp, to compare two states."""
     return (state.state, *(state.attributes.get(key) for key in SEEN))

@@ -290,6 +290,27 @@ async def test_does_more_and_names_it(house: House) -> None:
     assert entry["match"] == {"by": "phase", "phase": "night"}
 
 
+@pytest.mark.parametrize(
+    "actions",
+    [
+        [{"action": "tars.play", "data": {"room": "living_room"}}],
+        [{"action": "tars.play", "data": {"moment": "Film night"}}],
+        [{"action": "scene.turn_on", "target": {"entity_id": "scene.tars_film_night"}}],
+        [{"scene": "scene.tars_film_night"}],
+    ],
+)
+async def test_a_light_moment_of_tars_competes_with_nothing(house: House, actions: list) -> None:
+    house.add("scene.tars_film_night", platform="tars")
+    assert await house.one(automation(MOTION, actions=actions)) is None
+
+
+async def test_a_light_moment_beside_a_lamp_is_something_more(house: House) -> None:
+    house.add("scene.tars_film_night", platform="tars")
+    moment = {"action": "scene.turn_on", "target": {"entity_id": "scene.tars_film_night"}}
+    entry = await house.one(automation(MOTION, actions=[moment, on("light.hallway")]))
+    assert entry["verdict"] == "more" and entry["lamps"] == ["light.hallway"]
+
+
 async def test_a_message_goes_to_the_person(house: House) -> None:
     entry = MockEntry(house.hass, "mobile_app", {})
     device = dr.async_get(house.hass).async_get_or_create(

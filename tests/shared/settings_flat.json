@@ -255,6 +255,9 @@
    "robot": false,
    "calm": 10
   },
+  "choreo": {
+   "moments": []
+  },
   "guests": {
    "rooms": [],
    "shared": [],

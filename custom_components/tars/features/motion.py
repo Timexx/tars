@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from homeassistant.const import ATTR_ENTITY_ID, EVENT_STATE_CHANGED, STATE_OFF, STATE_ON
 from homeassistant.core import Event, State, callback
@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from . import Feature, Finding
 from .by_hand import SETTLE
+from .choreo import Choreo
 
 MEMORY: Final = "motion"
 SENSORS: Final = ("motion", "presence")
@@ -101,6 +102,10 @@ class Motion(Feature):
     def _is_on(self, lamp: str) -> bool:
         return (state := self.things.state(lamp)) is not None and state.state == STATE_ON
 
+    @property
+    def _choreo(self) -> Choreo:
+        return cast(Choreo, self.tars.features["choreo"])
+
     # ------------------------------------------------------------------ what there is to do
 
     def async_review(self) -> None:
@@ -162,10 +167,15 @@ class Motion(Feature):
     def _arrived(self, room: str) -> None:
         if self.tars.hold.is_held(room) or self._asleep(room) or self._just_used(room):
             return
-        lamps = self._own_lamps(room)
-        if any(self._is_on(lamp) for lamp in lamps) or not self._is_dark(room):
+        lamps, choreo = self._own_lamps(room), self._choreo
+        # a lamp that a light moment is just switching off counts as dark already
+        if any(self._is_on(lamp) and not choreo.going_out(lamp) for lamp in lamps) or not self._is_dark(room):
             return
-        if light := self.tars.day.light:
+        if choreo.coming_on(room):
+            return  # its first lamp may still be to come, and it must not begin anew with every step
+        light = self.tars.day.light
+        # what the light moment of the room takes care of is left to it
+        if light and (lamps := choreo.room(room, True, reason="motion", lamps=lamps)):
             data = {"brightness_pct": light.level, "color_temp_kelvin": light.kelvin}
             self.do(self.tars.automatic.async_switch(lamps, True, "motion", data, follow=True))
 
@@ -228,7 +238,8 @@ class Motion(Feature):
         answering = [state for state in sensors if state.state in (STATE_ON, STATE_OFF)]
         if any(state.state == STATE_ON for state in answering):
             return None
-        lamps = [lamp for lamp in self._own_lamps(room) if self._is_on(lamp)]
+        choreo = self._choreo
+        lamps = [lamp for lamp in self._own_lamps(room) if self._is_on(lamp) and not choreo.going_out(lamp)]
         if not answering:
             lamps = [lamp for lamp in lamps if self.tars.automatic.is_on_for(lamp, "motion")]
         if not lamps:
@@ -257,5 +268,5 @@ class Motion(Feature):
             self._plan(room)
         elif self._just_used(room):
             self.after(f"off {room}", SETTLE, partial(self._leave, room))
-        else:
-            self.do(self.tars.automatic.async_switch(due[1], False, "motion"))
+        elif lamps := self._choreo.room(room, False, reason="motion", lamps=due[1]):
+            self.do(self.tars.automatic.async_switch(lamps, False, "motion"))

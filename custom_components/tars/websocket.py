@@ -13,10 +13,12 @@ from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
 from .backup import async_backup
-from .const import DOMAIN
+from .const import DOMAIN, PHASES
+from .features.choreo import Choreo
 from .inventory import async_inventory
 from .names import name
 from .runtime import Tars
+from .settings import LONGEST, MOMENT
 from .store import ConflictError
 
 _LOGGER = logging.getLogger(__name__)
@@ -24,6 +26,7 @@ CONFLICT = "conflict"
 INVALID = "invalid_settings"
 NOT_SAVED = "not_saved"
 PAGE = vol.All(str, vol.Match(r"^[a-z]{2,20}(:[a-z]{2,20})?\Z"))
+LAMPS = vol.All([vol.All(str, vol.Length(min=1, max=255))], vol.Length(max=500))
 
 
 def _tars(hass: HomeAssistant) -> Tars:
@@ -216,7 +219,61 @@ async def ws_test_message(hass: HomeAssistant, connection: websocket_api.ActiveC
     connection.send_result(msg["id"], result)
 
 
+def _choreo(hass: HomeAssistant) -> Choreo:
+    choreo = _tars(hass).features["choreo"]
+    assert isinstance(choreo, Choreo)
+    return choreo
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "tars/moment/try",
+        vol.Required("moment"): dict,
+        vol.Required("on"): bool,
+        # milliseconds
+        vol.Optional("from", default=0): vol.All(vol.Any(int, float), vol.Range(min=0, max=LONGEST)),
+        vol.Optional("phase"): vol.In(PHASES),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_moment_try(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Play what is in the editor right now, saved or not."""
+    choreo = _choreo(hass)
+    try:
+        moment = MOMENT(msg["moment"])
+    except vol.Invalid as error:
+        # only where, never what, as with the settings
+        _LOGGER.warning("Light moment refused at %s", "/".join(str(part) for part in error.path[:2]) or "the top")
+        connection.send_error(msg["id"], INVALID, "The light moment does not fit together")
+        return
+    if choreo.try_out(moment, msg["on"], msg["from"], connection.context(msg), msg.get("phase")):
+        connection.send_result(msg["id"])
+    else:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "There is nothing to play right now")
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/moment/back"})
+@websocket_api.require_admin
+@callback
+def ws_moment_back(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The lamps as they were before the first try."""
+    _choreo(hass).back(connection.context(msg))
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/moment/look", vol.Required("lamps"): LAMPS})
+@websocket_api.require_admin
+@callback
+def ws_moment_look(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """How these lamps look right now, as goals of a moment."""
+    connection.send_result(msg["id"], _choreo(hass).look(msg["lamps"]))
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    for command in (ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_replace, ws_blink, ws_test_message):
+    for command in (
+        ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_replace, ws_blink, ws_test_message,
+        ws_moment_try, ws_moment_back, ws_moment_look,
+    ):  # fmt: skip
         websocket_api.async_register_command(hass, command)

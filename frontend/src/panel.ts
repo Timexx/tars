@@ -2,6 +2,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { navigate } from "./app";
 import { aiText, readAnswer } from "./core/ai";
+import { pair } from "./core/bridge";
 import type { Lang } from "./core/model";
 import { Sync, type Connection, type News } from "./core/sync";
 import { say } from "./core/texts";
@@ -50,15 +51,23 @@ export class TarsPanel extends LitElement {
     openAiAccess: async () => false,
     aiText: (copy) => aiText(this.sync!.store.inv, this.sync!.store.s, copy),
     readAnswer: (text) => readAnswer(this.sync!.store.inv, this.sync!.store.s, text),
-    pairBridge: () => ({ pressed: Promise.resolve(false), cancel: () => {} }),
+    pairBridge: (left) => pair(this.hass!.connection, left),
+    unpairBridge: () => this.asks({ type: "tars/hue/unpair" }),
+    bridge: () => this.hass!.connection.sendMessagePromise({ type: "tars/hue/state" }),
     testMessage: async () => { await this.sync!.settled(); const r = await this.hass!.connection.sendMessagePromise<{ sent: string[]; failed: string[] }>({ type: "tars/test_message" }).catch(() => ({ sent: [], failed: [] })); return r.sent.length > 0; },
     start: async () => {
       if (!(await this.sync!.settled())) return "failed";
       try { await this.hass!.connection.sendMessagePromise({ type: "tars/start" }); return "ok"; } catch (e) { return (e as { code?: string })?.code === "backup_failed" ? "backup" : "failed"; }
     },
     tryAgain: (found) => this.hass!.connection.sendMessagePromise<{ ok: boolean }>({ type: "tars/replace", found }).then((r) => r.ok, () => false),
+    live: {
+      play: (moment, on, from, phase) => this.asks({ type: "tars/moment/try", moment, on, from, ...(phase ? { phase } : {}) }),
+      back: () => this.asks({ type: "tars/moment/back" }),
+      look: (lamps) => this.hass!.connection.sendMessagePromise({ type: "tars/moment/look", lamps }),
+    },
     leave: () => this.leave(),
   };
+  private asks(message: { type: string; [key: string]: unknown }) { return this.hass!.connection.sendMessagePromise(message).then(() => true, () => false); }
   render() {
     const t = say(this.tongue), v = this._view, store = this.sync?.store;
     return html`${v === "wait" ? html`<div class="mid" role="status"><i class="spin"></i><p>${t("panel.wait")}</p></div>` : v === "problem" ? html`<div class="mid"><h1 class="h">${t("panel.problem")}</h1><p class="lead">${t("panel.problem.sub")}</p><button class="btn pri" @click=${() => { this.sync?.close(); this.sync = undefined; this._view = "wait"; }}>${t("panel.again")}</button></div>`

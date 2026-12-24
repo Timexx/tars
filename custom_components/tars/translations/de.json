@@ -60,6 +60,12 @@
     },
     "mode_not_chosen": {
       "message": "Dieser Modus ist in den Einstellungen von TARS ausgeschaltet: {mode}."
+    },
+    "unknown_moment": {
+      "message": "TARS kennt keinen Lichtmoment namens {moment}."
+    },
+    "moments_off": {
+      "message": "Lichtmomente sind in den Einstellungen von TARS ausgeschaltet."
     }
   },
   "selector": {
@@ -127,6 +133,24 @@
         "tag": {
           "name": "Ersetzt",
           "description": "Eine neue Meldung mit demselben Wort ersetzt die alte."
+        }
+      }
+    },
+    "play": {
+      "name": "Lichtmoment abspielen",
+      "description": "Die Lampen gehen Gruppe für Gruppe an, jede mit ihrem eigenen Licht.",
+      "fields": {
+        "moment": {
+          "name": "Lichtmoment",
+          "description": "Sein Name in TARS. Entweder diesen oder einen Raum angeben."
+        },
+        "room": {
+          "name": "Räume",
+          "description": "Das ganze Licht dieser Räume, mit ihrem Lichtmoment, falls sie einen haben."
+        },
+        "on": {
+          "name": "An",
+          "description": "Ausgeschaltet geht das Licht aus."
         }
       }
     }

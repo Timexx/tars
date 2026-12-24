@@ -7,7 +7,7 @@ import { bloom, flow, motion } from "../ui/motion";
 import { style } from "../ui/style";
 import type { Ctx } from "./ctx";
 import { drag, stepOf } from "./drag";
-import { dimmer, grid, percent, tiles, toggleRoom } from "./parts";
+import { dimmer, grid, isLit, percent, tiles, toggleRoom } from "./parts";
 
 export class TarsRoomCard extends LitElement {
   static properties = { ctx: { attribute: false }, room: { attribute: false } };
@@ -24,13 +24,15 @@ export class TarsRoomCard extends LitElement {
   }
   render() {
     const { t } = this.ctx, r = this.room, now = this.now(), on = now.on > 0, gone = now.lamps.length > 0 && !now.reach;
+    // the switch is where the room is on its way to, the tile shows what is really lit
+    const lit = now.lamps.some((l) => isLit(this.ctx, l.d));
     const sub = !now.lamps.length ? t("room.nolamp") : gone ? t("room.gone") : on ? `${t(now.on === 1 ? "room.on.1" : "room.on.n", now.on)}${now.dims ? ` · ${percent(now.level)}` : ""}` : t("room.off");
     return html`<div class="tile ${on ? "on" : ""} ${now.dims ? "dims" : ""}" style="--k:${now.level / 100};${flow(`room:${r.id}`, now.colors)}" @pointerdown=${this.down} @click=${() => this.ctx.go(`room/${r.id}`, this)}>
       <i class="fill"></i><i class="grip"></i>
       ${now.dims ? html`<span class="cover" role="slider" tabindex="0" aria-label=${t("room.dim", r.name)} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${now.level} aria-valuetext=${sub} @keydown=${this.key}></span>` : nothing}
       <span class="disc">${roomIcon(r.icon)}</span><button class="t" @click=${(e: Event) => { e.stopPropagation(); this.ctx.go(`room/${r.id}`, this); }}><b>${r.name}</b><small class="num">${sub}</small></button>
       ${r.hold ? html`<span class="held" title=${t("room.auto.paused")}>${icon("hand", 18)}</span>` : nothing}
-      ${now.reach ? html`<button class="swb" role="switch" aria-checked=${on} aria-label=${t("room.switch", r.name)} @pointerdown=${(e: Event) => e.stopPropagation()} @click=${(e: Event) => { e.stopPropagation(); if (!on) bloom(this.renderRoot.querySelector(".disc")); toggleRoom(this.ctx, r); }}><i class="sw"></i></button>` : nothing}</div>`;
+      ${now.reach ? html`<button class="swb" role="switch" aria-checked=${lit} aria-label=${t("room.switch", r.name)} @pointerdown=${(e: Event) => e.stopPropagation()} @click=${(e: Event) => { e.stopPropagation(); if (!lit) bloom(this.renderRoot.querySelector(".disc")); toggleRoom(this.ctx, r); }}><i class="sw"></i></button>` : nothing}</div>`;
   }
   static styles = [style, tiles, css`
     :host { display: grid; } .tile { min-height: 76px; border-radius: 22px; } .cover, .disc { pointer-events: none; } button.t { position: relative; padding: 6px 0; } .held { color: var(--dim); position: relative; }

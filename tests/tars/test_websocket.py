@@ -29,6 +29,9 @@ VALID: dict[str, dict[str, Any]] = {
     "tars/replace": {"found": "automation.demo"},
     "tars/blink": {"devices": ["light.demo"]},
     "tars/test_message": {},
+    "tars/moment/try": {"moment": {}, "on": True},
+    "tars/moment/back": {},
+    "tars/moment/look": {"lamps": ["demo"]},
 }
 
 

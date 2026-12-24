@@ -20,6 +20,7 @@ from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .const import DOMAIN
+from .hue import OWN
 
 # the only domains that can be without a registry entry and still matter
 UNREGISTERED = (
@@ -351,10 +352,13 @@ class Reader:
         return groups
 
     def groups(self, groups: dict[str, tuple[Item, list[str]]]) -> list[dict[str, Any]]:
+        ours = self.hass.data.get(OWN, ())  # the zones TARS keeps on the bridge are no rooms of anybody
         order = {device["id"]: number for number, device in enumerate(self.found)}
         area_of_device = {device["id"]: device.get("area") for device in self.found}
         result: list[tuple[Place, dict[str, Any]]] = []
         for entity_id, (item, direct) in groups.items():
+            if item.platform == "hue" and item.entry and item.entry.unique_id in ours:
+                continue
             members: set[str] = set()
             seen = {entity_id}
             waiting = list(direct)

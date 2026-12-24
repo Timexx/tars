@@ -22,6 +22,7 @@ from test_websocket import Panel
 from custom_components.tars import home
 
 TIMER, WAKE, GUARD = f"{home.HOME}/timer", f"{home.HOME}/wake", f"{home.HOME}/guard"
+MOMENT = f"{home.HOME}/moment"
 AWAY = "switch.tars_away"
 
 
@@ -247,8 +248,114 @@ async def test_both_sides_know_everything_tars_does_by_itself(living: Living, cl
     assert {field for field in shape.declared - shape.seen if field.startswith(mine)} == set()
 
 
+# ---------------------------------------------------------------- light moments
+
+
+def _moment(key: str, plays: str, room: str, *lamps: str, at: int = 0) -> dict[str, Any]:
+    return {
+        "id": key, "name": key.capitalize(), "icon": "film", "room": room, "plays": plays,
+        "tracks": [{"id": "t", "name": "Lamps", "lamps": list(lamps)}],
+        "on": [{"id": "s", "track": "t", "at": at, "len": 20_000, "to": {"bri": 40}}],
+        "looks": {"all": {}},
+    }  # fmt: skip
+
+
+@pytest_asyncio.fixture
+async def stage(living: Living) -> str:
+    """A room with a moment of its own and one to ask for, and a room without any."""
+    lounge, study = (room["id"] for room in living.settings["rooms"][:2])
+    sofa, shelf, desk = living.lamp("sofa", lounge), living.lamp("shelf", lounge), living.lamp("desk", study)
+    living.lamp("spot", lounge)
+    living.settings["options"]["choreo"]["moments"] = [
+        _moment("arrive", "room", lounge, sofa),
+        _moment("film", "button", lounge, sofa, shelf),
+        _moment("work", "button", study, desk, at=5_000),
+    ]
+    await living.open("choreo")
+    return lounge
+
+
+async def test_playing_a_moment(living: Living, clock: Clock, stage: str) -> None:
+    page = await living.person(living.entity("sofa"), living.entity("shelf"))
+    assert await page.ask(MOMENT, moment="film") is None
+    assert living.lit() == {"sofa", "shelf"}
+    assert living.contexts[0].user_id == page.connection.user.id
+    shape, document = Shape(), living.of(page.connection.user)
+    shape.fits(document, "Home", "Home")
+    assert [found["id"] for found in document["moments"]] == ["arrive", "film"]
+    assert document["moments"][1]["now"] and document["moments"][1]["until"]
+    assert not {field for field in shape.declared - shape.seen if field.startswith("HomeMoment")}
+
+
+async def test_the_switch_of_a_room(living: Living, stage: str) -> None:
+    page = await living.person()
+    assert await page.ask(MOMENT, room=stage, on=True) is None
+    assert living.lit() == {"sofa"}  # its moment says what the room looks like
+    living.calls.clear()
+    assert await page.ask(MOMENT, room=stage, on=False) is None
+    assert living.lit() == set()
+    assert sorted(name for _, _, names, _ in living.calls for name in names) == ["shelf", "sofa", "spot"]
+
+
+async def test_the_switch_of_a_room_without_a_moment(living: Living, stage: str) -> None:
+    study = living.settings["rooms"][1]["id"]
+    page = await living.person()
+    assert await page.ask(MOMENT, room=study, on=True) is None
+    assert living.lit() == {"desk"} and living.tars.automatic.following == [living.ids["desk"]]
+    assert await page.ask(MOMENT, room=study, on=False) is None
+    assert living.lit() == set()
+
+
+async def test_the_switch_of_a_room_while_moments_are_off(living: Living, stage: str) -> None:
+    living.settings["features"]["choreo"] = False
+    await living.save()
+    page = await living.person()
+    assert await page.ask(MOMENT, moment="film") == "not_found"
+    assert await page.ask(MOMENT, room=stage, on=True) is None
+    assert living.lit() == {"sofa", "shelf", "spot"}
+
+
+async def test_only_the_lamps_this_person_may_switch(living: Living, stage: str) -> None:
+    page = await living.person(living.entity("shelf"))
+    assert await page.ask(MOMENT, moment="film") is None
+    assert living.lit() == {"shelf"}
+    assert await page.ask(MOMENT, room=stage, on=True) is None
+    assert living.lit() == {"shelf"}  # the moment of the room has none of them: the plain way
+    assert await page.ask(MOMENT, room=stage, on=False) is None
+    assert living.lit() == set()
+    assert {name for _, _, names, _ in living.calls for name in names} == {"shelf"}
+
+
+@pytest.mark.parametrize("values", [{"moment": "film"}, {"room": "lounge", "on": True}])
+async def test_a_moment_needs_the_right_to_one_of_its_lamps(living: Living, stage: str, values: dict) -> None:
+    values = {**values, **({"room": stage} if "room" in values else {})}
+    lamps = [living.entity(name) for name in ("sofa", "shelf", "spot")]
+    for page in (await living.person(*lamps, control=False), await living.person(group=GROUP_ID_READ_ONLY)):
+        assert await page.ask(MOMENT, **values) == "unauthorized"
+    # for whoever may see none of it, there is no such thing
+    blind = await living.person(living.entity("desk"))
+    assert await blind.ask(MOMENT, **values) == "not_found"
+    assert living.calls == []
+
+
+@pytest.mark.parametrize(
+    "values",
+    [{}, {"moment": "film", "room": "x", "on": True}, {"room": "x"}, {"moment": "film", "on": True}],
+)
+async def test_one_of_the_two_and_nothing_else(living: Living, stage: str, values: dict) -> None:
+    assert await (await living.person()).ask(MOMENT, **values) == "invalid_format"
+    assert living.calls == []
+
+
+async def test_no_such_moment(living: Living, stage: str) -> None:
+    page = await living.person()
+    assert await page.ask(MOMENT, moment="nothing") == "not_found"
+    assert await page.ask(MOMENT, room="attic", on=True) == "not_found"
+
+
 ASKED: list[tuple[str, dict[str, Any]]] = [
     (TIMER, {"device": "box", "minutes": 30}), (WAKE, {"skip": True}), (GUARD, {"do": "good"}),
+    (MOMENT, {"moment": "film"}),
 ]  # fmt: skip
 
 

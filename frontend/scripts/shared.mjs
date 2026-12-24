@@ -1,4 +1,4 @@
-// Writes what both languages are checked against: curve.json, decisions.json and settings.json in tests/shared.
+// Writes what both languages are checked against: curve.json, decisions.json, moments.json and settings.json in tests/shared.
 // Only after a deliberate change, see tests/shared/README.md.
 import { writeFileSync } from "node:fs";
 import { createServer } from "vite";
@@ -39,5 +39,22 @@ for (let i = 0; i < 400; i++) {
   decisions.push({ found, moved: Object.fromEntries(Object.entries(devices).filter(([id, d]) => !same(d, start.devices[id]))), features, skip, options: { motion: { rooms: motion.rooms, without: motion.without }, wake: { lamps: wake.lamps }, evening: { on: evening.on, off: evening.off }, follow }, others, cover: found.map((f) => cover(home, s, f)), outcome: found.map((f) => outcome(home, s, f)), kept: [...keptLamps(home, s)].sort() });
 }
 writeFileSync(new URL("../../tests/shared/decisions.json", import.meta.url), `${JSON.stringify({ kinds, rooms: start.rooms.map((x) => x.id), devices: start.devices }).slice(0, -1)},"cases":[\n${decisions.map((c) => JSON.stringify(c)).join(",\n")}\n]}\n`);
+
+// light moments: proposals for every room, some of them changed at random, seen at random points in time
+const { resolve, value, lengthOf } = await vite.ssrLoadModule("/src/core/moment.ts"), { TEMPLATES, compose } = await vite.ssrLoadModule("/src/core/compose.ts"), { say } = await vite.ssrLoadModule("/src/core/texts.ts");
+const goal = () => some([{ off: true }, { day: 1 + rnd(200) }, { day: 1 + rnd(200), kelvin: 1000 + rnd(11000) }, { bri: 1 + rnd(100) }, { bri: 1 + rnd(100), kelvin: 1000 + rnd(11000) }, { bri: 1 + rnd(100), rgb: [rnd(256), rnd(256), rnd(256)] }]);
+const moments = [];
+for (const room of start.rooms) for (const kind of TEMPLATES) for (let i = 0; i < 4; i++) {
+  const m = { ...compose(kind, inv, start, room.id, say("en")), id: `m${moments.length}` }, all = m.tracks.flatMap((x) => x.lamps);
+  if (!all.length) continue;
+  if (i) {
+    for (const lamp of all) if (rnd(3) === 0) (m.looks[rnd(2) ? "all" : some(PHASES)] ??= {})[lamp] = goal();
+    for (let k = rnd(4); k > 0; k--) m.on.push({ id: `x${k}`, track: some(m.tracks).id, at: rnd(5000), len: some([0, rnd(3000)]), to: some(["look", "off", goal()]) });
+    if (m.plays === "room" && rnd(2)) m.off = m.tracks.map((x, n) => ({ id: `o${n}`, track: x.id, at: rnd(900), len: rnd(4000), to: rnd(4) ? "off" : goal() }));
+  }
+  const phase = some([...PHASES, undefined]), light = { level: 1 + rnd(100), kelvin: 1800 + rnd(4700) }, on = m.plays !== "room" || !!rnd(3), cues = resolve(m, on, phase, light), end = lengthOf(cues), before = some([{ on: false, level: 0 }, { on: true, level: 1 + rnd(100), kelvin: 2000 + rnd(4000) }, { on: true, level: 1 + rnd(100), rgb: [rnd(256), rnd(256), rnd(256)] }, { on: true, level: 1 + rnd(100) }]);
+  moments.push({ moment: m, on, phase: phase ?? null, light, before, cues, values: Array.from({ length: 6 }, () => ({ lamp: some(all), t: rnd(end + 200) })).map((v) => ({ ...v, now: value(cues, v.lamp, v.t, before) })) });
+}
+writeFileSync(new URL("../../tests/shared/moments.json", import.meta.url), `{"cases":[\n${moments.map((c) => JSON.stringify(c)).join(",\n")}\n]}\n`);
 await vite.close();
-console.log(cases.length, "lights,", decisions.length, "decisions");
+console.log(cases.length, "lights,", decisions.length, "decisions,", moments.length, "light moments");

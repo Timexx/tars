@@ -9,13 +9,13 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import home, panel, services, websocket
+from . import home, hue, panel, services, websocket
 from .const import DOMAIN
 from .runtime import Tars, TarsConfigEntry
 from .store import Memory, SettingsStore
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.SCENE, Platform.SENSOR, Platform.SWITCH]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -23,6 +23,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     services.async_register(hass)
     websocket.async_register(hass)
     home.async_register(hass)
+    hue.async_register(hass)
     return True
 
 
@@ -73,6 +74,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> Non
     """Switch on again what TARS had replaced, then leave nothing behind."""
     tars = await Tars.async_create(hass)
     panel.async_tell_lost(hass, tars.store, await tars.others.async_give_back())
+    await tars.hue.async_remove()
     await tars.memory.async_flush()
     await SettingsStore(hass).async_remove()
     await Memory(hass).async_remove()

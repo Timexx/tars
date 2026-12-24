@@ -14,6 +14,7 @@ and off. Whoever takes over from an automation ([takeover.md](takeover.md)) gets
 | `climate` | Room air | says when a room has been too damp or too dry for long |
 | `simulation` | Looks lived in | light at believable times while away |
 | `guard` | Watch over the house | says when something moves while away |
+| `choreo` | Light moments | lamps come on one group after the other, see [moments.md](moments.md) |
 
 Always there, without a switch: **by hand** (what people switch stays) and **leaving** (the light goes off after the
 last one has left).

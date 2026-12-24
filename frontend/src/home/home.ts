@@ -16,7 +16,7 @@ import type { Ctx } from "./ctx";
 import { deviceSub } from "./device";
 import { dismiss, messageCard, messageStyle } from "./messages";
 import "./overview";
-import { hm, lightOff, lightOn, percent } from "./parts";
+import { began, hm, isLit, lightOff, percent, switchRooms } from "./parts";
 import "./room";
 import "./rooms";
 import "./tech";
@@ -151,7 +151,7 @@ export class TarsHome extends LitElement {
     const air = [now.temperature !== undefined ? `${nf.format(now.temperature)}\u202f°` : "", now.humidity !== undefined ? percent(Math.round(now.humidity)) : ""].filter(Boolean);
     return html`<div class="lead2 cascade"><p class="eye">${room.name}</p><h1 tabindex="-1">${this.swap(!lamps.length ? t("room.say.none") : now.on === 0 ? t("room.say.off") : t(now.on === 1 ? "room.say.1" : "room.say.n", now.on))}</h1>
       <p class="line num">${air.length ? air.join(" · ") : now.on && now.dims ? percent(now.level) : "\u00a0"}</p>
-      ${now.reach ? html`<div class="acts">${now.on ? html`<button class="btn" @click=${() => lightOff(ctx, lamps, t("room.off.done", room.name))}>${icon("power", 20)}${t("room.turnoff")}</button>` : html`<button class="btn pri" @click=${() => void lightOn(ctx, lamps)}>${icon("power", 20)}${t("room.turnon")}</button>`}</div>` : nothing}</div>`;
+      ${now.reach ? html`<div class="acts">${lamps.some((d) => isLit(ctx, d)) ? html`<button class="btn" @click=${() => lightOff(ctx, lamps, t("room.off.done", room.name))}>${icon("power", 20)}${t("room.turnoff")}</button>` : html`<button class="btn pri" @click=${() => void switchRooms(ctx, lamps, true)}>${icon("power", 20)}${t("room.turnon")}</button>`}</div>` : nothing}</div>`;
   }
   private next(ctx: Ctx) {
     const list = ctx.home.day?.next.slice(0, 4) ?? [];
@@ -184,6 +184,8 @@ export class TarsHome extends LitElement {
   }
 
   render() {
+    // the line of a running moment begins when the page first hears of it, not when the room is opened
+    for (const m of this.home.moments) if (m.until) began(m);
     const home = this.home, states = this.hand.over(this.states), t = this.t, room = this.path.startsWith("room/") ? home.rooms.find((r) => r.id === this.path.slice(5)) : undefined;
     const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => (this._sheet = { is: "device", id }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings };
     const lamps = (room ? lampsOf(home, room.id) : home.devices.filter((d) => d.light)).map((d) => lampNow(d, states)).filter((l) => l.on), lit = [...new Set(lamps.flatMap((l) => l.colors))], sky = SKY[home.day?.phase ?? "day"], light = lit.length ? [lit[0], lit[Math.floor(lit.length / 2)] ?? lit[0]] : sky;

@@ -59,6 +59,8 @@ export interface Home {
   /** why a lamp is on or off, only as long as nobody touched it since */
   why: Record<string, { reason: string; on: boolean; at: string }>;
   messages: HomeMessage[];
+  /** light moments, see docs/moments.md: those that are the light of a room first */
+  moments: HomeMoment[];
   /** when a device goes off by itself, by device */
   timers: Record<string, string>;
   /** the next waking light. `at`: when it is fully bright · `skip`: it is left out once · `now`: it is getting brighter */
@@ -71,6 +73,21 @@ export interface Home {
   away: { gone: boolean; since: string; simulation?: { from: string; until: string } } | null;
   /** who watches over the house, and what has moved, the newest first */
   guard: { state: "waiting" | "watching"; since: string; seen: HomeSight[] } | null;
+}
+export interface HomeMoment {
+  id: string;
+  name: string;
+  icon: string;
+  room: string;
+  /** "room": the way the light of the room comes and goes · "button": when somebody taps it */
+  plays: "room" | "button";
+  /** when each lamp begins, in milliseconds, by device */
+  on: Record<string, number>;
+  off?: Record<string, number>;
+  /** it stands: nobody has changed one of its lamps since */
+  now?: boolean;
+  /** it takes longer than ten seconds and is running until then */
+  until?: string;
 }
 /** Something moved or opened while everybody was away. */
 export interface HomeSight { id: string; device: string; name: string; room?: string; at: string; until: string }

@@ -7,6 +7,8 @@ export type Call = (domain: string, service: string, data: Record<string, unknow
 const TRUST = 2600, PACE = 180;
 interface Wish { state?: string; attributes?: Record<string, unknown>; until: number }
 interface Slide { timer?: number; last: number; next?: () => void }
+/** On its way there, but not there yet: see `expect`. */
+interface Ahead { state: "on" | "off" }
 export interface LightWish { level?: number; tone?: Tone; effect?: string; white?: boolean }
 
 const said = (w: LightWish): Record<string, unknown> => ({
@@ -26,6 +28,7 @@ const shown = (a: Record<string, unknown>) => Object.fromEntries(LOOK.flatMap((k
 export class Hand {
   private wishes = new Map<string, Wish>();
   private slides = new Map<string, Slide>();
+  private ahead = new Map<string, Ahead>();
   private base: States = {};
   /** how each lamp was when it was last on. Home Assistant forgets that while a lamp is off. */
   private lit = new Map<string, Record<string, unknown>>();
@@ -48,15 +51,52 @@ export class Hand {
   }
   private wish(ids: string[], state: string | undefined, attributes?: Record<string, unknown>) {
     // the parts of a strip show a new colour at once, too
-    const colored = attributes && ("hs_color" in attributes || "color_temp_kelvin" in attributes);
+    const colored = attributes && ("hs_color" in attributes || "color_temp_kelvin" in attributes), made: [string, Wish][] = [];
     for (const id of colored ? ids.flatMap((id) => [id, ...((this.base[id]?.attributes.entity_id as string[] | undefined) ?? [])]) : ids) {
       const before = this.wishes.get(id) ?? (state === "on" && this.base[id]?.state === "off" ? { attributes: this.lit.get(id) } as Partial<Wish> : undefined);
-      this.wishes.set(id, { state: state ?? before?.state, attributes: { ...before?.attributes, ...attributes }, until: Date.now() + TRUST });
+      const next = { state: state ?? before?.state, attributes: { ...before?.attributes, ...attributes }, until: Date.now() + TRUST };
+      this.wishes.set(id, next); made.push([id, next]);
     }
+    // whoever touches it now has it: what was still to come does not happen on screen any more
+    this.forget(ids);
     clearTimeout(this.timer);
     this.timer = window.setTimeout(this.changed, TRUST + 20);
     this.changed();
+    return made;
   }
+  /** What somebody else is about to do with these, each after its own delay in milliseconds, such as a light moment. Nothing
+   *  is sent, the screen plays along: each counts as long as a tap, from its own start on. A hand on one of them in between
+   *  takes it out. The answer takes all of it back. */
+  expect(delays: Record<string, number>, state: "on" | "off", wish: LightWish = {}): () => void {
+    const live = Object.keys(delays).filter((id) => this.base[id] && this.base[id]!.state !== "unavailable");
+    const mine = new Map<string, Ahead>(), made: [string, Wish][] = [];
+    this.forget(live);
+    for (const [delay, group] of Map.groupBy(live, (id) => delays[id]!)) {
+      const start = (ids: string[]) => {
+        for (const [domain, same] of Map.groupBy(ids, domainOf)) made.push(...this.wish(same, state, state === "on" && domain === "light" ? seen(wish) : {}));
+        // a later start moves the common timer on, this one still ends on time
+        window.setTimeout(this.changed, TRUST + 20);
+      };
+      if (delay <= 0) { start(group); continue; }
+      for (const id of group) { const a = { state }; mine.set(id, a); this.ahead.set(id, a); }
+      // whoever was taken out in between, or is expected anew, is left alone
+      window.setTimeout(() => {
+        const still = group.filter((id) => this.ahead.get(id) === mine.get(id));
+        for (const id of still) this.ahead.delete(id);
+        if (still.length) start(still);
+      }, delay);
+    }
+    this.changed();
+    return () => {
+      for (const [id, a] of mine) if (this.ahead.get(id) === a) this.ahead.delete(id);
+      for (const [id, w] of made) if (this.wishes.get(id) === w) this.wishes.delete(id);
+      this.changed();
+    };
+  }
+  /** Where something is on its way to and has not arrived. A switch shows that at once. */
+  coming(id: string): "on" | "off" | undefined { return this.ahead.get(id)?.state; }
+  /** Somebody asked for something else: what was still to come is off. */
+  forget(ids: string[]) { for (const id of ids) this.ahead.delete(id); }
   /** Any action. `state` and `attributes` are what it will look like. */
   async do(service: string, ids: string[], data: Record<string, unknown> = {}, state?: string, attributes?: Record<string, unknown>): Promise<boolean> {
     const live = ids.filter((id) => this.base[id] && this.base[id]!.state !== "unavailable");

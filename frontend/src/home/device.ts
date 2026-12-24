@@ -237,7 +237,7 @@ const HVAC = ["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"];
 const WHY: Record<string, Key> = {
   "motion.on": "dev.why.motion.on", "motion.off": "dev.why.motion.off", "wake.on": "dev.why.wake", "timer.off": "dev.why.timer",
   "evening.on": "dev.why.evening.on", "night.off": "dev.why.evening.off", "away.off": "dev.why.away",
-  "simulation.on": "dev.why.simulation", "simulation.off": "dev.why.simulation",
+  "simulation.on": "dev.why.simulation", "simulation.off": "dev.why.simulation", "choreo.on": "dev.why.choreo.on", "choreo.off": "dev.why.choreo.off",
 };
 
 /** What lamps call their effects, in words. Names nobody knows stay as they are, only written like a name. */

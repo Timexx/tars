@@ -13,6 +13,7 @@ from homeassistant.components.light import (
     LightEntity,
     LightEntityFeature,
 )
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData, RestoreEntity
 
 from .const import DOMAIN, MAX_KELVIN, MIN_KELVIN
 from .entity import DemoEntity
@@ -32,7 +33,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(DemoLight(device) for device in home.own_devices("light"))
 
 
-class DemoLight(DemoEntity, LightEntity):
+# a real lamp stays as it is while Home Assistant restarts
+KEPT = ("on", "brightness", "kelvin", "xy", "mode")
+
+
+class DemoLight(DemoEntity, LightEntity, RestoreEntity):
     _attr_name = None
     _attr_supported_features = LightEntityFeature.TRANSITION
     _attr_min_color_temp_kelvin = MIN_KELVIN
@@ -41,6 +46,18 @@ class DemoLight(DemoEntity, LightEntity):
     def __init__(self, device: Device) -> None:
         super().__init__("light", device)
         self._attr_supported_color_modes = COLOR_MODES[device.can or "dim"]
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        return RestoredExtraData({key: self.values[key] for key in KEPT})
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if kept := await self.async_get_last_extra_data():
+            found = kept.as_dict()
+            if found["xy"]:
+                found["xy"] = tuple(found["xy"])
+            self.values.update(found)
 
     @property
     def is_on(self) -> bool:

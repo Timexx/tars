@@ -1,4 +1,7 @@
-import { css } from "lit";
+import { css, unsafeCSS } from "lit";
+
+/** Windows in which the editor for light moments is a workbench: everything in sight, and only the list of lamps scrolls. */
+export const WORK = unsafeCSS("(min-width: 900px) and (min-height: 560px)");
 
 /** Look of TARS: warm, dark, calm. One large statement, few words, one main button. */
 export const style = css`

@@ -47,6 +47,9 @@ export const SELF = {
   "watch.lived": ["Looks lived in", "Sieht bewohnt aus"],
   "watch.lived.sub": ["Light from {0} to {1}", "Licht von {0} bis {1}"],
 
+  "dev.why.choreo.on": ["On because of a light moment", "An, weil ein Lichtmoment lief"],
+  "dev.why.choreo.off": ["Off because of a light moment", "Aus, weil ein Lichtmoment lief"],
+
   "air.damp": ["Too damp", "Zu feucht"],
   "air.dry": ["Too dry", "Zu trocken"],
   "air.mean": ["{0} on average in 24 h, good is {1} to {2}", "Im Schnitt {0} in 24 Std., gut sind {1} bis {2}"],

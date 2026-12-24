@@ -1,8 +1,9 @@
-// What several parts of the home share: tiles that are filled with light, times, and switching a whole room.
+// What several parts of the home share: tiles that are filled with light, times, switching a whole room, and light moments.
 import { css } from "lit";
-import { lampsOf, type HomeDevice, type HomeRoom } from "../core/home";
+import { lampsOf, type Home, type HomeDevice, type HomeMoment, type HomeRoom } from "../core/home";
 import { dimmed, lampNow, type Lamp } from "../core/live";
 import type { Lang } from "../core/model";
+import { icon, type IconName } from "../ui/icons";
 import { flows, painted } from "../ui/motion";
 import type { Ctx } from "./ctx";
 
@@ -14,19 +15,70 @@ export const mains = (lamps: HomeDevice[]) => lamps.map((d) => d.entities.main);
 export const whole = (lamps: HomeDevice[]) => lamps.flatMap((d) => [d.entities.main, ...(d.segments ?? [])]);
 export const reachable = (ctx: Ctx, lamps: HomeDevice[]) => lamps.filter((d) => lampNow(d, ctx.states).reach);
 
-/** Light on, the way it fits this time of the day. */
+/** These lamps on, the way it fits this time of the day. */
 export function lightOn(ctx: Ctx, lamps: HomeDevice[]) {
   const now = ctx.home.light;
   return ctx.hand.turn(mains(reachable(ctx, lamps)), true, now ? { level: now.level, tone: { k: now.kelvin } } : {});
 }
+/** On, or on its way there. */
+export const isLit = (ctx: Ctx, d: HomeDevice) => { const coming = ctx.hand.coming(d.entities.main); return coming ? coming === "on" : lampNow(d, ctx.states).on; };
+
+/** Switches whole rooms, given with their lamps. A room that has a light moment for its light does it that way, the screen
+ *  playing along. Parts of a room are not for this, they are switched directly. */
+export async function switchRooms(ctx: Ctx, lamps: HomeDevice[], on: boolean): Promise<boolean> {
+  const direct: HomeDevice[] = [], done: Promise<boolean>[] = [];
+  ctx.hand.forget(mains(lamps));
+  for (const [room, here] of Map.groupBy(lamps, (d) => d.room)) {
+    const way = ctx.home.moments.find((m) => m.plays === "room" && m.room === room);
+    if (way) done.push(playWay(ctx, way, here, on)); else direct.push(...here);
+  }
+  if (direct.length) done.push(on ? lightOn(ctx, direct) : ctx.hand.turn(mains(direct), false));
+  return (await Promise.all(done)).every(Boolean);
+}
+async function playWay(ctx: Ctx, way: HomeMoment, lamps: HomeDevice[], on: boolean): Promise<boolean> {
+  const mine = reachable(ctx, lamps), starts = (on ? way.on : way.off) ?? {}, inside = (d: HomeDevice) => d.id in way.on || d.id in (way.off ?? {});
+  // on: who lights up, and when. Off: everything of the moment, and what it does not know of goes off the usual way.
+  const plan = mine.filter((d) => (on ? d.id in starts : inside(d))), rest = on ? [] : mine.filter((d) => !inside(d)), light = ctx.home.light;
+  const takeBack = ctx.hand.expect(Object.fromEntries(plan.map((d) => [d.entities.main, starts[d.id] ?? 0])), on ? "on" : "off", on && light ? { level: light.level, tone: { k: light.kelvin } } : {});
+  const others = rest.length ? ctx.hand.turn(mains(rest), false) : true;
+  try {
+    await ctx.ask({ type: "tars/home/moment", room: way.room, on });
+    return await others;
+  } catch {
+    // the moment did not play: the lamps the old way, and only if that fails too the person hears of it
+    takeBack();
+    const old = on ? lightOn(ctx, mine) : ctx.hand.turn(mains(plan), false);
+    return (await Promise.all([old, others])).every(Boolean);
+  }
+}
+/** Whole rooms off, with a way back. */
 export function lightOff(ctx: Ctx, lamps: HomeDevice[], text: string) {
-  const on = lamps.filter((d) => lampNow(d, ctx.states).on), back = ctx.hand.before(whole(on));
+  const on = lamps.filter((d) => isLit(ctx, d)), back = ctx.hand.before(whole(on));
   if (!on.length) return;
-  void ctx.hand.turn(mains(on), false).then((ok) => { if (ok) ctx.told(text, back); });
+  void switchRooms(ctx, on, false).then((ok) => { if (ok) ctx.told(text, back); });
 }
 export function toggleRoom(ctx: Ctx, room: HomeRoom) {
   const lamps = lampsOf(ctx.home, room.id);
-  if (lamps.some((d) => lampNow(d, ctx.states).on)) lightOff(ctx, lamps, ctx.t("room.off.done", room.name)); else void lightOn(ctx, lamps);
+  if (lamps.some((d) => isLit(ctx, d))) lightOff(ctx, lamps, ctx.t("room.off.done", room.name)); else void switchRooms(ctx, lamps, true);
+}
+
+// ---------------------------------------------------------------- light moments
+
+/** The lamps a moment moves. */
+export const momentLamps = (home: Home, m: HomeMoment) => home.devices.filter((d) => d.id in m.on || d.id in (m.off ?? {}));
+
+/** The icon of a moment is a name from ui/icons. An unknown one would draw nothing, so it shows the one for moments. */
+export function momentIcon(name: string, size = 20) {
+  const drawn = icon(name as IconName, size), path = (drawn.values.at(-1) as { values: unknown[] }).values[0];
+  return typeof path === "string" ? drawn : icon("moment", size);
+}
+
+const heard = new Map<string, number>();
+/** When this page first heard that a moment runs until then. There its line begins. */
+export function began(m: HomeMoment): number {
+  const key = `${m.id}|${m.until}`, at = heard.get(key) ?? Date.now();
+  heard.set(key, at);
+  return at;
 }
 
 /** Dims these lamps together. Call it once when a finger goes down, then with where it is. */

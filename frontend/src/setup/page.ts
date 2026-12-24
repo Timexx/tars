@@ -10,6 +10,9 @@ import type { Ask, PageId } from "../core/flow";
 import { Follow } from "../core/follow";
 import type { Place, Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
+import { compose } from "../core/compose";
+import "../moments/list";
+import type { Live } from "../moments/editor";
 import { bridgeArt, artStyle, featureArt, lookArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
 import "../ui/curve";
 import { tone } from "../ui/curve";
@@ -19,7 +22,9 @@ import type { Loose, Row } from "../ui/gather";
 import type { TarsDay } from "../ui/day";
 import "../ui/slide";
 import { ROOM_ICONS, icon, roomIcon, type IconName } from "../ui/icons";
-import { style } from "../ui/style";
+import { WORK, style } from "../ui/style";
+import { haptic } from "../ui/motion";
+import type { Pairing } from "../core/bridge";
 
 /** What only the surroundings can do. The preview plays it, the integration does it. */
 export interface Actions {
@@ -27,7 +32,12 @@ export interface Actions {
   openAiAccess(): Promise<boolean>;
   aiText(copy: boolean): string;
   readAnswer(text: string): Settings | undefined;
-  pairBridge(): { pressed: Promise<boolean>; cancel(): void; press?(): void };
+  /** Waits for the button on the bridge. `left` hears how many seconds remain. */
+  pairBridge(left: (seconds: number) => void): Pairing & { press?(): void };
+  /** TARS takes its scenes off the bridge and forgets the key. */
+  unpairBridge(): Promise<boolean>;
+  /** how the pairing really stands. "lost": the bridge does not know TARS any more */
+  bridge?(): Promise<{ paired: boolean; lost: boolean }>;
   /** whether a phone got it */
   testMessage(): Promise<boolean>;
   /** Starts TARS. "backup": the backup before it didn't work, nothing was started. */
@@ -36,6 +46,8 @@ export interface Actions {
   tryAgain?(found: string): Promise<boolean>;
   /** what works here already. Without it, everything does. */
   can?: { hue: boolean; mcp: boolean };
+  /** plays a light moment with the real lamps. Missing until there are some. */
+  live?: Live;
   leave(): void;
   aiAccess: boolean;
   /** only in the preview: an answer to try things out with */
@@ -55,14 +67,16 @@ const mouse = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 export class TarsPage extends LitElement {
   static properties = {
-    store: { attribute: false }, page: { type: String }, act: { attribute: false }, inSettings: { type: Boolean },
+    store: { attribute: false }, page: { type: String }, act: { attribute: false }, inSettings: { type: Boolean }, moment: {},
     _sheet: { state: true }, _room: { state: true }, _sel: { state: true }, _toast: { state: true }, _looked: { state: true }, _free: { state: true },
-    _ai: { state: true }, _aiMsg: { state: true }, _copied: { state: true }, _pair: { state: true }, _left: { state: true }, _phone: { state: true }, _again: { state: true }, _over: { state: true }, _drag: { state: true }, _demo: { state: true }, _typed: { state: true },
+    _ai: { state: true }, _aiMsg: { state: true }, _copied: { state: true }, _pair: { state: true }, _left: { state: true }, _how: { state: true }, _held: { state: true }, _phone: { state: true }, _again: { state: true }, _over: { state: true }, _drag: { state: true }, _demo: { state: true }, _typed: { state: true },
   };
   store!: Store;
   page: PageId = "language";
   act!: Actions;
   inSettings = false;
+  /** the light moment that is being worked on */
+  moment = "";
 
   private _sheet: Sheet = "";
   /** the automation that is being decided about */
@@ -77,6 +91,10 @@ export class TarsPage extends LitElement {
   private _copied = false;
   private _pair: "" | "wait" = "";
   private _left = 30;
+  /** how the last try to pair ended, if it did not work */
+  private _how: "" | "late" | "failed" | "old" | "busy" = "";
+  /** what the bridge says about the pairing, once it is known */
+  private _held?: { paired: boolean; lost: boolean };
   private _phone = false;
   private _again = "";
   private _over = "";
@@ -112,7 +130,6 @@ export class TarsPage extends LitElement {
     this.removeEventListener("keydown", this._keys);
     this.stopDemo();
     Object.values(this._timers).forEach(clearTimeout);
-    clearInterval(this._timers.pair);
     this._pairing?.cancel();
   }
   private _keys = (e: KeyboardEvent) => {
@@ -123,7 +140,8 @@ export class TarsPage extends LitElement {
     if (c.has("page")) {
       this._sheet = ""; this._sel = new Set(); this._phone = false; this._toast = null;
       if (this.page === "rooms" && !this.inSettings && !this._looked) this.later("look", () => (this._looked = true), 2200);
-      this.stopDemo(); this.unpair();
+      this.stopDemo(); this.giveUp(); this._how = "";
+      if (this.page === "hue") this.askBridge();
       if (this.page === "devices") this.later("demo", () => this.startDemo(), 900);
       if (this.page === "ai") this._ai = this.act.aiAccess ? "on" : this.act.can?.mcp === false ? "copy" : "ask";
     }
@@ -449,34 +467,46 @@ export class TarsPage extends LitElement {
 
   // ------------------------------------------------------------------ hue
 
+  private askBridge() { void this.act.bridge?.().then((b) => (this._held = b), () => (this._held = undefined)); }
+  private get paired() { return this.s.huePaired && this._held?.paired !== false && !this._held?.lost; }
   private pair() {
-    this._pair = "wait"; this._left = 30;
-    const p = (this._pairing = this.act.pairBridge());
-    clearInterval(this._timers.pair);
-    this._timers.pair = window.setInterval(() => { if (--this._left <= 0) { this.unpair(); this.say(this.t("hue.late")); } }, 1000);
-    // one press is enough: Home Assistant gets the lamps, TARS its own line to the bridge
-    p.pressed.then((ok) => { if (!ok || this._pairing !== p) return; this.unpair(); this.store.change((x) => { adopt(this.inv, x); x.huePaired = true; }); });
+    this._pair = "wait"; this._left = 30; this._how = "";
+    const p = (this._pairing = this.act.pairBridge((n) => { if (this._pairing === p) this._left = n; }));
+    void p.done.then((how) => {
+      if (this._pairing !== p) return;
+      this._pairing = undefined; this._pair = "";
+      if (how === "off") return;
+      if (how !== "paired") { this._how = how; haptic(this, "failure"); return; }
+      haptic(this, "success"); this._held = { paired: true, lost: false };
+      // one press is enough: Home Assistant gets the lamps, TARS its own line to the bridge
+      this.store.change((x) => { adopt(this.inv, x); x.huePaired = true; });
+    });
   }
-  private unpair() { clearInterval(this._timers.pair); this._pair = ""; const p = this._pairing; this._pairing = undefined; p?.cancel(); }
+  private giveUp() { this._pair = ""; const p = this._pairing; this._pairing = undefined; p?.cancel(); }
+  private async unpair() {
+    if (!(await this.act.unpairBridge())) { this.say(this.t("hue.unpair.failed")); return; }
+    this._held = undefined; this.store.change((x) => (x.huePaired = false));
+  }
   /** the bridge, large. In the preview its button can be pressed. */
   private bridge(done: boolean) { return html`<button class="bridgebtn" aria-label=${this.t("hue.press")} ?disabled=${done} @click=${() => this._pairing?.press?.()}>${bridgeArt(done)}</button>`; }
-  private waiting() { const t = this.t; return html`<h2>${t("hue.press")}</h2><p class="note">${t("hue.press.sub", this._left)}</p><button class="btn" @click=${() => this.unpair()}>${t("nav.cancel")}</button>`; }
+  private waiting() { const t = this.t; return html`<h2>${t("hue.press")}</h2><p class="note">${t("hue.press.sub", this._left)}</p><button class="btn" @click=${() => this.giveUp()}>${t("nav.cancel")}</button>`; }
   private hue() {
     const t = this.t, s = this.s;
     if (!this.inv.hue) {
       const head = this.head(t("hue.ask.title"), t("hue.ask.lead"));
       if (this._pair) return html`${head}<section class="card shot">${this.bridge(false)}<div role="status">${this.waiting()}</div></section>`;
       const card = (k: "yes" | "no", art: TemplateResult, go: () => void) => html`<button class="pic tap" @click=${go}><span class="im">${art}</span><span class="tx"><b>${t(`hue.${k}`)}</b><small>${t(`hue.${k}.sub`)}</small></span></button>`;
-      if (this.inSettings) return html`${head}<section class="card shot">${bridgeArt(false)}<div><p class="note">${t("hue.yes.sub")}</p><button class="btn pri" @click=${() => this.pair()}>${t("hue.pair")}</button></div></section>`;
-      return html`${head}<div class="pics two">${card("yes", bridgeArt(false), () => this.pair())}${card("no", plainArt(), () => this.go({ page: "rooms" }))}</div>`;
+      if (this.inSettings) return html`${head}<section class="card shot">${bridgeArt(false)}<div role="status"><p class="note">${t(this._how ? `hue.${this._how}` : "hue.yes.sub")}</p><button class="btn pri" @click=${() => this.pair()}>${t("hue.pair")}</button></div></section>`;
+      return html`${head}${this._how ? html`<p class="note" role="status">${t(`hue.${this._how}`)}</p>` : nothing}<div class="pics two">${card("yes", bridgeArt(false), () => this.pair())}${card("no", plainArt(), () => this.go({ page: "rooms" }))}</div>`;
     }
-    const hue = this.inv.devices.filter((d) => d.hue && d.kind === "light"), many = hue.filter((d) => d.can === "gradient").map((d) => nameOf(s, d));
+    // a scene of the bridge is worth it for three lamps and more
+    const hue = this.inv.devices.filter((d) => d.hue && d.kind === "light"), paired = this.paired, few = hue.length < 3, many = hue.filter((d) => d.can === "gradient").map((d) => nameOf(s, d));
     return html`${this.head(t("hue.title"), t("hue.lead", hue.length))}
       <div class="cols"><section class="card shot">${many.length ? stripArt() : nothing}<div><h2>${t("hue.colors")}</h2><p class="note">${many.length ? t(many.length > 1 ? "hue.colors.sub" : "hue.colors.one", listed(many, s.language)) : t("hue.colors.none")}</p></div></section>
-      <section class="card shot">${this._pair || s.huePaired ? this.bridge(s.huePaired) : html`<div class="half tight"><figure>${syncArt(false)}<figcaption>${t("hue.without")}</figcaption></figure><figure>${syncArt(true)}<figcaption>${t("hue.with")}</figcaption></figure></div>`}
-        <div role="status">${this._pair ? this.waiting() : s.huePaired
-          ? html`<h2>${t("hue.paired")}</h2><p class="note">${t("hue.paired.sub")}</p><button class="btn small" @click=${() => this.store.change((x) => (x.huePaired = false))}>${t("hue.unpair")}</button>`
-          : html`<h2>${t("hue.sync")}</h2><p class="note">${t("hue.sync.sub")}</p><button class="btn" @click=${() => this.pair()}>${t("hue.pair")}</button>`}</div></section></div>`;
+      <section class="card shot">${this._pair || paired ? this.bridge(paired) : html`<div class="half tight"><figure>${syncArt(false)}<figcaption>${t("hue.without")}</figcaption></figure><figure>${syncArt(true)}<figcaption>${t("hue.with")}</figcaption></figure></div>`}
+        <div role="status">${this._pair ? this.waiting() : paired
+          ? html`<h2>${t("hue.paired")}</h2><p class="note">${t("hue.paired.sub")}</p><button class="btn small" @click=${() => void this.unpair()}>${t("hue.unpair")}</button>`
+          : html`<h2>${t("hue.sync")}</h2><p class="note">${t(this._how ? `hue.${this._how}` : few ? "hue.few" : this._held?.lost ? "hue.lost" : "hue.sync.sub")}</p>${few || this._how === "old" ? nothing : html`<button class="btn" @click=${() => this.pair()}>${t(this._how || this._held?.lost ? "hue.again" : "hue.pair")}</button>`}`}</div></section></div>`;
   }
 
   // ------------------------------------------------------------------ the day
@@ -536,7 +566,7 @@ export class TarsPage extends LitElement {
         <div class="when"><div class="q" aria-live="polite">${out ? html`<h2>${t("house.without", name(now))}</h2><p>${t("house.goeson", name(phaseAt(plan, plan[now], skip)), clock(plan[next]), name(next))}</p>` : html`<h2>${t(`phase.${now}.ask`)}</h2><p>${t(`phase.${now}.sub`)}</p>${this.taken(times.find((l) => l.phase === now && l.at === plan[now])?.from)}`}</div>
           <div class="set">${out ? html`<button class="btn" @click=${() => { show(now); this.skipPhase(now); }}>${icon("plus")}${t("house.takein")}</button>` : html`${this.time(plan[now], (v) => { show(now); this.setPhase(now, v); }, name(now), limits(now))}<button class="leave" ?disabled=${skip.length >= PHASES.length - 2} @click=${() => { show(now); this.skipPhase(now); }}>${t("house.leaveout")}</button>`}</div></div>
         ${this.glow(now, out)}
-        <div class="moments" role="radiogroup" aria-label=${t("house.title")}>${PHASES.map((p) => html`<button role="radio" class=${skip.includes(p) ? "out" : ""} aria-checked=${now === p} aria-label="${name(p)}, ${skip.includes(p) ? t("house.off") : clock(plan[p])}" style="--c:${PHASE_COLOR[p]}" @click=${() => show(p)}>${icon(p === "night" ? "sleep" : p, 24)}<b>${name(p)}</b><span class="num">${skip.includes(p) ? t("house.off") : clock(plan[p])}</span></button>`)}</div>
+        <div class="clocks" role="radiogroup" aria-label=${t("house.title")}>${PHASES.map((p) => html`<button role="radio" class=${skip.includes(p) ? "out" : ""} aria-checked=${now === p} aria-label="${name(p)}, ${skip.includes(p) ? t("house.off") : clock(plan[p])}" style="--c:${PHASE_COLOR[p]}" @click=${() => show(p)}>${icon(p === "night" ? "sleep" : p, 24)}<b>${name(p)}</b><span class="num">${skip.includes(p) ? t("house.off") : clock(plan[p])}</span></button>`)}</div>
         <div class="below"><button class="btn small" @click=${() => this.renderRoot.querySelector<TarsDay>("tars-day")!.play()}>${icon("play", 20)}${t("house.play")}</button>${moved ? html`<button class="btn small" @click=${() => this.resetPlan()}>${icon("undo", 20)}${t(this._free ? "house.follow" : "house.reset")}</button>` : html`<span class="note">${times.length ? t("house.learned", listed(times.map((l) => clock(l.at)), this.s.language)) : t("house.suggested")}</span>`}</div></section>
       ${this._free ? html`<section><h2 class="lab">${t("house.freedays")}</h2><div class="chips days">${[0, 1, 2, 3, 4, 5, 6].map((d) => this.pick(t(`day.${d}` as Key), h.freeDays.includes(d), () => this.store.change((s) => { s.house.freeDays = h.freeDays.includes(d) ? h.freeDays.filter((x) => x !== d) : [...h.freeDays, d].sort(); })))}</div><p class="note">${t("house.freedays.eve")}</p></section>` : nothing}
       <div class="cols"><section><h2 class="lab">${t("house.modes")}</h2><div class="stack">${mode("holiday", "home")}${mode("away", "guard")}${mode("guests", "person")}${mode("party", "flash")}</div></section>
@@ -563,7 +593,7 @@ export class TarsPage extends LitElement {
       const lack = missing(f, this.inv), on = this.s.features[f] && !lack;
       return html`<button class="pic tap ${on ? "on" : ""}" role="switch" aria-checked=${on} ?disabled=${!!lack} @click=${() => this.store.change((s) => { s.features[f] = !s.features[f]; if (f === "guests" && s.features[f]) s.house.modes.guests = true; })}>
         <span class="im">${featureArt[f]()}</span><span class="tx"><b>${t(`feature.${f}`)}</b><small>${lack ? t(`missing.${lack}`) : t(`feature.${f}.sub`)}</small></span><span class="sw"></span></button>`; })}</div></div>
-      ${this.inSettings ? html`<section><h2 class="lab">${t("nav.change")}</h2><div class="stack">${FEATURES.filter((f) => this.s.features[f] && !["choreo", "sound"].includes(f)).map((f) => html`<button class="r" @click=${() => this.go({ page: `ask:${f as Ask}` })}><span class="t"><b>${t(`feature.${f}`)}</b></span>${icon("chevron")}</button>`)}</div></section>` : html`<p class="note">${t("features.always")}</p>`}`;
+      ${this.inSettings ? html`<section><h2 class="lab">${t("nav.change")}</h2><div class="stack">${FEATURES.filter((f) => this.s.features[f] && f !== "sound").map((f) => html`<button class="r" @click=${() => this.go({ page: f === "choreo" ? "moments" : `ask:${f as Ask}` })}><span class="t"><b>${t(`feature.${f}`)}</b></span>${icon("chevron")}</button>`)}</div></section>` : html`<p class="note">${t("features.always")}</p>`}`;
   }
   private ask(f: Ask) {
     const t = this.t, s = this.s, o = s.options, title = this.head(t(`ask.${f}.title`), t(`ask.${f}.lead`)), pic = html`<div class="card shot only">${featureArt[f]()}</div>`;
@@ -593,6 +623,13 @@ export class TarsPage extends LitElement {
       const set = (k: "from" | "to", d: number) => this.store.change((x) => { const c = x.options.climate; c[k] = Math.min(k === "from" ? c.to - 5 : 80, Math.max(k === "to" ? c.from + 5 : 20, c[k] + d)); });
       const step = (k: "from" | "to") => html`<div><span class="lab">${t(`ask.climate.${k}`)}</span><span class="time"><button class="round" aria-label="−5" @click=${() => set(k, -5)}>${icon("minus")}</button><b class="num">${o.climate[k]} %</b><button class="round" aria-label="+5" @click=${() => set(k, 5)}>${icon("plus")}</button></span></div>`;
       return html`${title}${pic}${this.optionRooms(o.climate.rooms, withKind("air", "climate"), (x) => x.options.climate.rooms)}<section><h2 class="lab">${t("ask.climate.band", o.climate.from, o.climate.to)}</h2><div class="card quiet">${step("from")}${step("to")}</div></section>`;
+    }
+    if (f === "choreo") {
+      const has = (room: string) => o.choreo.moments.some((m) => m.room === room && m.plays === "room"), rooms = s.rooms.filter((r) => lampsOf(r.id).length > 1);
+      return html`${title}${pic}<div class="chips">${rooms.map((r) => this.pick(r.name, has(r.id), () => this.store.change((x) => {
+        const c = x.options.choreo;
+        if (has(r.id)) c.moments = c.moments.filter((m) => m.room !== r.id || m.plays !== "room"); else c.moments.push(compose("arrive", this.inv, x, r.id, t));
+      }), roomIcon(r.icon, 20)))}</div><p class="note">${t("ask.choreo.more")}</p>`;
     }
     if (f === "simulation") return html`${title}${pic}${this.byRoom((d) => isLamp(d, s), o.simulation.lamps, (x, ids, on) => { const e = x.options.simulation; e.lamps = on ? [...new Set([...e.lamps, ...ids])] : e.lamps.filter((id) => !ids.includes(id)); })}`;
     if (f === "guard") return html`${title}${pic}<div class="chips">${this.inv.devices.filter((d) => ["motion", "presence", "contact"].includes(d.kind) && s.devices[d.id]?.room).map((d) => this.pick(d.kind === "contact" ? nameOf(s, d) : this.roomName(s.devices[d.id].room), o.guard.sensors.includes(d.id), () => this.store.change((x) => this.flip(x.options.guard.sensors, d.id)), this.deviceIcon(d, 18)))}</div>${this.inv.devices.some((d) => ["motion", "presence"].includes(d.kind) && o.guard.sensors.includes(d.id)) ? html`<p class="hint">${icon("alert")}<span>${t("ask.guard.pets")}</span></p>` : nothing}
@@ -729,7 +766,7 @@ export class TarsPage extends LitElement {
   private content() {
     const p = this.page;
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
-    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), others: () => this.others(), overview: () => this.overview(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
+    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, others: () => this.others(), overview: () => this.overview(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
   private sheetBody() {
     return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), samba: () => this.sambaSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
@@ -750,8 +787,11 @@ export class TarsPage extends LitElement {
 
   static styles = [style, artStyle, css`
     :host { display: block; }
+    /* the editor for light moments fills the window instead of growing */
     .wrap { container-type: inline-size; } .cols, .col { display: grid; gap: 22px; align-content: start; }
     .pg { display: grid; gap: 22px; align-content: start; animation: rise .5s var(--out) backwards; }
+    /* the editor for light moments fills the window instead of growing */
+    @media ${WORK} { :host([fill]), :host([fill]) .wrap, :host([fill]) .pg { height: 100%; } :host([fill]) .pg { grid-template-rows: minmax(0, 1fr); align-content: stretch; } }
     header { display: grid; gap: 12px; max-width: 46em; } h2.lab { font-weight: 400; }
     .big { display: flex; align-items: center; justify-content: space-between; min-height: 84px; padding: 0 24px; border-radius: 26px; background: var(--card); box-shadow: var(--edge); transition: background-color .3s, color .3s, transform .24s var(--spring); }
     .big b { font-size: 26px; font-weight: 450; letter-spacing: -.03em; } .big i { opacity: 0; } .big[aria-checked="true"] { background: var(--text); color: var(--ink); } .big[aria-checked="true"] i { opacity: 1; }
@@ -797,7 +837,7 @@ export class TarsPage extends LitElement {
     .bridgebtn { display: block; width: 100%; } .bridgebtn .art { display: block; height: auto; }
     .top { display: flex; flex-wrap: wrap; align-items: end; gap: 18px 32px; } .top header { flex: 1 1 340px; max-width: none; } .top .seg { flex: 1 1 300px; }
     .day { padding: 0; overflow: hidden; } .when { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; padding: 20px 20px 4px; } .q { flex: 1 1 260px; min-height: 86px; display: grid; gap: 6px; align-content: center; } .q h2 { font-size: 23px; font-weight: 450; letter-spacing: -.025em; line-height: 1.18; text-wrap: balance; } .q p { color: var(--dim); line-height: 1.4; text-wrap: pretty; } .set { display: grid; justify-items: center; gap: 4px; } .leave { min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 15px; color: var(--dim); } .leave:hover:not(:disabled) { color: var(--text); background: var(--row-hi); } .leave:disabled { opacity: .4; } .when .time { margin-left: -4px; } .when .time input { font-size: 34px; width: 112px; letter-spacing: -.04em; } .when .time .round { width: 52px; height: 52px; }
-    .moments { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 12px 12px 0; } .moments button { display: grid; justify-items: center; gap: 5px; padding: 11px 2px 9px; border-radius: 16px; font-size: clamp(11.5px, 3.7cqw, 14px); line-height: 1.2; color: var(--dim); position: relative; transition: background-color .3s, color .3s; } .moments button::before { content: ""; position: absolute; left: 22%; right: 22%; bottom: 3px; height: 3px; border-radius: 2px; background: var(--c); opacity: .75; } .moments b { font-weight: 450; display: none; } .moments .out > * { opacity: .45; } .moments .out::before { opacity: 0 !important; } .moments [aria-checked="true"] { background: var(--row-hi); color: var(--text); } .moments [aria-checked="true"]::before { opacity: 1; }
+    .clocks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 12px 12px 0; } .clocks button { display: grid; justify-items: center; gap: 5px; padding: 11px 2px 9px; border-radius: 16px; font-size: clamp(11.5px, 3.7cqw, 14px); line-height: 1.2; color: var(--dim); position: relative; transition: background-color .3s, color .3s; } .clocks button::before { content: ""; position: absolute; left: 22%; right: 22%; bottom: 3px; height: 3px; border-radius: 2px; background: var(--c); opacity: .75; } .moments b { font-weight: 450; display: none; } .moments .out > * { opacity: .45; } .moments .out::before { opacity: 0 !important; } .clocks [aria-checked="true"] { background: var(--row-hi); color: var(--text); } .clocks [aria-checked="true"]::before { opacity: 1; }
     .below { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 20px 20px; }
     .time { display: flex; align-items: center; gap: 4px; flex: none; } .time input, .time b { width: 68px; text-align: center; font: inherit; font-size: 20px; font-weight: 450; letter-spacing: -.02em; color: inherit; background: none; border: 0; border-radius: 10px; padding: 6px 0; } .time .round { background: var(--row-hi); }
     .days .chip { flex: 1 1 44px; justify-content: center; padding: 0 6px; }
@@ -827,12 +867,12 @@ export class TarsPage extends LitElement {
     @container (min-width: 620px) { .goods { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } .good { flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px 18px 18px; } }
     @container (min-width: 1000px) { .good { flex-direction: row; gap: 14px; } }
     @container (min-width: 660px) { .top .seg { flex: 0 1 300px; } }
-    @container (min-width: 560px) { .glow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .cvh p { min-height: 0; } .moments b { display: block; } .moments button { font-size: 14.5px; } }
+    @container (min-width: 560px) { .glow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .cvh p { min-height: 0; } .moments b { display: block; } .clocks button { font-size: 14.5px; } }
     @container (min-width: 760px) {
       .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
       .language .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } .language .big { min-height: 150px; padding: 0 32px; } .language .big b { font-size: 34px; }
       .way .pics { gap: 18px; } .way .tx { padding: 20px 24px 24px; } .way .pic b { font-size: 22px; letter-spacing: -.02em; } .way .pic small { font-size: 16px; }
-      .when { padding: 26px 32px 6px; } .q h2 { font-size: 28px; } .q p { font-size: 17px; } .glow { padding: 16px 32px 8px; } .moments { padding: 14px 24px 0; gap: 8px; } .moments button { padding: 13px 4px 12px; font-size: 15px; } .below { padding: 18px 32px 26px; }
+      .when { padding: 26px 32px 6px; } .q h2 { font-size: 28px; } .q p { font-size: 17px; } .glow { padding: 16px 32px 8px; } .clocks { padding: 14px 24px 0; gap: 8px; } .clocks button { padding: 13px 4px 12px; font-size: 15px; } .below { padding: 18px 32px 26px; }
       .fds:has(> :only-child) dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
       .sum, .rest:not(:has(> :only-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
       .look { justify-items: center; text-align: center; } .look .art { max-width: 620px; }

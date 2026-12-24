@@ -14,6 +14,7 @@ from ..layers.automatic import NOTHING, near
 from ..layers.curve import Glow
 from . import Feature, Finding
 from .by_hand import alike
+from .moments import look_of
 
 # only a difference somebody could see is worth a message to the lamps: points of brightness, and share of warmth
 LEVEL: Final = 3
@@ -145,23 +146,28 @@ class Follow(Feature):
         """Take every lamp that goes with the day to where the day is now."""
         if not self.running or not self.store.started or (light := self.tars.day.light) is None:
             return
-        following, listed = self.tars.automatic.following, set(self._entities.values()) - self._looks
-        plain: list[str] = []
-        warm: list[str] = []
+        automatic = self.tars.automatic
+        following, listed = automatic.following, set(self._entities.values()) - self._looks
+        # by brightness: lamps with a share of the light of the day get a call of their own
+        plain: dict[int, list[str]] = {}
+        warm: dict[int, list[str]] = {}
         for lamp in dict.fromkeys([*following, *sorted(listed)]):
             if not self._goes_along(lamp, lamp in following, lamp in listed):
                 continue
             state, device = self.things.state(lamp), self.things.device(lamp)
             if state is None or device is None or state.state != STATE_ON or not device.get("can"):
                 continue
-            if _shows(state, light, self.tars.automatic.asked(lamp)):
+            share, coloured = automatic.light_share(lamp) if lamp in following else (100, False)
+            goal = light if share == 100 else Glow(look_of({"day": share}, light).level, light.kelvin)
+            if _shows(state, goal, automatic.asked(lamp), coloured):
                 continue
-            (plain if device["can"] == "dim" else warm).append(lamp)
-        data = {"brightness_pct": light.level, "transition": fade}
-        if plain:
-            self.do(self.tars.automatic.async_adjust(plain, data, held=True))
-        if warm:
-            self.do(self.tars.automatic.async_adjust(warm, {**data, "color_temp_kelvin": light.kelvin}, held=True))
+            (plain if coloured or device["can"] == "dim" else warm).setdefault(goal.level, []).append(lamp)
+        for level, lamps in plain.items():
+            data = {"brightness_pct": level, "transition": fade}
+            self.do(automatic.async_adjust(lamps, data, held=True))
+        for level, lamps in warm.items():
+            data = {"brightness_pct": level, "color_temp_kelvin": light.kelvin, "transition": fade}
+            self.do(automatic.async_adjust(lamps, data, held=True))
 
     def _goes_along(self, lamp: str, following: bool, listed: bool) -> bool:
         """A room is held as soon as somebody uses a lamp there, but then only lamps of the list go on with the day.
@@ -170,7 +176,10 @@ class Follow(Feature):
         # what TARS switched on without `follow` has a light of its own, such as the waking light
         if room is None or not (following or (listed and self.tars.automatic.why(lamp) is None)):
             return False
-        return not hold.is_held(room) or (listed and hold.is_by_hand(room))
+        if not hold.is_held(room):
+            return True
+        # what a person switched on through TARS goes on as well, unless somebody asked for the hold
+        return hold.is_by_hand(room) and (listed or self.tars.automatic.by_person(lamp))
 
 
 @callback
@@ -180,16 +189,18 @@ def _chooses_a_look(data: Mapping[str, Any]) -> bool:
     return data["domain"] == "light" and any(key.startswith(LOOKS) for key in data["service_data"])
 
 
-def _shows(state: State, light: Glow, asked: dict[str, Any] | None = None) -> bool:
+def _shows(state: State, light: Glow, asked: dict[str, Any] | None = None, own_colour: bool = False) -> bool:
     """Whether a lamp has this light already, or was asked for it, near enough that nobody would see it change."""
     attributes, asked = state.attributes, asked or {}
-    if not asked and _coloured(state):
+    if not asked and not own_colour and _coloured(state):
         return True  # somebody's choice, whatever the day is like
     level = asked.get("brightness_pct")
     if level is None:
         level = (attributes.get("brightness") or 0) / 2.55
     if abs(level - light.level) >= LEVEL:
         return False
+    if own_colour:
+        return True
     kelvin = asked.get("color_temp_kelvin") or attributes.get("color_temp_kelvin")
     if kelvin is None:
         # a colour of TARS, such as that of the morning, gives way to white. Otherwise there is nothing to compare.

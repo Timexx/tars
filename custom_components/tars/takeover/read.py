@@ -22,6 +22,7 @@ from homeassistant.helpers.target import (
 from homeassistant.helpers.template import Template
 from homeassistant.util import slugify
 
+from ..const import DOMAIN
 from ..settings import Settings
 
 SELECTORS: Final = ("entity_id", "device_id", "area_id", "floor_id", "label_id")
@@ -1366,6 +1367,9 @@ class Reader:
             return
         if not home.exists(entity_id):
             facts.gone = True
+            return
+        if home.platform(entity_id) == DOMAIN:  # a light moment: TARS does not compete with itself
+            facts.effects.append(Effect("other"))
             return
         if home.platform(entity_id) == "hue":
             if (lamps := home.hue_scene_lamps(entity_id)) is None:

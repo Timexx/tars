@@ -30,9 +30,11 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, MODES
 from .features import Feature
+from .features.choreo import Choreo
 from .features.guard import Guard
 from .features.timer import Timer
 from .features.wake import Wake
+from .hue import OWN
 from .inventory import async_inventory, matters
 from .layers.automatic import lamp_entity
 from .layers.day import moment_at
@@ -109,6 +111,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "band": None,
         "away": None,
         "guard": None,
+        "moments": [],
     }
     if tars is None or (settings := tars.store.settings) is None:
         return home
@@ -274,6 +277,10 @@ def _scenes(hass: HomeAssistant, settings: Settings, found: Json) -> dict[str, l
         entry = registry.async_get(state.entity_id)
         if (entry and (entry.hidden or entry.disabled)) or state.attributes.get("restored"):
             continue
+        # light moments are shown as what they are, and what TARS keeps on a Hue Bridge is nobody's scene
+        if entry and entry.platform in (DOMAIN, "hue"):
+            if entry.platform == DOMAIN or entry.unique_id in hass.data.get(OWN, ()):
+                continue
         room, part, lamps = None, None, []
 
         if entry and entry.platform == "hue" and (group := hue_groups.get(entry.device_id or "")):
@@ -591,8 +598,45 @@ def ws_guard(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
     _answer(connection, msg, guard is not None and (guard.all_good() if msg["do"] == "good" else guard.empty()))
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{HOME}/moment",
+        vol.Optional("moment"): ROOM_ID,
+        vol.Optional("room"): ROOM_ID,
+        vol.Optional("on"): bool,
+    }
+)
+@callback
+def ws_moment(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Play a light moment, or switch the light of a room as a whole. Whoever may switch a lamp of it may say so, and
+    only the lamps this person may switch are touched.
+    """
+    # `{moment}` or `{room, on}`
+    if ("moment" in msg) == ("room" in msg) or ("on" in msg) != ("room" in msg):
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Either a moment, or a room and on")
+        return
+    tars = _running(hass)
+    choreo = tars.features["choreo"]
+    assert isinstance(choreo, Choreo)
+    lamps: list[str] = []
+    if tars.store.started:
+        lamps = choreo.lamps_of(msg["moment"]) if "moment" in msg else tars.things.lamps(msg["room"])
+    entities = {lamp: entity_id for lamp in lamps if (entity_id := tars.things.entity(lamp))}
+    if not any(may(connection.user, entity_id) for entity_id in entities.values()):
+        _answer(connection, msg, False)  # not even whether there is such a thing
+        return
+    mine = [lamp for lamp, entity_id in entities.items() if may_control(connection.user, [entity_id])]
+    if not mine:
+        raise Unauthorized
+    context = connection.context(msg)
+    if "moment" in msg:
+        _answer(connection, msg, choreo.play(msg["moment"], by=context, lamps=mine))
+    else:
+        _answer(connection, msg, choreo.whole_room(msg["room"], msg["on"], by=context, lamps=mine))
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     hass.data[DATA] = Watch(hass)
-    for command in (ws_home, ws_tones, ws_dismiss, ws_timer, ws_wake, ws_guard):
+    for command in (ws_home, ws_tones, ws_dismiss, ws_timer, ws_wake, ws_guard, ws_moment):
         websocket_api.async_register_command(hass, command)

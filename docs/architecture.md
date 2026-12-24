@@ -36,6 +36,8 @@ These never change, so your own automations keep working:
 | `switch.tars_holiday`, `switch.tars_away`, `switch.tars_guests`, `switch.tars_party` | on, off |
 | `tars.hold` | `room` (one or several), `until`: `hour`, `night`, `morning` or a time. Without it, what is set applies |
 | `tars.release` | `room`, or everything |
+| `tars.play` | plays a light moment: `moment` (its name or id), or `room` with `on` for the light of a whole room, see [moments.md](moments.md) |
+| `scene.tars_…` | one for every light moment that is started with a tap. For dashboards, voice and other apps |
 | event `tars_switched` | told whenever TARS switches something by itself: `entity_id`, `on`, `reason`. The changes carry its context |
 | `tars.notify` | `level`: `danger`, `urgent`, `normal`, `quiet`; `message`, `title`, `people`, `tag` |
 
@@ -100,6 +102,7 @@ its own echo: lamps answer late, round what they were told, and glide. So for ev
 was: TARS, its echo, a hand, or another automation.
 
 - Nothing goes on or off with a jerk: one second up, three seconds down, unless a feature says otherwise.
+- `async_together` lets one message to a Hue Bridge switch several lamps. The same checks, the same memory, only the way is another one.
 - `async_adjust` only changes lamps that are on, for light that follows the day. `async_end` switches off a device that is
   no lamp, and only the timer uses it.
 
@@ -128,8 +131,8 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
   revision they started from. If it is no longer the current one, nothing is overwritten.
 - The last 20 states stay available for undo.
 - Rooms in TARS are its own. Areas in Home Assistant are read, never changed.
-- Light moments (`choreo` in the settings) get a section of their own with their editor, next to rooms, devices and the
-  day. It appears once the feature is switched on.
+- Light moments (`choreo` in the settings) have a section of their own with their editor, next to rooms, devices and the
+  day. It appears once the feature is switched on. How they work is in [moments.md](moments.md).
 
 ## Safety
 
@@ -139,4 +142,6 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
 - Files of the interface can be loaded without signing in, as with every integration. They never contain anything about
   the home. That only comes over the signed-in connection.
 - An AI can propose settings. Only a person can accept them, start TARS or replace an automation.
+- The key for a paired Hue Bridge lies in a file of its own in `.storage`. It is in no setting, export, answer or log, and
+  only goes to the bridge that showed the same certificate as while pairing.
 - Names, messages and settings are never written to the log.

@@ -399,6 +399,102 @@
    "robot": true,
    "calm": 10
   },
+  "choreo": {
+   "moments": [
+    {
+     "id": "arrive_living_room",
+     "name": "Arriving",
+     "icon": "arrive",
+     "room": "living_room",
+     "plays": "room",
+     "tracks": [
+      {
+       "id": "low",
+       "name": "Below",
+       "lamps": [
+        "sofa_strip",
+        "tv_strip"
+       ]
+      },
+      {
+       "id": "mid",
+       "name": "In the middle",
+       "lamps": [
+        "reading_lamp",
+        "arc_lamp"
+       ]
+      },
+      {
+       "id": "high",
+       "name": "Above",
+       "lamps": [
+        "living_spot_1",
+        "living_spot_2"
+       ]
+      }
+     ],
+     "on": [
+      {
+       "id": "s1",
+       "track": "low",
+       "at": 0,
+       "len": 900,
+       "to": "look"
+      },
+      {
+       "id": "s2",
+       "track": "mid",
+       "at": 400,
+       "len": 1000,
+       "to": "look"
+      },
+      {
+       "id": "s3",
+       "track": "high",
+       "at": 800,
+       "len": 1100,
+       "to": "look"
+      }
+     ],
+     "looks": {
+      "all": {
+       "sofa_strip": {
+        "day": 100
+       },
+       "tv_strip": {
+        "day": 100
+       },
+       "reading_lamp": {
+        "day": 90
+       },
+       "arc_lamp": {
+        "day": 90
+       },
+       "living_spot_1": {
+        "day": 70
+       },
+       "living_spot_2": {
+        "day": 70
+       }
+      },
+      "night": {
+       "reading_lamp": {
+        "off": true
+       },
+       "arc_lamp": {
+        "off": true
+       },
+       "living_spot_1": {
+        "off": true
+       },
+       "living_spot_2": {
+        "off": true
+       }
+      }
+     }
+    }
+   ]
+  },
   "guests": {
    "rooms": [],
    "shared": [],

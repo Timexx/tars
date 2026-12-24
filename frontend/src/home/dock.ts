@@ -14,7 +14,7 @@ import "../ui/wheel";
 import type { Pick, Spot } from "../ui/wheel";
 import type { Ctx } from "./ctx";
 import { drag, stepOf } from "./drag";
-import { dimmer, lightOff, lightOn, mains, percent, whole } from "./parts";
+import { dimmer, isLit, lightOff, lightOn, mains, percent, switchRooms, whole } from "./parts";
 
 export const toneName = (tone: Tone, t: Say) => isWhite(tone) ? t(tone.k < 2400 ? "tone.warm" : tone.k < 3300 ? "tone.cosy" : tone.k < 4800 ? "tone.neutral" : "tone.cool")
   : t(tone.h < 14 || tone.h >= 345 ? "tone.red" : tone.h < 42 ? "tone.orange" : tone.h < 70 ? "tone.yellow" : tone.h < 155 ? "tone.green" : tone.h < 195 ? "tone.turquoise" : tone.h < 255 ? "tone.blue" : tone.h < 290 ? "tone.violet" : "tone.pink");
@@ -72,7 +72,7 @@ export class TarsDock extends LitElement {
 
   private power(on: boolean) {
     const lamps = this.lamps.map((l) => l.d);
-    if (!this.marked.length) { if (on) lightOff(this.ctx, lamps, this.ctx.t("room.off.done", this.room.name)); else void lightOn(this.ctx, lamps); return; }
+    if (!this.marked.length) { if (on) lightOff(this.ctx, lamps, this.ctx.t("room.off.done", this.room.name)); else void switchRooms(this.ctx, lamps, true); return; }
     this.begin();
     if (on) void this.ctx.hand.turn(mains(this.lamps.filter((l) => l.now.on).map((l) => l.d)), false); else void lightOn(this.ctx, lamps);
   }
@@ -109,9 +109,11 @@ export class TarsDock extends LitElement {
     const level = dims.length ? Math.round(dims.reduce((a, l) => a + l.now.level, 0) / dims.length) : on.length ? 100 : 0, colors = on.flatMap((l) => l.now.colors);
     const everyone = lampsOf(this.ctx.home, this.room.id).map((d) => lampNow(d, states)), row = (this._row ?? this.row).filter((x) => everyone.some((l) => takes(l, x))), tones = live.some((l) => l.now.colored || l.now.whites), one = lamps.length === 1 && this.marked.length ? lamps[0] : undefined, parts = one?.now.on ? one.d.segments : undefined;
     const current = on.length && on.every((l) => l.now.colors.length < 2 && l.now.tone && on[0].now.tone && alike(l.now.tone, on[0].now.tone)) ? on[0].now.tone : undefined;
+    // for the whole room the button is where the room is on its way to
+    const lit = this.marked.length ? on.length > 0 : lamps.some((l) => isLit(this.ctx, l.d));
     return html`<div part="dock" class="dock ${parts?.length ? "strip" : ""}">
       <div class="who">${keyed(this.name, html`<b class="swap">${this.name}</b>`)}${one && (one.now.effects.length || this.ctx.home.why[one.d.id]) ? html`<button class="round more" aria-label=${t("dock.more", one.d.name)} title=${t("dock.more", one.d.name)} @click=${() => this.ctx.show(one.d.id)}>${icon("tune", 20)}</button>` : nothing}${this.marked.length ? html`<button class="chip" @click=${() => this.dispatchEvent(new Event("done"))}>${t("dock.done")}</button>` : nothing}</div>
-      <div class="main"><button class="pw ${on.length ? "on" : ""}" ?disabled=${!live.length} aria-label=${t(on.length ? "dock.off" : "dock.on")} @click=${() => this.power(on.length > 0)}>${icon("power", 24)}</button>
+      <div class="main"><button class="pw ${lit ? "on" : ""}" ?disabled=${!live.length} aria-label=${t(lit ? "dock.off" : "dock.on")} @click=${() => this.power(lit)}>${icon("power", 24)}</button>
         ${live.some((l) => l.now.dims) ? html`<div class="bar ${on.length ? "on" : ""} ${level >= 64 ? "high" : ""}" data-slide role="slider" tabindex="0" aria-label=${`${t("dock.level")}: ${this.name}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${level} aria-valuetext=${percent(level)} style="--k:${level / 100};${flow(`dock:${this.room.id}`, colors)}" @pointerdown=${this.grab} @keydown=${this.key}><i class="f"></i><i class="g"></i><span class="num">${on.length ? percent(level) : t("room.off")}</span></div>` : nothing}</div>
       ${parts?.length ? html`<div class="wheel"><tars-wheel .spots=${parts.map((id) => spotOf(lampNow({ ...one!.d, segments: undefined, entities: { main: id } }, states)))} .names=${parts.map((_, i) => t("tone.part", i + 1))} @pick=${(e: CustomEvent<Pick>) => this.strip(e, one!.d)}></tars-wheel></div>` : nothing}
       ${tones ? html`<div class="tones" role="group" aria-label=${t("dock.tones")}>${row.map((x) => html`<button class="tone ${current && alike(current, x) ? "is" : ""}" style="--c:${toneCss(x)}" aria-label=${toneName(x, t)} ?disabled=${!live.some((l) => takes(l.now, x))} @click=${() => { this.paint(x); this.keep(x); }}></button>`)}

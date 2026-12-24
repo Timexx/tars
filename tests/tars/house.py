@@ -80,6 +80,7 @@ class House:
             "climate": {"rooms": [], "from": 40, "to": 60},
             "simulation": {"lamps": []},
             "guard": {"sensors": [], "robot": True, "calm": 10},
+            "choreo": {"moments": []},
             "guests": {"rooms": [], "shared": [], "wifi": ""},
         }
 

@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 
 from .features import Feature
 from .features.by_hand import ByHand
+from .features.choreo import Choreo
 from .features.climate import Climate
 from .features.evening import Evening
 from .features.follow import Follow
@@ -19,6 +20,7 @@ from .features.simulation import Simulation
 from .features.things import Things
 from .features.timer import Timer
 from .features.wake import Wake
+from .hue import HueLink
 from .layers import Layer
 from .layers.automatic import AutomaticLayer
 from .layers.day import DayLayer
@@ -31,7 +33,7 @@ from .takeover.others import Others
 
 # by hand comes first: it has to know who used a lamp before anything else reacts to it
 FEATURES: tuple[type[Feature], ...] = (
-    ByHand, Leaving, Simulation, Guard, Wake, Evening, Motion, Follow, Timer, Climate,
+    ByHand, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate,
 )  # fmt: skip
 # which of them does what an automation did, by the kind of `match`, see docs/features.md
 SERVES = {"motion": "motion", "wake": "wake", "phase": "evening", "curve": "follow"}
@@ -53,6 +55,7 @@ class Tars:
     others: Others
     things: Things
     features: dict[str, Feature] = field(default_factory=dict)
+    hue: HueLink = field(init=False)
 
     @classmethod
     async def async_create(cls, hass: HomeAssistant) -> Tars:
@@ -68,6 +71,7 @@ class Tars:
         others = Others(hass, store, memory, automatic, messages)
         things = Things(hass, store)
         tars = cls(hass, store, memory, mode, day, hold, automatic, messages, status, others, things)
+        tars.hue = HueLink(tars)
         tars.features = {feature.key: feature(tars) for feature in FEATURES}
         others.functions = {by: tars.features[key].serves for by, key in SERVES.items() if key in tars.features}
         return tars
@@ -89,6 +93,7 @@ class Tars:
             await layer.async_start()
         # and how it really is before anything does something by itself
         await self.others.async_start()
+        await self.hue.async_start()
         for feature in self.features.values():
             await feature.async_start()
         await self.others.async_carry_on()
@@ -96,6 +101,7 @@ class Tars:
     async def async_stop(self) -> None:
         for feature in reversed(self.features.values()):
             await feature.async_stop()
+        await self.hue.async_stop()
         await self.others.async_stop()
         for layer in reversed(self.layers):
             await layer.async_stop()

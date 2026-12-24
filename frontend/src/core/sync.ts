@@ -5,7 +5,7 @@ import { Store, type Place } from "./store";
 
 export interface Connection {
   sendMessagePromise<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
-  subscribeMessage<T>(callback: (event: T) => void, message: { type: string }): Promise<() => Promise<void>>;
+  subscribeMessage<T>(callback: (event: T) => void, message: { type: string }, options?: { resubscribe?: boolean }): Promise<() => Promise<void>>;
   addEventListener(event: "ready", callback: () => void): void;
   removeEventListener(event: "ready", callback: () => void): void;
 }

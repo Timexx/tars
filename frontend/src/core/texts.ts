@@ -1,12 +1,13 @@
 import type { Lang } from "./model";
 import { CLIMATE } from "./texts-climate";
 import { HOME } from "./texts-home";
+import { MOMENTS } from "./texts-moments";
 import { SELF } from "./texts-self";
 
 // Every text of the interface, [English, German]. The pair makes a missing translation a type error.
 // {0}, {1} are filled in by t(). German speaks to one person as "du" and to the household as "ihr".
 const T = {
-  ...HOME, ...CLIMATE, ...SELF,
+  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS,
   // frame
   "chapter.start": ["Start", "Start"],
   "chapter.home": ["Rooms and devices", "Räume und Geräte"],
@@ -21,6 +22,7 @@ const T = {
   "nav.close": ["Close", "Schließen"],
   "nav.cancel": ["Cancel", "Abbrechen"],
   "nav.undo": ["Undo", "Rückgängig"],
+  "nav.redo": ["Redo", "Wiederholen"],
   "nav.change": ["Change", "Ändern"],
   "nav.saved": ["Saved", "Gespeichert"],
 
@@ -182,6 +184,13 @@ const T = {
   "hue.no": ["No, without Hue", "Nein, ohne Hue"],
   "hue.no.sub": ["You can add it in the settings at any time.", "In den Einstellungen geht das auch später."],
   "hue.late": ["The button wasn't pressed. Try it once more.", "Der Knopf wurde nicht gedrückt. Versuch es noch einmal."],
+  "hue.failed": ["Your bridge doesn't answer. Check whether it has power and is on the network.", "Eure Bridge antwortet nicht. Schau nach, ob sie Strom hat und am Netzwerk hängt."],
+  "hue.old": ["Only the square bridge can do this. Your lamps work anyway.", "Das kann nur die eckige Bridge. Eure Lampen funktionieren trotzdem."],
+  "hue.busy": ["Somebody is already pairing the bridge. Try it again in a moment.", "Gerade koppelt schon jemand. Versuch es gleich noch einmal."],
+  "hue.lost": ["Your bridge no longer knows TARS. Pair it once more.", "Eure Bridge kennt TARS nicht mehr. Kopple sie noch einmal."],
+  "hue.few": ["Pairing makes sense with three Hue lamps or more.", "Koppeln lohnt sich ab drei Hue-Lampen."],
+  "hue.again": ["Pair again", "Noch einmal koppeln"],
+  "hue.unpair.failed": ["That didn't work. The bridge is still paired.", "Das hat nicht geklappt. Die Bridge ist noch gekoppelt."],
   "hue.paired.sub": ["All lamps now start in the same moment.", "Alle Lampen starten jetzt im selben Moment."],
   "hue.title": ["Your Hue lamps", "Eure Hue-Lampen"],
   "hue.lead": ["{0} lamps are connected to your bridge and work right away.", "{0} Lampen hängen an eurer Bridge und funktionieren sofort."],

@@ -1,9 +1,12 @@
 // A played Home Assistant for the design preview and for tests: the two invented homes, with states that look and react
 // as Home Assistant 2026.12 does. Nothing is real and nothing leaves the page.
+import { compose } from "../src/core/compose";
 import { lightAt, type Mode } from "../src/core/curve";
-import type { Home, HomeDevice, HomeMessage, HomeRoom, HomeScene, ModeName } from "../src/core/home";
+import type { Home, HomeDevice, HomeMessage, HomeMoment, HomeRoom, HomeScene, ModeName } from "../src/core/home";
 import type { Ent, States } from "../src/core/live";
-import { PHASES, isLamp, suggest, type Device, type Inventory, type Lang, type Phase, type Settings } from "../src/core/model";
+import { PHASES, isLamp, suggest, type Device, type Inventory, type Lang, type Moment, type Phase, type Settings } from "../src/core/model";
+import { lengthOf, resolve, type Cue } from "../src/core/moment";
+import { say } from "../src/core/texts";
 import { FIRST, rgbOf, type Place, type Rgb, type Tone } from "../src/core/tone";
 import { HOMES, inventory, type HomeId } from "./homes";
 
@@ -22,6 +25,23 @@ type Data = Record<string, any>;
 interface Bulb { name: string; modes: string[]; white: [number, number]; effects: string[]; features: number; parts?: string[]; of?: string; on: boolean; bri: number; mode: string; k: number; xy: Xy; effect: string; gone?: boolean }
 interface Climate { mode: string; target: number; current: number; humidity: number; fan: string }
 interface Media { state: "off" | "on" | "playing" | "paused"; volume: number; muted: boolean; song: number; source: string }
+/** A light moment that was played: its lamps that nobody else has touched since, and what is still to come for them. */
+interface Run { lamps: Set<string>; coming: Map<string, Set<ReturnType<typeof setTimeout>>>; stands: boolean; until?: number; end?: ReturnType<typeof setTimeout> }
+/** From this long on, a moment says until when it runs. */
+const LONG = 10_000;
+
+/** The house shows what light moments can do: three of them in the living room. `suggest()` brings the first one along. Only
+ *  once for these settings, so what is changed or removed in the editor stays that way (the mark goes along with copies). */
+export function furnish(id: HomeId, inv: Inventory, s: Settings & { furnished?: boolean }, lang: Lang) {
+  const room = "living_room", mine = s.options.choreo.moments;
+  if (id !== "house" || s.furnished || !s.rooms.some((r) => r.id === room)) return;
+  s.furnished = true;
+  // somebody who has made one to tap has found the way already
+  if (mine.some((m) => m.plays === "button")) return;
+  const kinds = [...(mine.some((m) => m.room === room && m.plays === "room") ? [] : ["arrive" as const]), "film" as const, "calm" as const];
+  s.features.choreo = true;
+  s.options.choreo.moments = [...mine, ...kinds.map((kind): Moment => ({ ...compose(kind, inv, s, room, say(lang)), id: `moment_${kind}` })).filter((m) => m.tracks.length)];
+}
 
 const clamp = (x: number, low: number, high: number) => Math.min(high, Math.max(low, x));
 const round = (x: number, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits;
@@ -65,6 +85,7 @@ export class World extends EventTarget {
   private climates = new Map<string, Climate>();
   private players = new Map<string, Media>();
   private moving = new Map<string, ReturnType<typeof setInterval>>();
+  private runs = new Map<string, Run>();
   private life?: ReturnType<typeof setInterval>;
   private ticks = 0;
 
@@ -72,6 +93,7 @@ export class World extends EventTarget {
     super();
     this.inv = inventory(id, lang);
     this.settings = settings ?? suggest(this.inv, lang);
+    furnish(id, this.inv, this.settings, lang);
     for (const d of this.inv.devices) this.create(d);
     for (const s of HOMES[id].scenes) this.write(`scene.${s.id}`, "unknown", { entity_id: Object.keys(s.lights).map((l) => this.mainOf(l)), id: s.id, friendly_name: s.name[lang] });
     const { location, persons } = HOMES[id];
@@ -79,6 +101,7 @@ export class World extends EventTarget {
     this.home = this.firstHome();
     for (const [mode, m] of Object.entries(this.home.modes)) this.write(m.entity, m.on ? "on" : "off", { friendly_name: `TARS ${mode}` });
     this.clockwork();
+    this.refresh();
     this.states = Object.freeze({ ...this.draft });
     this.dirty = false;
   }
@@ -156,6 +179,7 @@ export class World extends EventTarget {
     this.dirty = true;
   }
   private publish() {
+    this.refresh();
     if (!this.dirty) return;
     this.dirty = false;
     this.states = Object.freeze({ ...this.draft });
@@ -229,7 +253,7 @@ export class World extends EventTarget {
     const modes: Home["modes"] = {};
     for (const [mode, used] of Object.entries(s.house.modes) as [ModeName, boolean][]) if (used) modes[mode] = { entity: `switch.tars_${mode}`, on: false };
     const message: HomeMessage = { id: "message_1", level: "normal", title: this.de("Recycling", "Altpapier"), message: this.de("Paper is collected tomorrow.", "Morgen wird das Altpapier abgeholt."), at: new Date(this.born - 40 * 60_000).toISOString() };
-    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, away: null, guard: null };
+    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, away: null, guard: null };
   }
 
   /** The mean of a day in the rooms where TARS watches the air */
@@ -244,7 +268,7 @@ export class World extends EventTarget {
   /** Everybody has left, or is back: the light goes off, and TARS begins to watch. */
   private leave(on: boolean) {
     const s = this.settings, now = new Date(), since = now.toISOString(), at = (minute: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, minute).toISOString(), { plan } = this.planOf(now);
-    if (on) for (const d of this.inv.devices) if (isLamp(d, s) && this.draft[this.mainOf(d.id)]!.state === "on") { if (d.kind === "light") this.lamp(this.mainOf(d.id), "turn_off", {}); else this.socket(this.mainOf(d.id), false); }
+    if (on) for (const d of this.inv.devices) if (isLamp(d, s) && this.draft[this.mainOf(d.id)]!.state === "on") { this.take([this.mainOf(d.id)]); if (d.kind === "light") this.lamp(this.mainOf(d.id), "turn_off", {}); else this.socket(this.mainOf(d.id), false); }
     this.tell(on ? { away: { gone: true, since, ...(s.features.simulation ? { simulation: { from: at(plan.evening - 47), until: at(plan.night + 12) } } : {}) }, guard: s.features.guard ? { state: "waiting", since, seen: [] } : null } : { away: null, guard: null });
     if (!on) this.guardSays();
   }
@@ -339,6 +363,8 @@ export class World extends EventTarget {
     for (const id of entities) {
       const e = this.draft[id], own = id.slice(0, id.indexOf("."));
       if (!e || e.state === "unavailable" || (domain !== "homeassistant" && own !== domain)) continue;
+      // a hand in the middle of a light moment takes the lamp out of it
+      if (own === "light" || own === "switch") this.take([this.bulbs.get(id)?.of ?? id]);
       if (own === "light") this.lamp(id, service, data);
       else if (own === "switch") this.socket(id, service === "toggle" ? e.state !== "on" : service === "turn_on");
       else if (own === "scene") this.scene(id);
@@ -397,6 +423,7 @@ export class World extends EventTarget {
     for (const [device, s] of Object.entries<any>(scene.lights)) {
       const main = this.mainOf(device);
       if (this.draft[main]?.state === "unavailable") continue;
+      this.take([main]);
       if (main.startsWith("switch.")) this.socket(main, !!s.on);
       else this.lamp(main, s.on ? "turn_on" : "turn_off", { ...(s.bri !== undefined ? { brightness_pct: s.bri } : {}), ...(s.kelvin ? { color_temp_kelvin: s.kelvin } : {}), ...(s.xy ? { xy_color: s.xy } : {}), effect: "off" });
     }
@@ -447,6 +474,89 @@ export class World extends EventTarget {
     if (service === "return_to_base") setTimeout(() => { if (this.draft[id]!.state === "returning") { set("docked"); this.publish(); } }, HOMEWARD);
   }
 
+  // ------------------------------------------------------------------ light moments
+
+  private moments(): Moment[] {
+    const s = this.settings;
+    return s.features.choreo ? s.options.choreo.moments.filter((m) => s.rooms.some((r) => r.id === m.room)) : [];
+  }
+  /** What each lamp of a moment does, now, at this time of the day. Lamps that are gone are left out. */
+  private cues(m: Moment, on: boolean): Cue[] {
+    const here = new Set(this.home.devices.filter((d) => d.light && d.room && (m.plays !== "room" || d.room === m.room)).map((d) => d.id));
+    return resolve(m, on, this.home.day?.phase, this.home.light ?? { level: 60, kelvin: 2700 }).filter((c) => here.has(c.lamp));
+  }
+  /** What `tars/home` tells about them, those that are the light of a room first */
+  private momentsNow(): HomeMoment[] {
+    const starts = (cues: Cue[]) => Object.fromEntries([...cues].reverse().map((c) => [c.lamp, c.at]));
+    return this.moments().flatMap((m): HomeMoment[] => {
+      const on = this.cues(m, true), run = this.runs.get(m.id), room = m.plays === "room";
+      if (!on.length) return [];
+      const stands = !!run?.stands && (run.coming.size > 0 || [...run.lamps].some((id) => this.draft[id]!.state === "on"));
+      return [{
+        id: m.id, name: m.name, icon: m.icon, room: m.room, plays: m.plays,
+        // for the light of a room: who lights up and when, so that the screen can play along
+        on: starts(room ? on.filter((c) => c.on) : on), ...(room ? { off: starts(this.cues(m, false)) } : {}),
+        ...(stands ? { now: true } : {}), ...(run?.until && run.until > Date.now() ? { until: new Date(run.until).toISOString() } : {}),
+      }];
+    }).sort((a, b) => +(b.plays === "room") - +(a.plays === "room"));
+  }
+  private refresh() {
+    const moments = this.momentsNow();
+    if (JSON.stringify(moments) !== JSON.stringify(this.home.moments)) this.tell({ moments });
+  }
+  /** These lamps belong to whoever asks now. */
+  private take(ids: string[]) {
+    for (const [key, run] of this.runs) for (const id of ids) {
+      if (!run.lamps.delete(id)) continue;
+      run.coming.get(id)?.forEach(clearTimeout); run.coming.delete(id);
+      run.stands = false;
+      if (!run.lamps.size) { clearTimeout(run.end); this.runs.delete(key); }
+    }
+  }
+  private perform(key: string, cues: Cue[], stands: boolean) {
+    const lamps = cues.map((c) => ({ c, id: this.mainOf(c.lamp) })).filter((x) => this.draft[x.id]!.state !== "unavailable");
+    this.take(lamps.map((x) => x.id));
+    if (!lamps.length) return;
+    const length = lengthOf(cues), run: Run = { lamps: new Set(lamps.map((x) => x.id)), coming: new Map(), stands };
+    this.runs.set(key, run);
+    for (const { c, id } of lamps) {
+      const mine = run.coming.get(id) ?? new Set();
+      const timer = setTimeout(() => {
+        mine.delete(timer);
+        if (!mine.size) run.coming.delete(id);
+        this.cue(id, c);
+        this.publish();
+      }, LATENCY + c.at);
+      run.coming.set(id, mine.add(timer));
+    }
+    if (length > LONG) {
+      run.until = Date.now() + length;
+      run.end = setTimeout(() => this.publish(), length + LATENCY);
+    }
+  }
+  private cue(id: string, c: Cue) {
+    if (this.draft[id]!.state === "unavailable") return;
+    if (id.startsWith("switch.")) return this.socket(id, c.on);
+    this.lamp(id, c.on ? "turn_on" : "turn_off", c.on ? { brightness_pct: c.level, ...(c.rgb ? { hs_color: hsOf(c.rgb) } : c.kelvin ? { color_temp_kelvin: c.kelvin } : {}), effect: "off" } : {});
+  }
+  /** `tars/home/moment`: one moment, or the light of a room */
+  private moment(m: Data) {
+    if (m.moment !== undefined) {
+      const one = this.moments().find((x) => x.id === m.moment);
+      if (!one) throw new Error("There is no such thing right now");
+      return this.perform(one.id, this.cues(one, true), true);
+    }
+    const room = this.home.rooms.find((r) => r.id === m.room), on = !!m.on;
+    if (!room) throw new Error("Unknown room");
+    const way = this.moments().find((x) => x.plays === "room" && x.room === room.id), cues = way ? this.cues(way, on) : [];
+    if (way && cues.length) this.perform(way.id, cues, on);
+    // without a moment all its lamps, and going off also those the moment does not know of
+    if (cues.length && on) return;
+    const rest = this.home.devices.filter((d) => d.light && d.room === room.id && !cues.some((c) => c.lamp === d.id)).map((d) => this.mainOf(d.id));
+    const light = this.home.light;
+    if (rest.length) void this.call("homeassistant", on ? "turn_on" : "turn_off", on && light ? { brightness_pct: light.level, color_temp_kelvin: light.kelvin } : {}, rest);
+  }
+
   // ------------------------------------------------------------------ what can be asked
 
   /** The questions of the interface over the signed-in connection */
@@ -456,6 +566,7 @@ export class World extends EventTarget {
     try { const answer = this.answer(message) as T; this.publish(); return Promise.resolve(answer); } catch (error) { return Promise.reject(error); }
   };
   private answer(m: Data): unknown {
+    if (m.type === "tars/home/moment") { this.moment(m); return null; }
     if (m.type === "tars/home/tones") {
       const room = this.home.rooms.find((r) => r.id === m.room), tones = m.tones as Place[] | undefined;
       if (!room || !Array.isArray(tones) || tones.length > 8) throw new Error("Unknown room or no row of colours");
@@ -528,7 +639,7 @@ export class World extends EventTarget {
 
   /** Somebody walks through the hallway now and then, and a thermometer is never quite still. */
   play() {
-    this.stop();
+    clearInterval(this.life);
     this.life = setInterval(() => {
       const motion = this.draft["binary_sensor.hallway_motion"], air = this.inv.devices.find((d) => d.kind === "air");
       this.ticks++;
@@ -544,7 +655,11 @@ export class World extends EventTarget {
       this.publish();
     }, LIFE);
   }
-  stop() { clearInterval(this.life); this.life = undefined; }
+  stop() {
+    clearInterval(this.life); this.life = undefined;
+    for (const run of this.runs.values()) { run.coming.forEach((all) => all.forEach(clearTimeout)); clearTimeout(run.end); }
+    this.runs.clear();
+  }
 
   /** Everything that can go wrong at once, to look at the warnings */
   trouble() {
