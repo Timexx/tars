@@ -85,7 +85,8 @@ You can stop and go on later.
 
 ![The setup page "Your rooms" with the rooms TARS found](docs/pictures/setup-rooms.webp)
 
-If you like, [your AI can suggest the settings](docs/ai.md). It can only propose: you look at it and say yes or no.
+If you like, [your AI can suggest the settings](docs/ai.md), connected directly or by copying two texts. It can only
+propose: TARS shows you every change, you leave out what you don't want, and say yes or no.
 
 At the end TARS asks whether it should be your start page. You can change that at any time.
 
@@ -95,8 +96,9 @@ At the end TARS asks whether it should be your start page. You can change that a
 
 - TARS runs inside your Home Assistant. It has no cloud of its own, no account and no tracking.
 - Messages to your phone go the way the Home Assistant app sends them.
-- If you set up with your AI, it sees the names of your rooms and devices and how TARS is set up. It never sees people,
-  who is at home, the state of a device, your guests or your messages.
+- If you set up with your AI, TARS tells it the names of your rooms and devices and how TARS is set up. Never people,
+  who is at home, the state of a device, your guests or your messages. When you connect it directly, it asks you to
+  sign in to Home Assistant. Only do that in an app you trust, as with your sign-in it could do more than TARS allows.
 - Guests need no account. A stranger finds no guest page. Only while a guest is being connected there is a neutral
   page without any name.
 

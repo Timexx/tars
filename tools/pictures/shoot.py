@@ -557,7 +557,7 @@ async def shoot(output: Path, out: Path, only: str) -> None:
             if wanted("overview-phone"):
                 await panel_picture(chrome, home, out, "overview-phone", "/tars", (390, 842))
             if wanted("room"):
-                await panel_picture(chrome, home, out, "room", "/tars/room/living_room", (1280, 1070))
+                await panel_picture(chrome, home, out, "room", "/tars/room/living_room", (1280, 1130))
             if wanted("climate"):
 
                 async def open_bathroom(tab: Tab) -> None:
