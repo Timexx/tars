@@ -158,6 +158,7 @@ const T = {
   "review.declined": ["Declined. Everything is as before.", "Abgelehnt. Alles ist wie vorher."],
   "review.done": ["Proposal accepted", "Vorschlag übernommen"],
   "review.done.lead": ["You find everything in the settings and can change it at any time.", "Du findest alles in den Einstellungen und kannst es jederzeit ändern."],
+  "review.undone": ["Taken back. Everything is as before.", "Rückgängig gemacht. Alles ist wie vorher."],
   "review.again": ["Ask the AI for more", "Noch etwas mit der KI ändern"],
   "review.moved": ["Something has changed in between. Look at the proposal once more.", "In der Zwischenzeit hat sich etwas geändert. Sieh dir den Vorschlag noch einmal an."],
   "review.failed": ["That did not work. Nothing has changed.", "Das hat nicht geklappt. Es wurde nichts geändert."],

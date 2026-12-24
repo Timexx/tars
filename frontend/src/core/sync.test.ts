@@ -115,7 +115,10 @@ describe("the proposal of an AI", () => {
     expect(await a.sync.accept("p1", ["features"], "Accepted")).toBe("ok"); await later();
     expect([minutes(a.store.s), minutes(b.store.s), a.store.proposal, home.saves, a.news, b.news]).toEqual([33, 33, undefined, 2, [], ["elsewhere"]]);
     expect(labels.filter(Boolean)).toEqual(["Accepted"]);
+    // the page can offer it for as long as nothing else was changed, and knows when it was taken back
+    expect([a.store.last, a.store.undone, b.store.last]).toEqual(["Accepted", "", ""]);
     a.store.undo(); await later();
+    expect([a.store.last, a.store.undone]).toEqual(["", "Accepted"]);
     expect([minutes(home.settings), minutes(b.store.s)]).toEqual([before, before]);
   });
   it("is not taken over when it is another one by now, or the settings are", async () => {

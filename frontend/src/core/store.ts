@@ -14,6 +14,8 @@ export interface Front { on: boolean; asked: boolean }
 /** Settings with undo. Every change is handed to `save` at once, so nothing depends on this browser tab. */
 export class Store extends EventTarget {
   private past: { s: Settings; label: string }[] = [];
+  /** the step that was taken back last, until the next one */
+  undone = "";
   /** how far each replacement really is, by the id of what was found */
   standing: Record<string, Standing> = {};
   /** missing where it can't be changed */
@@ -46,9 +48,11 @@ export class Store extends EventTarget {
   undo() {
     const last = this.past.pop();
     if (!last) return;
-    this.s = last.s;
+    this.s = last.s; this.undone = last.label;
     this.tell("");
   }
+  /** the step `undo` would take back now */
+  get last() { return this.past.at(-1)?.label ?? ""; }
   /** Somebody else changed it. Older steps no longer fit, so they can't be undone here any more. */
   adopt(s: Settings) {
     this.s = s; this.past = [];
@@ -56,7 +60,7 @@ export class Store extends EventTarget {
   }
   /** Home Assistant has saved a proposal somebody said yes to. It can be undone here like any step. */
   accepted(s: Settings, label: string) {
-    this.past = [...this.past.slice(-19), { s: this.s, label }];
+    this.past = [...this.past.slice(-19), { s: this.s, label }]; this.undone = "";
     this.s = s;
     this.dispatchEvent(new CustomEvent("change", { detail: label }));
   }

@@ -51,6 +51,8 @@ export class TarsAi extends LitElement {
 
   disconnectedCallback() { super.disconnectedCallback(); clearTimeout(this.timer); }
   willUpdate() {
+    // taken back, here or in the message at the bottom: this page must not go on saying that it was accepted
+    if (this._done && this.store.undone === this.t("review.done")) { this._done = false; this._way = ""; this._told = { key: "review.undone", calm: true }; }
     // what is being answered stays in sight until the answer has arrived
     if (this._busy !== "yes" && this._busy !== "no") {
       const next = this.store.proposal;
@@ -227,7 +229,7 @@ export class TarsAi extends LitElement {
   private finished() {
     const t = this.t;
     return html`<div class="fin"><span class="ok">${icon("check", 34)}</span>${this.head(t("review.done"), t("review.done.lead"))}</div>${this.told()}${this.gate()}
-      <div class="stack acts"><button class="btn" @click=${() => { this._done = false; this._way = ""; }}>${t("review.again")}</button></div>`;
+      <div class="stack acts"><button class="btn" @click=${() => { this._done = false; this._way = ""; }}>${t("review.again")}</button>${this.store.last === t("review.done") ? html`<button class="btn" @click=${() => { this.store.undo(); haptic(this, "selection"); }}>${icon("undo")}${t("nav.undo")}</button>` : nothing}</div>`;
   }
   render() {
     if (!this.store) return nothing;
