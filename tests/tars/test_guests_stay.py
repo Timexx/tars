@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from conftest import BERLIN, Clock
@@ -11,6 +12,7 @@ from guest_home import connect, do, guest_home, invite
 from homeassistant.core import Context, HomeAssistant
 
 from custom_components.tars.guests.access import Refused
+from custom_components.tars.layers.automatic import Order
 
 EVENING = datetime(2026, 6, 10, 23, 0, tzinfo=BERLIN)
 
@@ -76,6 +78,34 @@ async def test_a_mode_somebody_else_switched_on_stays(hass: HomeAssistant, setti
     guests.async_review()
     await hass.async_block_till_done()
     assert house.tars.mode.is_on("guests")
+
+
+async def test_nobody_new_gets_in_while_away(hass: HomeAssistant, settings: dict[str, Any]) -> None:
+    """Watching over the house and looking lived in only run while away, and then there are no guests to invite."""
+    house = await guest_home(hass, settings, "guard", "simulation")
+    assert house.tars
+    visit = await invite(house, "Robin", "Kim")
+    grant = await connect(house, visit)
+    guests: Any = house.feature("guests")
+    code, _ = guests.access.new_code(visit)
+    assert guests.access.is_open() and house.tars.mode.is_on("guests")
+
+    await house.mode("away")
+    assert not house.tars.mode.is_on("guests") and guests.visits()["why"] == "away"
+    # a code that is still on a phone somewhere is worth nothing, and the door looks like none
+    assert not guests.access.is_open()
+    with pytest.raises(Refused):
+        guests.access.visit_of(code)
+    # who is there already still has light
+    state = await do(house, grant, "scene", "cosy")
+    assert state["light"]["on"]
+
+    await house.mode("away", False)
+    assert house.tars.mode.is_on("guests")
+    guests.access.end(visit)
+    guests.async_review()
+    await hass.async_block_till_done()
+    assert not house.tars.mode.is_on("guests")
 
 
 async def test_a_new_phone_is_a_message_and_greeted(hass: HomeAssistant, settings: dict[str, Any]) -> None:
@@ -262,6 +292,100 @@ async def test_rooms_next_door_rest(hass: HomeAssistant, settings: dict[str, Any
     assert not house.on("sofa")
     await clock.to(datetime(2026, 6, 11, 10, 0, 5, tzinfo=BERLIN))
     assert guests.state(grant, None)["rest"] == "off"
+
+
+async def resting(hass: HomeAssistant, settings: dict[str, Any], clock: Clock, *features: str, **options: Any) -> Any:
+    """The guest has gone to bed, and the living room next door rests."""
+    await clock.to(EVENING)
+    house = await guest_home(hass, settings, *features, guests={"open": {"study": ["living_room"]}}, **options)
+    house.sensor("living_motion", "living_room")
+    await house.save()
+    grant = await connect(house, await invite(house))
+    await do(house, grant, "scene", "cosy")
+    await do(house, grant, "light", False)
+    await clock.on(minutes=3)
+    guests: Any = house.feature("guests")
+    assert guests.state(grant, None)["rest"] == "on"
+    return house, grant
+
+
+@pytest.mark.parametrize("reason", ["motion", "evening", "wake", "choreo"])
+async def test_nothing_goes_on_by_itself_next_door(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, reason: str
+) -> None:
+    house, _ = await resting(hass, settings, clock)
+    automatic, sofa = house.tars.automatic, house.ids["sofa"]
+    assert await automatic.async_switch([sofa], True, reason, urgent=True) == []
+    assert not await automatic.async_together({sofa: Order(True)}, reason, AsyncMock(return_value=True))
+    # somebody who asks for it gets it, and it may always go off
+    assert await automatic.async_switch([sofa], True, reason, urgent=True, by=Context()) == [sofa]
+    assert await automatic.async_switch([sofa], False, reason, urgent=True) == [sofa]
+
+
+async def test_what_is_switched_on_next_door_does_not_burn_all_night(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    settings["house"]["hold"] = "hour"  # what is switched on by hand stays for an hour, not for the whole night
+    house, grant = await resting(hass, settings, clock, "motion", motion={"rooms": ["living_room"]})
+    await house.set("living_motion", "on")
+    await house.set("sofa", "on", brightness=200)
+    await clock.on(minutes=1)
+    await house.set("living_motion", "off")
+    await clock.on(hours=2)
+    guests: Any = house.feature("guests")
+    assert not house.on("sofa") and guests.state(grant, None)["rest"] == "on"
+
+
+async def test_the_night_light_goes_off_after_the_rest_has_ended(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    house, grant = await resting(hass, settings, clock)
+    await house.set("living_motion", "on")
+    await clock.on(minutes=12)
+    assert house.level("sofa") == 5
+    await do(house, grant, "scene", "bright")
+    guests: Any = house.feature("guests")
+    assert guests.state(grant, None)["rest"] == "off" and house.on("sofa")
+    await house.set("living_motion", "off")
+    await clock.on(minutes=6)
+    assert not house.on("sofa")
+
+
+async def test_a_restart_does_not_forget_the_night_light(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    house, _ = await resting(hass, settings, clock)
+    await house.set("living_motion", "on")
+    await house.restart(house.set("living_motion", "off"))
+    assert house.level("sofa") == 5
+    await clock.on(minutes=6)
+    assert not house.on("sofa")
+
+
+async def test_a_night_light_made_brighter_stays(hass: HomeAssistant, settings: dict[str, Any], clock: Clock) -> None:
+    house, _ = await resting(hass, settings, clock)
+    await house.set("living_motion", "on")
+    await clock.on(seconds=30)
+    await house.set("sofa", "on", brightness=200)
+    await house.set("living_motion", "off")
+    await clock.on(minutes=6)
+    assert house.on("sofa")
+
+
+@pytest.mark.parametrize("level", [10, 90])
+async def test_dimming_at_the_wall_means_they_are_awake(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, level: int
+) -> None:
+    await clock.to(EVENING)
+    house = await guest_home(hass, settings)
+    grant = await connect(house, await invite(house))
+    await do(house, grant, "wake", {"on": True, "at": "07:00", "once": True, "kind": "bright"})
+    await clock.to(datetime(2026, 6, 11, 6, 58, tzinfo=BERLIN))
+    assert 30 < house.level("floor_lamp") < 80
+    await house.set("floor_lamp", "on", brightness=round(level * 2.55))
+    await clock.to(datetime(2026, 6, 11, 8, 0, tzinfo=BERLIN))
+    guests: Any = house.feature("guests")
+    assert house.level("floor_lamp") == level and not guests.state(grant, None)["waking"]
 
 
 async def test_a_lamp_without_power_is_said(hass: HomeAssistant, settings: dict[str, Any], clock: Clock) -> None:

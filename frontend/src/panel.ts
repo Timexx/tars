@@ -4,7 +4,9 @@ import { navigate } from "./app";
 import { aiText, readAnswer } from "./core/ai";
 import { pair } from "./core/bridge";
 import type { Lang } from "./core/model";
+import { tendBar, type Bar } from "./core/sidebar";
 import { Sync, type Connection, type News } from "./core/sync";
+import type { Front } from "./core/store";
 import { say } from "./core/texts";
 import "./setup/settings";
 import "./setup/setup";
@@ -13,11 +15,12 @@ import { loadFont } from "./ui/font";
 import { icon } from "./ui/icons";
 import { style } from "./ui/style";
 
-interface Hass { connection: Connection; language: string; user?: { is_admin: boolean } }
+interface Hass extends Bar { connection: Connection; language: string; user?: { is_admin: boolean } }
 
 export class TarsPanel extends LitElement {
-  static properties = { hass: { attribute: false }, _view: { state: true }, _news: { state: true }, _problem: { state: true } };
+  static properties = { hass: { attribute: false }, narrow: { type: Boolean }, _view: { state: true }, _news: { state: true }, _problem: { state: true } };
   hass?: Hass;
+  narrow = false;
   private _view: "wait" | "setup" | "settings" | "problem" = "wait";
   private _news?: News;
   private timer = 0;
@@ -26,7 +29,7 @@ export class TarsPanel extends LitElement {
 
   connectedCallback() { super.connectedCallback(); loadFont(); if (this.hass && !this.sync) void this.open(); }
   disconnectedCallback() { super.disconnectedCallback(); clearTimeout(this.timer); this.sync?.close(); this.sync = undefined; this._view = "wait"; }
-  willUpdate() { if (this.hass && !this.sync && this.isConnected) void this.open(); }
+  willUpdate() { tendBar(this, this.hass, this.narrow); if (this.hass && !this.sync && this.isConnected) void this.open(); }
 
   private async open() {
     const sync = (this.sync = new Sync(this.hass!.connection, (n) => this.hear(n)));
@@ -59,6 +62,7 @@ export class TarsPanel extends LitElement {
       if (!(await this.sync!.settled())) return "failed";
       try { await this.hass!.connection.sendMessagePromise({ type: "tars/start" }); return "ok"; } catch (e) { return (e as { code?: string })?.code === "backup_failed" ? "backup" : "failed"; }
     },
+    front: (on) => this.hass!.connection.sendMessagePromise<Front>({ type: "tars/start_page", on }).then((f) => { this.sync!.store.opens(f); return true; }, () => false),
     tryAgain: (found) => this.hass!.connection.sendMessagePromise<{ ok: boolean }>({ type: "tars/replace", found }).then((r) => r.ok, () => false),
     live: {
       play: (moment, on, from, phase) => this.asks({ type: "tars/moment/try", moment, on, from, ...(phase ? { phase } : {}) }),

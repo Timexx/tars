@@ -108,7 +108,8 @@ Everybody who may see a lamp of the room gets `guests: [{room, until}]` with the
 ## Who may what
 
 - `tars/guests/…` (subscribe, invite, change, code, wifi, phone away, end, forget, help, do): administrators only.
-- **Nobody is invited while `away` is on.** The server refuses a new visit and a new code, not only the page. Phones that are connected stay connected. The page
+- **Nobody is invited while `away` is on**, so never while the house is watched or looks lived in. The server refuses a new visit and a new code, not only the
+  page, a code that is just being shown ends, and the mode `guests` goes off. Phones that are connected stay connected. The page
   explains it, offers to switch `away` off, says what that means, and goes on where the person was, with everything they had entered.
 - Every new phone is a message (`normal`), and so is a call for help (`urgent`). A tap opens TARS, where the visit is on the overview.
 - "Open their view and help": the host sees the same page and may do the same things. The guest sees that somebody is helping.
@@ -117,7 +118,8 @@ Everybody who may see a lamp of the room gets `guests: [{room, until}]` with the
 
 - **It belongs to the guest.** Layer 4 refuses every lamp of the room to everything that switches by itself (motion, evening light, following the day, looks
   lived in, leaving, light moments that nobody tapped). `watch over the house` reports nothing from there. What the guest does counts as a person.
-- The mode `guests` is on as long as a visit runs, if TARS switched it on.
+- The mode `guests` is on as long as a visit runs, if TARS switched it on. It is off while `away` is on.
+- Whoever chooses `away` while guests are there is asked first whether they have left.
 - After the visit everything set in the room is gone, the light stays as it is, and the room follows TARS again.
 
 **Scenes** are made for every room from its lamps: `bright` 100 % at 3000 K, `cosy` 45 % at 2200 K, `read` 75 % at 2700 K without the ceiling if there is something
@@ -142,7 +144,8 @@ at most 35 %.
 
 **Rest at night**, only for a room with `open`, from 20:00 to 06:00. It begins when the guest's light goes off and nobody has been in the open rooms for two minutes,
 or when their time to switch off has come and it has been quiet there for ten (at most 90 minutes, so nobody sits in the dark in the middle of a sentence).
-Then those rooms are dark, and motion there only gives a night light: at most two low lamps, 5 % in deep orange. It ends with the waking light, when the
+Then those rooms are dark, nothing else goes on there by itself, and motion only gives a night light: at most two low lamps, 5 % in deep orange, until
+nobody has been there for the minutes of "Light on motion". It ends with the waking light, when the
 guest makes real light (more than 12 %), or at 10:00, with a later alarm at 13:00 at the latest.
 
 **No power.** If a lamp of the room can't be reached for a minute while others of the same maker can, somebody has used the switch on the wall. The page says so, with a

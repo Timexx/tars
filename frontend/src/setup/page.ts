@@ -13,7 +13,8 @@ import { listed, say, type Key, type Say } from "../core/texts";
 import { compose } from "../core/compose";
 import "../moments/list";
 import type { Live } from "../moments/editor";
-import { bridgeArt, artStyle, featureArt, lookArt, nextDoorArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
+import { keyed } from "lit/directives/keyed.js";
+import { bridgeArt, artStyle, featureArt, frontArt, lookArt, nextDoorArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
 import "../ui/curve";
 import { tone } from "../ui/curve";
 import "../ui/day";
@@ -42,6 +43,8 @@ export interface Actions {
   testMessage(): Promise<boolean>;
   /** Starts TARS. "backup": the backup before it didn't work, nothing was started. */
   start?(): Promise<"ok" | "backup" | "failed">;
+  /** Home Assistant opens with TARS, or as before. False: it didn't work. */
+  front?(on: boolean): Promise<boolean>;
   /** A new yes to one that didn't work, or that somebody switched on again. */
   tryAgain?(found: string): Promise<boolean>;
   /** what works here already. Without it, everything does. */
@@ -71,7 +74,7 @@ export class TarsPage extends LitElement {
   static properties = {
     store: { attribute: false }, page: { type: String }, act: { attribute: false }, inSettings: { type: Boolean }, moment: {},
     _sheet: { state: true }, _room: { state: true }, _sel: { state: true }, _toast: { state: true }, _looked: { state: true }, _free: { state: true },
-    _ai: { state: true }, _aiMsg: { state: true }, _copied: { state: true }, _pair: { state: true }, _left: { state: true }, _how: { state: true }, _held: { state: true }, _phone: { state: true }, _again: { state: true }, _over: { state: true }, _drag: { state: true }, _demo: { state: true }, _typed: { state: true },
+    _ai: { state: true }, _aiMsg: { state: true }, _copied: { state: true }, _pair: { state: true }, _left: { state: true }, _how: { state: true }, _held: { state: true }, _phone: { state: true }, _front: { state: true }, _lost: { state: true }, _again: { state: true }, _over: { state: true }, _drag: { state: true }, _demo: { state: true }, _typed: { state: true },
   };
   store!: Store;
   page: PageId = "language";
@@ -98,6 +101,9 @@ export class TarsPage extends LitElement {
   /** what the bridge says about the pairing, once it is known */
   private _held?: { paired: boolean; lost: boolean };
   private _phone = false;
+  /** the answer about the start page, while Home Assistant is being changed. `_lost`: it did not work */
+  private _front: "" | "yes" | "no" = "";
+  private _lost = false;
   private _again = "";
   private _over = "";
   private _drag: { id: string; x: number; y: number } | null = null;
@@ -761,7 +767,28 @@ export class TarsPage extends LitElement {
         ${this.inv.found.length ? line("others", "swap", off.length > 1 ? t("overview.others.n", off.length) : t(off.length ? "overview.others.1" : "overview.others.0"), off.length ? t("overview.others.off", listed(off, s.language)) : undefined) : nothing}</div>
       ${this.toggle({ on: s.backup, title: t("overview.backup"), sub: t("overview.backup.sub"), icon: icon("undo"), flip: () => this.store.change((x) => (x.backup = !x.backup)) })}`;
   }
-  private finished() { return html`<div class="card shot only">${featureArt.choreo()}</div>${this.head(this.t("done.title"), this.t("done.lead"))}`; }
+  /** The last page. First the question whether Home Assistant opens with TARS from now on, and what that looks like. */
+  private finished() {
+    const t = this.t, f = this.act.front && this.store.front, asks = f && !f.asked, on = !!f?.on || this._front === "yes";
+    if (!f) return html`<div class="card shot only">${featureArt.choreo()}</div>${this.head(t("done.title"), t("done.lead"))}`;
+    return html`<div class="card shot only">${frontArt(on, t)}</div>${keyed(asks, html`<div class="turn">${asks ? this.head(t("front.ask.title"), t("front.ask.lead")) : this.head(t("done.title"), t(on ? "front.done.on" : "front.done.off"))}</div>`)}
+      ${asks ? html`<div class="answer"><button class="btn pri" ?disabled=${!!this._front} @click=${() => this.opens(true)}>${t("front.ask.yes")}</button><button class="btn" ?disabled=${!!this._front} @click=${() => this.opens(false)}>${t("front.ask.no")}</button>
+        <p class="note" role="status">${this._lost ? t("front.failed") : t("front.ask.back")}</p></div>` : nothing}`;
+  }
+  private async opens(on: boolean) {
+    this._lost = false; this._front = on ? "yes" : "no";
+    // the picture shows it at once, whatever Home Assistant still has to do
+    const ok = await this.act.front!(on);
+    this._front = ""; this._lost = !ok;
+    haptic(this, ok ? "success" : "failure");
+  }
+  /** The same later in the settings: two ways, and what each of them means. */
+  private front() {
+    const t = this.t, on = this._front ? this._front === "yes" : !!this.store.front?.on;
+    const way = (yes: boolean, i: IconName) => html`<button class="r choice" role="radio" aria-checked=${on === yes} ?disabled=${!!this._front} @click=${() => on !== yes && this.opens(yes)}><span class="disc">${icon(i)}</span><span class="t"><b>${t(yes ? "front.tars" : "front.own")}${yes ? html`<i class="best">${t("front.best")}</i>` : nothing}</b><small>${t(yes ? "front.tars.sub" : "front.own.sub")}</small></span><i class="dot"></i></button>`;
+    return html`${this.head(t("front.title"), t("front.lead"))}<div class="cols even"><div class="card shot only">${frontArt(on, t)}</div>
+      <div class="stack"><div class="stack" role="radiogroup" aria-label=${t("front.title")}>${way(true, "home")}${way(false, "dashboard")}</div><p class="note" role="status">${this._lost ? t("front.failed") : t("front.note")}</p></div></div>`;
+  }
 
   // ------------------------------------------------------------------ frame
 
@@ -773,7 +800,7 @@ export class TarsPage extends LitElement {
   private content() {
     const p = this.page;
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
-    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, others: () => this.others(), overview: () => this.overview(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
+    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, others: () => this.others(), overview: () => this.overview(), front: () => this.front(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
   private sheetBody() {
     return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), samba: () => this.sambaSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
@@ -866,6 +893,10 @@ export class TarsPage extends LitElement {
     .sheet > div { display: grid; gap: 18px; } .sh { display: flex; align-items: center; gap: 12px; } .sh h2 { flex: 1; font-size: 26px; font-weight: 450; letter-spacing: -.03em; line-height: 1.12; } .sh small { display: block; font-size: 15px; letter-spacing: 0; color: var(--dim); font-weight: 400; margin-top: 4px; }
     .toast { position: fixed; z-index: 12; left: 14px; right: 14px; bottom: calc(100px + env(safe-area-inset-bottom)); max-width: 460px; margin: 0 auto; min-height: 56px; border-radius: 28px; background: #4a4741; box-shadow: 0 12px 40px rgba(0, 0, 0, .5), var(--edge); display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 20px; font-size: 15px; line-height: 1.3; opacity: 0; transform: translateY(20px); visibility: hidden; transition: transform .4s var(--out), opacity .3s, visibility 0s .4s; } .toast.on { opacity: 1; transform: none; visibility: visible; transition: transform .4s var(--out), opacity .3s; } .toast span { flex: 1; } .toast button { min-height: 44px; padding: 0 16px; border-radius: 22px; font-weight: 500; background: rgba(242, 239, 233, .14); }
     .push { position: fixed; z-index: 13; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px; max-width: 400px; margin: 0 auto; border-radius: 24px; padding: 12px 16px 12px 12px; display: flex; align-items: center; gap: 12px; background: rgba(238, 232, 222, .97); color: #1f1a14; box-shadow: 0 18px 50px rgba(0, 0, 0, .5); transform: translateY(calc(-100% - 30px)); transition: transform .6s var(--spring); } .push.on { transform: none; } .push b { display: block; font-weight: 600; font-size: 15px; line-height: 1.3; } .push small { font-size: 15px; } .push .disc { background: #6d3f1e; color: #ffd9a8; border-radius: 11px; }
+    .choice { min-height: 78px; padding: 14px 18px 14px 14px; } .choice[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--text); } .choice .t small { font-size: 15px; margin-top: 2px; } .choice .t b { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .choice .best { padding: 3px 9px; border-radius: 10px; background: var(--warm-bg); color: var(--warm); font: 500 13px/1.3 "Geist Variable", sans-serif; vertical-align: 1px; }
+    .choice .dot { width: 24px; height: 24px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 2px rgba(242, 239, 233, .4); transition: box-shadow .5s var(--spring); } .choice[aria-checked="true"] > .dot { box-shadow: inset 0 0 0 7px var(--text); }
+    .card.shot.only > .art.a-front { aspect-ratio: 320 / 184; }
+    .turn { display: grid; gap: 12px; animation: turn .6s var(--out); } @keyframes turn { from { opacity: 0; transform: translateY(14px); } } .answer { display: grid; gap: 10px; width: 100%; } .answer .note { text-align: center; margin: 6px auto 0; }
     .sheet .cols, .sheet .col { gap: 18px; } .sheet .r.in { margin-left: 28px; width: auto; }
     @media (min-width: 800px) {
       .sheet { inset: 0; margin: auto; max-width: calc(100vw - 48px); width: 520px; height: fit-content; max-height: calc(100dvh - 48px); padding: 28px; transform: translateY(40px); opacity: 0; transition: transform .42s var(--out), opacity .3s, visibility 0s .42s; } .sheet.on { opacity: 1; transition: transform .42s var(--out), opacity .3s, visibility 0s; }
@@ -884,6 +915,8 @@ export class TarsPage extends LitElement {
       .fds:has(> :only-child) dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
       .sum, .rest:not(:has(> :only-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } .levels li { padding: 18px 20px; }
       .look { justify-items: center; text-align: center; } .look .art { max-width: 620px; }
+      .pg.front .cols.even { align-items: center; }
+      .done .shot:has(.a-front) { width: min(540px, 100%); } .answer { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(540px, 100%); } .answer .note { grid-column: 1 / -1; }
       .done { justify-items: center; text-align: center; gap: 30px; } .done .shot { width: min(720px, 100%); } .done .lead { margin: 0 auto; }
       /* a question with its picture beside it */
       .ask { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 36px; } .ask > * { grid-column: 2; } .ask > header { grid-column: 1 / -1; } .ask > .shot.only { grid-column: 1; grid-row: 2 / span 12; align-self: start; } .ask > .shot.only .art { aspect-ratio: 160 / 118; }

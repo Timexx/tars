@@ -1,6 +1,7 @@
 // The last 24 hours as a line. `spark` is the small quiet one on a card, `chart` the one in a sheet: with the hours
 // below, lowest and highest in words, and the value wherever a finger or the pointer is.
 import { LitElement, css, html, nothing, svg } from "lit";
+import { hm, hourOf } from "../core/clock";
 import type { Line } from "../core/history";
 import type { Lang } from "../core/model";
 import type { Say } from "../core/texts";
@@ -36,7 +37,7 @@ export interface ChartWish {
 }
 export const chart = (line: Line | undefined, wish: ChartWish) => (line ? html`<tars-chart .line=${line} .wish=${wish}></tars-chart>` : nothing);
 
-const clock = (lang: Lang, at: number) => new Date(at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const clock = (lang: Lang, at: number) => hm(at, lang);
 
 export class TarsChart extends LitElement {
   static properties = { line: { attribute: false }, wish: { attribute: false }, _at: { state: true } };
@@ -56,12 +57,11 @@ export class TarsChart extends LitElement {
   }
   /** every six hours of the clock, not too close to the edges */
   private hours() {
-    const { from, to } = this.line, at = new Date(from), found: { at: number; x: number }[] = [];
-    at.setMinutes(0, 0, 0);
-    while (at.getTime() < to) {
-      at.setHours(at.getHours() + 1);
-      const x = (at.getTime() - from) / (to - from);
-      if (at.getHours() % 6 === 0 && x > 0.06 && x < 0.94) found.push({ at: at.getTime(), x });
+    const { from, to } = this.line, found: { at: number; x: number }[] = [], minute = Math.ceil(from / 60_000) * 60_000;
+    // the first full hour of the home, which is not everywhere a full one of the world
+    for (let at = minute + ((60 - hourOf(minute)[1]) % 60) * 60_000; at < to; at += 3600_000) {
+      const x = (at - from) / (to - from);
+      if (hourOf(at)[0] % 6 === 0 && x > 0.06 && x < 0.94) found.push({ at, x });
     }
     return found;
   }

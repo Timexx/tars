@@ -63,6 +63,7 @@ class Preview extends LitElement {
     const spare = s.rooms.find((r) => /study|arbeits|gäste|guest/i.test(`${r.id} ${r.name}`));
     if (view === "home" && spare) { s.features.guests = true; s.options.guests.rooms = [spare.id]; s.options.guests.shared = s.rooms.filter((r) => r !== spare && /living|kitchen|wohn|küche/i.test(`${r.id} ${r.name}`)).map((r) => r.id); }
     this.store = new Store(inv, s, { page: "language", done: false }, (x) => this.saved(x));
+    this.store.front = { on: false, asked: view === "settings" };
     if (view === "home") this.enter(); else this.view = view;
     this.requestUpdate();
   }
@@ -96,6 +97,7 @@ class Preview extends LitElement {
       } };
     },
     unpairBridge: async () => true,
+    front: async (on) => { this.store.opens({ on, asked: true }); return true; },
     live: {
       play: async () => true, back: async () => true,
       look: async (lamps) => Object.fromEntries(lamps.map((l, i) => { const can = this.store.inv.devices.find((d) => d.id === l)?.can; return [l, fitting(i % 3 === 0 ? { bri: 45, rgb: [255, 140, 58] } : { bri: 30 + i * 6, kelvin: 2400 }, can)]; })),

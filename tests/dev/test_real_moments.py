@@ -29,10 +29,13 @@ ALL = {"bri": 40, "kelvin": 2700}
 class MomentHome(TarsHome):
     """A home with TARS in it, set up and started."""
 
+    # every kind of home has a folder of its own, so that they can run at the same time
+    instance = "moments"
+
     def __init__(self, folder, name: str, shared: str) -> None:
         self.name, self.lang, self.starts, self.logs = name, "en", 0, folder
         self.home = yaml.safe_load((REPO / "dev" / "homes" / f"{name}.yaml").read_text(encoding="utf-8"))
-        self.folder = HOMES / f"{name}-en-moments"
+        self.folder = HOMES / f"{name}-en-{self.instance}"
         self.port, self.bridge_port = free_port(), free_port() if name == "house" else None
         self.shared = json.loads((REPO / "tests" / "shared" / shared).read_text(encoding="utf-8"))
         self.start("--reset")
@@ -57,7 +60,7 @@ class MomentHome(TarsHome):
             "--port",
             str(self.port),
             "--instance",
-            "moments",
+            self.instance,
         ]
         if self.bridge_port:
             command += ["--bridge-port", str(self.bridge_port)]

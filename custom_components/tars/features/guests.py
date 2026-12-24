@@ -141,6 +141,8 @@ class Guests(Feature):
         before = copy.deepcopy(self.data)
         # a visit that is over, or whose room was taken out of the settings, is gone for good
         self.access.tidy()
+        if self.away:
+            self.access.close()  # nobody new gets in
         for visit in [visit for visit in self.data["stays"] if visit not in self.data["visits"]]:
             self._forget_stay(visit)
         running = self.access.running() if self.chosen else []
@@ -155,7 +157,7 @@ class Guests(Feature):
         ends = [datetime.fromisoformat(self.data["visits"][visit]["until"]) for visit in running]
         self.at("ends", min(ends, default=None), self.async_review)
         self._watch(running)
-        self._sync_mode(bool(running))
+        self._sync_mode(bool(running) and not self.away)
         self.rooms_changed()
         if self.data != before:
             self._keep()
@@ -190,7 +192,7 @@ class Guests(Feature):
 
     @callback
     def _sync_mode(self, running: bool) -> None:
-        """The house mode `guests` is on as long as a visit runs, if TARS switched it on."""
+        """The house mode `guests` is on as long as a visit runs, if TARS switched it on. Never while `away`."""
         mode = self.data["mode"]
         if mode["ours"] and not self.tars.mode.is_on("guests"):
             mode["ours"] = False  # somebody has switched it off, so it is theirs again
@@ -206,6 +208,8 @@ class Guests(Feature):
                 self.do(self._async_mode(False))
 
     async def _async_mode(self, on: bool) -> None:
+        if on and self.away:
+            return  # just now, and the next look has seen it
         await self.tars.mode.async_set("guests", on)
         if on:
             self.data["mode"]["ours"] = True

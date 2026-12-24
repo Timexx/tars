@@ -7,6 +7,7 @@ import { roomNamed } from "../core/home";
 import { qr, qrPath } from "../core/qr";
 import type { Key } from "../core/texts";
 import "../guest/room";
+import { dayOf } from "../core/clock";
 import { dateOf } from "../guest/time";
 import type { Act, GuestPerson, Visit, Visits } from "../guest/types";
 import { icon, roomIcon } from "../ui/icons";
@@ -28,15 +29,15 @@ const SURE = 5000;
 /** "Robin", "Robin and Kim", "Robin, Kim and Alex" */
 export const listOf = (names: string[], lang: string) => new Intl.ListFormat(lang === "de" ? "de" : "en-GB").format(names);
 /** "Sunday" of the date as Home Assistant writes it, in the time of the home. */
-export const dayOf = (iso: string, lang: string) => { const [y, m, d] = dateOf(iso).split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", timeZone: "UTC" }); };
+export const weekdayOf = (iso: string, lang: string) => { const [y, m, d] = dateOf(iso).split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", timeZone: "UTC" }); };
 const today = (v: { now: string; until: string }) => dateOf(v.until) <= dateOf(v.now);
 
 /** Who is staying here, on the overview. Whoever may not invite sees that there is a visit, not who it is. */
 export function visitRows(ctx: Ctx) {
   const { t, home, lang, visits, host } = ctx;
   if (visits && host) return visits.visits.map((v) => { const names = v.people.map((p) => p.name);
-    return html`<button class="r stays" data-k=${`visit:${v.id}`} @click=${() => host({ visit: v.id })}><span class="disc on">${icon("guests")}</span><span class="t"><b>${t(names.length === 1 ? "guests.here" : "guests.here.n", listOf(names, lang))}</b><small>${t("guests.until", v.room.name, today(v) ? "18:00" : dayOf(v.until, lang))}</small></span>${icon("chevron", 20)}</button>`; });
-  return (home.guests ?? []).map((v) => html`<div class="r stays" data-k=${`visit:${v.room}`}><span class="disc on">${icon("guests")}</span><span class="t"><b>${t("guests.anon")}</b><small>${t("guests.until", roomNamed(home, v.room), dayOf(v.until, lang))}</small></span></div>`);
+    return html`<button class="r stays" data-k=${`visit:${v.id}`} @click=${() => host({ visit: v.id })}><span class="disc on">${icon("guests")}</span><span class="t"><b>${t(names.length === 1 ? "guests.here" : "guests.here.n", listOf(names, lang))}</b><small>${t("guests.until", v.room.name, today(v) ? "18:00" : weekdayOf(v.until, lang))}</small></span>${icon("chevron", 20)}</button>`; });
+  return (home.guests ?? []).map((v) => html`<div class="r stays" data-k=${`visit:${v.room}`}><span class="disc on">${icon("guests")}</span><span class="t"><b>${t("guests.anon")}</b><small>${t("guests.until", roomNamed(home, v.room), weekdayOf(v.until, lang))}</small></span></div>`);
 }
 export const visitStyle = css`.stays { background: var(--card); box-shadow: var(--edge); border-radius: 22px; min-height: 76px; padding-right: 16px; } .stays > svg { color: var(--dim); }`;
 
@@ -194,7 +195,7 @@ export class TarsVisits extends LitElement {
 
   private addName = () => { const name = this._typed.trim(); this._typed = ""; if (name && !this._names.some((n) => n.toLowerCase() === name.toLowerCase())) this._names = [...this._names, name]; };
   private formNew(): TemplateResult {
-    const { t, lang } = this.ctx, v = this.visits, taken = (id: string) => v.visits.some((x) => x.room.id === id), end = new Date(this.ctx.now); end.setDate(end.getDate() + this._nights);
+    const { t, lang } = this.ctx, v = this.visits, taken = (id: string) => v.visits.some((x) => x.room.id === id), end = dayOf(this.ctx.now) + this._nights;
     const flip = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]), shared = v.shared.filter((r) => r.id !== this._room);
     return html`<section><h3 class="lab">${t("guests.who")}</h3>
         <div class="enter"><input class="field" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label=${t("guests.name")} placeholder=${t("guests.name")} .value=${this._typed} @input=${(e: Event) => (this._typed = (e.target as HTMLInputElement).value)} @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); this.addName(); } }}>
@@ -204,7 +205,7 @@ export class TarsVisits extends LitElement {
         <div class="chips">${v.known.map((p) => this._clean ? html`<button class="chip gone" aria-label=${t("guests.forget", p.name)} @click=${() => { this._known = this._known.filter((x) => x !== p.id); void this.did({ type: "tars/guests/forget", person: p.id }).then((ok) => ok && this.ctx.told(t("guests.forgotten", p.name))); }}>${p.name}${icon("trash", 18)}</button>`
           : html`<button class="chip" aria-pressed=${this._known.includes(p.id)} @click=${() => (this._known = flip(this._known, p.id))}>${this._known.includes(p.id) ? icon("check", 18) : nothing}${p.name}</button>`)}</div></section>` : nothing}
       ${v.rooms.length > 1 ? html`<section><h3 class="lab">${t("guests.where")}</h3><div class="where" role="radiogroup">${v.rooms.map((r) => html`<button class="tile" role="radio" aria-checked=${this._room === r.id} ?disabled=${taken(r.id)} @click=${() => (this._room = r.id)}>${roomIcon(r.icon, 24)}<b>${r.name}</b>${taken(r.id) ? html`<small>${t("guests.taken")}</small>` : nothing}</button>`)}</div></section>` : nothing}
-      <section><h3 class="lab">${t("guests.long")}</h3><div class="seg" role="radiogroup" aria-label=${t("guests.long")}>${NIGHTS.map((n) => html`<button role="radio" class="num" aria-checked=${this._nights === n} @click=${() => (this._nights = n)}>${n}</button>`)}</div><p class="note ends">${keyed(this._nights, html`<span class="swap">${t("guests.ends", end.toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long" }))}</span>`)}</p></section>
+      <section><h3 class="lab">${t("guests.long")}</h3><div class="seg" role="radiogroup" aria-label=${t("guests.long")}>${NIGHTS.map((n) => html`<button role="radio" class="num" aria-checked=${this._nights === n} @click=${() => (this._nights = n)}>${n}</button>`)}</div><p class="note ends">${keyed(this._nights, html`<span class="swap">${t("guests.ends", new Date(end * 86400_000).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", timeZone: "UTC" }))}</span>`)}</p></section>
       ${shared.length ? html`<section><h3 class="lab">${t("guests.shared")}</h3><div class="chips">${shared.map((r) => html`<button class="chip" aria-pressed=${this._shared.includes(r.id)} @click=${() => (this._shared = flip(this._shared, r.id))}>${roomIcon(r.icon, 18)}${r.name}</button>`)}</div></section>` : nothing}`;
   }
   /** The one button of a page, always in reach. */
@@ -252,7 +253,7 @@ export class TarsVisits extends LitElement {
           ${p.phones ? sure ? html`<button class="btn small red" @click=${() => this.sure(drop, async () => { if (await this.did({ type: "tars/guests/drop", visit: v.id, person: p.id })) told(t("guests.dropped", p.name)); })}>${t("guests.drop.sure")}</button>` : html`<button class="round" aria-label=${t("guests.drop", p.name)} @click=${() => this.sure(drop, () => {})}>${icon("close", 20)}</button>` : nothing}</div>`; })}
         <button class="btn" ?disabled=${this._busy} @click=${this.code}>${icon("code", 20)}${t("guests.another")}</button></div></section>
       <section><h3 class="lab">${t("guests.stay")}</h3><div class="r days"><button class="round" aria-label=${t("guests.stay.less")} ?disabled=${!less || this._busy} @click=${() => change({ days: v.days - 1 })}>${icon("minus")}</button>
-        <span class="t" role="status">${keyed(v.until, html`<b class="swap">${last ? t("guests.stay.last") : t("guests.stay.until", dayOf(v.until, lang))}</b>`)}<small class="num">${t(v.days === 1 ? "guests.nights.1" : "guests.nights.n", v.days)}</small></span>
+        <span class="t" role="status">${keyed(v.until, html`<b class="swap">${last ? t("guests.stay.last") : t("guests.stay.until", weekdayOf(v.until, lang))}</b>`)}<small class="num">${t(v.days === 1 ? "guests.nights.1" : "guests.nights.n", v.days)}</small></span>
         <button class="round" aria-label=${t("guests.stay.more")} ?disabled=${v.days >= NIGHTS.length || this._busy} @click=${() => change({ days: v.days + 1 })}>${icon("plus")}</button></div></section>
       ${this.visits.shared.some((r) => r.id !== v.room.id) ? html`<section><h3 class="lab">${t("guests.shared")}</h3><div class="chips">${this.visits.shared.filter((r) => r.id !== v.room.id).map((r) => html`<button class="chip" aria-pressed=${v.shared.includes(r.id)} @click=${() => change({ shared: v.shared.includes(r.id) ? v.shared.filter((x) => x !== r.id) : [...v.shared, r.id] })}>${roomIcon(r.icon, 18)}${r.name}</button>`)}</div></section>` : nothing}
       ${v.rest && v.rest !== "off" ? html`<div class="r"><span class="disc">${icon("night")}</span><span class="t"><b>${t("guests.rest")}</b><small>${t(v.rest === "on" ? "guests.rest.on" : "guests.rest.waits")}</small></span><button class="btn small" ?disabled=${this._busy} @click=${() => void this.ask({ type: "tars/guests/do", visit: v.id, what: "rest", value: false })}>${t("guests.rest.end")}</button></div>` : nothing}
@@ -260,7 +261,7 @@ export class TarsVisits extends LitElement {
   }
   private list(): TemplateResult {
     const { t, lang } = this.ctx, v = this.visits, free = v.rooms.some((r) => !v.visits.some((x) => x.room.id === r.id));
-    return html`<div class="stack">${repeat(v.visits, (x) => x.id, (x) => html`<button class="r" data-k=${x.id} @click=${() => { this._id = x.id; this.go("visit"); }}><span class="disc on">${roomIcon(x.room.icon, 22)}</span><span class="t"><b>${listOf(x.people.map((p) => p.name), lang)}</b><small>${t("guests.until", x.room.name, today(x) ? "18:00" : dayOf(x.until, lang))}</small></span>${icon("chevron", 20)}</button>`)}</div>
+    return html`<div class="stack">${repeat(v.visits, (x) => x.id, (x) => html`<button class="r" data-k=${x.id} @click=${() => { this._id = x.id; this.go("visit"); }}><span class="disc on">${roomIcon(x.room.icon, 22)}</span><span class="t"><b>${listOf(x.people.map((p) => p.name), lang)}</b><small>${t("guests.until", x.room.name, today(x) ? "18:00" : weekdayOf(x.until, lang))}</small></span>${icon("chevron", 20)}</button>`)}</div>
       ${free ? html`<button class="btn" @click=${() => this.go("new")}>${icon("plus", 20)}${t("guests.invite")}</button>` : nothing}`;
   }
   private missing(): TemplateResult {

@@ -7,11 +7,16 @@ export interface Place {
   way?: "self" | "ai";
 }
 
+/** Whether Home Assistant opens with TARS, and whether somebody has answered that question already. */
+export interface Front { on: boolean; asked: boolean }
+
 /** Settings with undo. Every change is handed to `save` at once, so nothing depends on this browser tab. */
 export class Store extends EventTarget {
   private past: { s: Settings; label: string }[] = [];
   /** how far each replacement really is, by the id of what was found */
   standing: Record<string, Standing> = {};
+  /** missing where it can't be changed */
+  front?: Front;
   constructor(
     readonly inv: Inventory,
     public s: Settings,
@@ -48,6 +53,11 @@ export class Store extends EventTarget {
   stand(standing: Record<string, Standing>) {
     if (JSON.stringify(standing) === JSON.stringify(this.standing)) return;
     this.standing = standing;
+    this.dispatchEvent(new CustomEvent("change", { detail: "" }));
+  }
+  opens(front?: Front | null) {
+    if (JSON.stringify(front ?? undefined) === JSON.stringify(this.front)) return;
+    this.front = front ?? undefined;
     this.dispatchEvent(new CustomEvent("change", { detail: "" }));
   }
   go(place: Partial<Place>) {

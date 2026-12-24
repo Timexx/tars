@@ -43,8 +43,8 @@ MISSED: Final = timedelta(minutes=10)
 # seconds
 FADE_OUT: Final = 60
 FADE_AWAY: Final = 3
-# points of brightness by which a hand makes a lamp brighter before it counts
-BRIGHTER: Final = 25
+# points of brightness by which a hand changes a lamp before it counts
+DIMMED: Final = 10
 
 
 def new(room: str) -> Json:
@@ -325,7 +325,7 @@ class Stays:
             if old.state == STATE_ON and lamp in run["seen"]:
                 self.person(visit, lit=False)
         elif old.state == STATE_OFF or (
-            percent(new.attributes.get("brightness")) - percent(old.attributes.get("brightness")) > BRIGHTER
+            abs(percent(new.attributes.get("brightness")) - percent(old.attributes.get("brightness"))) >= DIMMED
         ):
             self.person(visit, lit=True)
 

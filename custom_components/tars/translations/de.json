@@ -80,6 +80,9 @@
     "unknown_person": {
       "message": "TARS kennt niemanden namens {person}."
     },
+    "guests_while_away": {
+      "message": "Solange „Verreist“ an ist, geht „Besuch“ nicht."
+    },
     "mode_not_chosen": {
       "message": "Dieser Modus ist in den Einstellungen von TARS ausgeschaltet: {mode}."
     },

@@ -26,6 +26,7 @@ VALID: dict[str, dict[str, Any]] = {
     "tars/undo": {"revision": 0},
     "tars/place": {"page": "rooms"},
     "tars/start": {},
+    "tars/start_page": {"on": True},
     "tars/replace": {"found": "automation.demo"},
     "tars/blink": {"devices": ["light.demo"]},
     "tars/test_message": {},

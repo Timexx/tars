@@ -1,15 +1,14 @@
 // Messages: a card each, and the way to get rid of them.
 import { css, html, nothing } from "lit";
+import { dated, dayOf, hm } from "../core/clock";
 import type { HomeMessage } from "../core/home";
 import { icon, type IconName } from "../ui/icons";
 import type { Ctx } from "./ctx";
-import { hm } from "./parts";
 
 const LOOK: Record<HomeMessage["level"], IconName> = { danger: "alert", urgent: "alert", normal: "bell", quiet: "bell" };
 export const dismiss = (ctx: Ctx, ids: string[]) => Promise.all(ids.map((id) => ctx.ask({ type: "tars/home/dismiss", message_id: id }).catch(() => ctx.told(ctx.t("home.failed")))));
 const when = (ctx: Ctx, at: string) => {
-  const d = new Date(at), same = d.toDateString() === ctx.now.toDateString();
-  return same ? hm(d, ctx.lang) : `${d.toLocaleDateString(ctx.lang === "de" ? "de-DE" : "en-GB", { weekday: "short" })} ${hm(d, ctx.lang)}`;
+  return dayOf(at) === dayOf(ctx.now) ? hm(at, ctx.lang) : `${dated(at, ctx.lang, { weekday: "short" })} ${hm(at, ctx.lang)}`;
 };
 export const messageCard = (ctx: Ctx, m: HomeMessage, going: boolean, done: () => void) => html`<div class="msg ${m.level} ${going ? "going" : ""}" data-k=${`msg:${m.id}`}><span class="disc">${icon(LOOK[m.level])}</span><div class="t">${m.title ? html`<b>${m.title}</b>` : nothing}<p>${m.message}</p><small class="num">${when(ctx, m.at)}</small></div>
   <button class="round" aria-label=${ctx.t("msg.dismiss")} @click=${done}>${icon("check", 20)}</button></div>`;

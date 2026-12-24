@@ -65,6 +65,8 @@ Everything is made of the same material. The pieces are in `ui/motion.ts`, nothi
 - 120 ms to give way, about 500 ms to settle, 900 ms for colours, 1.4 s for the light in the background.
 - Only `transform`, `opacity`, `scale` and colours move all the time. Width and height only once, for a single element.
 
+**Times** are those of the clock at home (`core/clock.ts`), wherever the phone is right now.
+
 ## The parts
 
 **Overview.** Only what matters now: messages that need somebody, rooms with light on, what is running (music, climate,

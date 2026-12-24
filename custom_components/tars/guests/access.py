@@ -260,6 +260,10 @@ class Access:
         self._codes[_hash(code)] = (visit, until)
         return code, until
 
+    def close(self) -> None:
+        """No code counts any more. Phones that are connected stay connected."""
+        self._codes.clear()
+
     def visit_of(self, code: Any) -> str:
         if not _looks_right(code):
             raise Refused("code")

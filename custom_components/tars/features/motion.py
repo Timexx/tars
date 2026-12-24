@@ -231,7 +231,7 @@ class Motion(Feature):
 
     def _due(self, room: str) -> tuple[datetime, list[str]] | None:
         """When which lamps go off, as things are. None: not as long as they stay like this."""
-        if self.tars.hold.is_held(room) or self.tars.automatic.resting(room):
+        if self.tars.hold.is_held(room):
             return None
         sensors = [
             state

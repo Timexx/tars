@@ -2,12 +2,11 @@
 import { css } from "lit";
 import { lampsOf, type Home, type HomeDevice, type HomeMoment, type HomeRoom } from "../core/home";
 import { dimmed, lampNow, type Lamp } from "../core/live";
-import type { Lang } from "../core/model";
 import { icon, type IconName } from "../ui/icons";
 import { flows, painted } from "../ui/motion";
 import type { Ctx } from "./ctx";
 
-export const hm = (d: Date | string, lang: Lang) => new Date(d).toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+export { hm } from "../core/clock";
 export const percent = (n: number) => `${n}\u202f%`;
 
 export const mains = (lamps: HomeDevice[]) => lamps.map((d) => d.entities.main);

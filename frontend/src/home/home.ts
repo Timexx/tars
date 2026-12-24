@@ -17,11 +17,12 @@ import type { Ctx } from "./ctx";
 import { deviceSub } from "./device";
 import { dismiss, messageCard, messageStyle } from "./messages";
 import "./overview";
+import { dated, hourOf, liveIn } from "../core/clock";
 import { began, hm, isLit, lightOff, percent, switchRooms } from "./parts";
 import "./room";
 import "./rooms";
 import "./tech";
-import { dayOf, listOf, type At } from "./visits";
+import { listOf, weekdayOf, type At } from "./visits";
 
 const TABS = ["", "rooms", "climate", "tech"] as const;
 const TAB: Record<(typeof TABS)[number], Key> = { "": "home.tab.start", rooms: "home.tab.rooms", climate: "home.tab.climate", tech: "home.tab.tech" };
@@ -33,7 +34,7 @@ const AWAKE = 40_000;
 const SKY: Record<string, [string, string]> = { early: ["#5d4a78", "#3d4a78"], waking: ["#b0705a", "#6a5a8c"], active: ["#a87c52", "#56749a"], day: ["#58789f", "#4b8791"], evening: ["#a8602f", "#7d4560"], winddown: ["#8a4a34", "#4a3870"], night: ["#33406f", "#262f58"] };
 
 export class TarsHome extends LitElement {
-  static properties = { home: { attribute: false }, states: { attribute: false }, visits: { attribute: false }, path: {}, wide: { state: true }, _sheet: { state: true }, _away: { state: true }, _told: { state: true }, _now: { state: true } };
+  static properties = { home: { attribute: false }, states: { attribute: false }, visits: { attribute: false }, path: {}, wide: { state: true }, _sheet: { state: true }, _away: { state: true }, _leave: { state: true }, _told: { state: true }, _now: { state: true } };
   home!: Home;
   states: States = {};
   /** only for those who may invite */
@@ -49,6 +50,8 @@ export class TarsHome extends LitElement {
   private _sheet: { is: "device"; id: string } | { is: "mode" } | { is: "messages" } | { is: "visits"; at: At } | undefined;
   /** the sheet is on its way out */
   private _away = false;
+  /** "Away" was chosen while guests are there: first the question whether they have left */
+  private _leave = false;
   private _told?: { text: string; back?: () => unknown; going?: boolean };
   private _now = new Date();
   private timer = 0;
@@ -103,6 +106,7 @@ export class TarsHome extends LitElement {
   }
   private scroller() { return this.renderRoot.querySelector<HTMLElement>(this.wide ? ".right" : ".page"); }
   willUpdate(changed: Map<string, unknown>) {
+    if (changed.has("home")) liveIn(this.home.zone);
     if (changed.has("path")) {
       const was = changed.get("path") as string | undefined, at = (p: string) => (TABS as readonly string[]).indexOf(p);
       // the tabs lie beside each other, a room lies behind the card that leads to it
@@ -128,7 +132,7 @@ export class TarsHome extends LitElement {
   // ------------------------------------------------------------------ left
 
   private top(ctx: Ctx, room?: HomeRoom) {
-    const { t, home, now, lang } = ctx, n = home.messages.length, day = now.toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" });
+    const { t, home, now, lang } = ctx, n = home.messages.length, day = dated(now, lang, { weekday: "long", day: "numeric", month: "long" });
     return html`<header>${room ? html`<button class="chip back" aria-label=${t("room.back")} @click=${() => this.go(this.tab)}>${icon("back", 20)}${t(TAB[this.tab])}</button>`
       : html`${this.menu ? html`<button class="round" aria-label=${t("home.menu")} @click=${this.menu}>${icon("menu")}</button>` : nothing}<span class="brand">TARS</span>`}
       <span class="when">${this.wide ? day : ""}${this.wide && home.day ? html`<br>${t(`phase.${home.day.phase}`)}` : nothing}</span>
@@ -136,12 +140,12 @@ export class TarsHome extends LitElement {
   }
   private mode(): ModeName | "normal" { const m = this.home.modes; return m.away?.on ? "away" : m.holiday?.on ? "holiday" : "normal"; }
   private statement(ctx: Ctx) {
-    const { home, states, t, now, lang } = ctx, lit = home.rooms.map((r) => ({ r, n: roomNow(home, states, r).on })).filter((x) => x.n), n = lit.reduce((a, x) => a + x.n, 0), h = now.getHours(), mode = this.mode();
+    const { home, states, t, now, lang } = ctx, lit = home.rooms.map((r) => ({ r, n: roomNow(home, states, r).on })).filter((x) => x.n), n = lit.reduce((a, x) => a + x.n, 0), [h] = hourOf(now), mode = this.mode();
     const hot = hotOf(home);
     const count = t(n === 1 ? "home.light.1" : n ? "home.light.n" : "home.light.0", n), light = lit.length === 1 ? t("home.light.room", count, lit[0].r.name) : lit.length ? t("home.light.rooms", count, lit.length) : count;
     const empty = states["zone.home"]?.state === "0", say = hot ? hot.title || hot.message : mode === "away" ? t("home.away") : t(h < 5 || h >= 22 ? "home.night" : h < 11 ? "home.morning" : h < 17 ? "home.day" : "home.evening");
     const line = hot?.title ? hot.message : mode === "away" && !n ? t(home.guard ? "home.away.sub" : "home.away.bye") : `${light}${empty ? ` · ${t("home.nobody")}` : ""}`;
-    const day = now.toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" }), modes = Object.keys(home.modes).length > 0, extra = (["guests", "party"] as const).filter((m) => home.modes[m]?.on);
+    const day = dated(now, lang, { weekday: "long", day: "numeric", month: "long" }), modes = Object.keys(home.modes).length > 0, extra = (["guests", "party"] as const).filter((m) => home.modes[m]?.on);
     const lamps = home.rooms.flatMap((r) => lampsOf(home, r.id));
     return html`<div class="lead2 cascade"><p class="eye num">${this.wide ? hm(now, lang) : day}</p><h1 class=${say.length > 42 ? "long" : ""} tabindex="-1">${this.swap(say)}</h1><p class="line">${this.swap(line)}</p>
       <div class="acts ${hot ? "many" : ""}">${hot ? html`<button class="btn pri" @click=${() => (this._sheet = { is: "messages" })}>${t("home.look")}</button>` : nothing}
@@ -153,7 +157,7 @@ export class TarsHome extends LitElement {
   private roomLead(ctx: Ctx, room: HomeRoom) {
     const { t, home, states } = ctx, now = roomNow(home, states, room), lamps = lampsOf(home, room.id), nf = new Intl.NumberFormat(ctx.lang, { maximumFractionDigits: 1 });
     const stay = home.guests?.find((g) => g.room === room.id), host = ctx.visits?.rooms.some((r) => r.id === room.id) ? html`<button class="btn" @click=${() => ctx.host!({ room: room.id })}>${icon("guests", 20)}${t(stay ? "guests.visit" : "guests.invite")}</button>` : nothing;
-    const air = [now.temperature !== undefined ? `${nf.format(now.temperature)}\u202f°` : "", now.humidity !== undefined ? percent(Math.round(now.humidity)) : "", stay ? t("guests.line", dayOf(stay.until, ctx.lang)) : ""].filter(Boolean);
+    const air = [now.temperature !== undefined ? `${nf.format(now.temperature)}\u202f°` : "", now.humidity !== undefined ? percent(Math.round(now.humidity)) : "", stay ? t("guests.line", weekdayOf(stay.until, ctx.lang)) : ""].filter(Boolean);
     return html`<div class="lead2 cascade"><p class="eye">${room.name}</p><h1 tabindex="-1">${this.swap(!lamps.length ? t("room.say.none") : now.on === 0 ? t("room.say.off") : t(now.on === 1 ? "room.say.1" : "room.say.n", now.on))}</h1>
       <p class="line num">${air.length ? air.join(" · ") : now.on && now.dims ? percent(now.level) : "\u00a0"}</p>
       ${now.reach ? html`<div class="acts">${lamps.some((d) => isLit(ctx, d)) ? html`<button class="btn" @click=${() => lightOff(ctx, lamps, t("room.off.done", room.name))}>${icon("power", 20)}${t("room.turnoff")}</button>` : html`<button class="btn pri" @click=${() => void switchRooms(ctx, lamps, true)}>${icon("power", 20)}${t("room.turnon")}</button>`}${host}</div>` : host === nothing ? nothing : html`<div class="acts">${host}</div>`}</div>`;
@@ -167,10 +171,11 @@ export class TarsHome extends LitElement {
 
   private modes(ctx: Ctx) {
     const { t, home, hand } = ctx, now = this.mode(), set = (m: ModeName, on: boolean) => (home.modes[m] && home.modes[m]!.on !== on ? hand.do(`switch.turn_${on ? "on" : "off"}`, [home.modes[m]!.entity]) : undefined), main = (["holiday", "away"] as const).filter((m) => home.modes[m]), also = (["guests", "party"] as const).filter((m) => home.modes[m]);
-    const choose = async (m: typeof now) => { for (const x of main) if (x !== m) await set(x, false); if (m !== "normal") await set(m, true); };
+    const visit = !!home.guests?.length, gone = !!home.modes.away?.on, choose = async (m: typeof now, sure = false) => { this._leave = m === "away" && now !== "away" && visit && !sure; if (this._leave) { haptic(this, "selection"); return; } for (const x of main) if (x !== m) await set(x, false); if (m !== "normal") await set(m, true); };
     return html`<tars-sheet .heading=${t("mode.sheet")} .sub=${t("mode.sheet.sub")} .label=${t("nav.close")} @leaving=${this.leaving} @close=${this.shut}><div class="stack">
       ${main.length ? html`<div class="stack" role="radiogroup">${(["normal", ...main] as const).map((m) => html`<button class="r pick" role="radio" aria-checked=${now === m} @click=${() => void choose(m)}><span class="disc">${icon(MODE[m])}</span><span class="t"><b>${t(`mode.${m}`)}</b><small>${t(`mode.${m}.sub`)}</small></span></button>`)}</div>` : nothing}
-      ${also.length ? html`${main.length ? html`<h3 class="lab gap">${t("mode.also")}</h3>` : nothing}${also.map((m) => html`<button class="r" role="switch" aria-checked=${home.modes[m]!.on} @click=${() => void set(m, !home.modes[m]!.on)}><span class="disc ${home.modes[m]!.on ? "on" : ""}">${icon(MODE[m])}</span><span class="t"><b>${t(`mode.${m}`)}</b><small>${t(`mode.${m}.sub`)}</small></span><i class="sw"></i></button>`)}` : nothing}
+      ${this._leave ? html`<section class="card leave" role="alert"><p><b>${t("leave.title")}</b><small>${t("leave.sub")}</small></p><div class="acts"><button class="btn" @click=${() => (this._leave = false)}>${t("leave.no")}</button><button class="btn pri" @click=${() => void choose("away", true)}>${t("leave.yes")}</button></div></section>` : nothing}
+      ${also.length ? html`${main.length ? html`<h3 class="lab gap">${t("mode.also")}</h3>` : nothing}${also.map((m) => html`<button class="r" role="switch" aria-checked=${home.modes[m]!.on} ?disabled=${m === "guests" && gone} @click=${() => void set(m, !home.modes[m]!.on)}><span class="disc ${home.modes[m]!.on ? "on" : ""}">${icon(MODE[m])}</span><span class="t"><b>${t(`mode.${m}`)}</b><small>${t(m === "guests" && gone ? "mode.guests.away" : `mode.${m}.sub`)}</small></span><i class="sw"></i></button>`)}` : nothing}
       ${ctx.visits ? this.inviting(ctx, ctx.visits) : nothing}</div></tars-sheet>`;
   }
   private inviting(ctx: Ctx, v: Visits) {
@@ -183,7 +188,7 @@ export class TarsHome extends LitElement {
       ${home.messages.length > 1 ? html`<button class="btn" @click=${() => void dismiss(ctx, home.messages.map((m) => m.id))}>${t("msg.all")}</button>` : nothing}</div></tars-sheet>`;
   }
   private leaving = () => { this._away = true; };
-  private shut = () => { this._sheet = undefined; this._away = false; };
+  private shut = () => { this._sheet = undefined; this._away = this._leave = false; };
   private sheet(ctx: Ctx) {
     const s = this._sheet;
     if (!s) return nothing;
@@ -228,7 +233,7 @@ export class TarsHome extends LitElement {
     .next { padding: 6px 4px; } .next .lab { display: none; } .next ol { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; } .next b { display: block; font-weight: 500; font-size: 17px; line-height: 1.25; } .next span { display: block; font-size: 13.5px; line-height: 1.25; color: var(--dim); overflow-wrap: anywhere; hyphens: auto; }
     .right { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 12px var(--side) 0; } .view { flex: 1; display: flex; flex-direction: column; transform-origin: var(--ox, 50%) var(--oy, 120px); animation: open .56s var(--out) backwards; } @keyframes open { from { opacity: 0; transform: translateX(var(--dx, 0)) scale(var(--ds, 1)); } } .view.ahead { --dx: 44px; } .view.behind { --dx: -44px; } .view.in { --ds: .9; } .view.out { --ds: 1.05; } .view > * { flex: 1; } .page:not(.inroom) .view { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
     .tabs { position: sticky; top: calc(8px + env(safe-area-inset-top)); z-index: 4; display: flex; padding: 4px; border-radius: 26px; background: #33312d; box-shadow: var(--edge), 0 8px 24px rgba(0, 0, 0, .28); } .tabs button { flex: 1 1 auto; min-height: 44px; padding: 0 8px; border-radius: 22px; position: relative; z-index: 1; isolation: isolate; text-align: center; font-size: 15px; transition: color .3s, transform .5s var(--spring); } .tabs button:active { transform: scale(.95); transition-duration: .3s, .12s; } .tabs i { display: none; position: absolute; z-index: -1; inset: 0 auto 0 0; width: 100%; border-radius: 22px; background: var(--text); } .tabs [aria-selected="true"] i { display: block; } .tabs [aria-selected="true"] { color: var(--ink); font-weight: 500; z-index: 0; }
-    .pick[aria-checked="true"] { background: var(--text); color: var(--ink); } .pick[aria-checked="true"] small { color: rgba(20, 19, 17, .7); } .pick[aria-checked="true"] .disc { background: rgba(20, 19, 17, .1); } .gap { margin: 14px 0 2px; }
+    .pick[aria-checked="true"] { background: var(--text); color: var(--ink); } .pick[aria-checked="true"] small { color: rgba(20, 19, 17, .7); } .pick[aria-checked="true"] .disc { background: rgba(20, 19, 17, .1); } .gap { margin: 14px 0 2px; } .leave { display: grid; gap: 14px; padding: 18px; border-radius: 22px; background: var(--amber-bg); animation: pop .5s var(--spring) backwards; } .leave b { display: block; font-weight: 500; font-size: 18px; } .leave small { display: block; margin-top: 4px; font-size: 15px; line-height: 1.4; color: var(--dim); } .leave .acts { margin: 0; } .r:disabled { opacity: .5; }
     .told { position: absolute; z-index: 40; left: 0; right: 0; bottom: calc(18px + env(safe-area-inset-bottom)); display: grid; justify-items: center; padding: 0 16px; pointer-events: none; } .told p { pointer-events: auto; display: flex; align-items: center; gap: 14px; max-width: 520px; padding: 8px 8px 8px 20px; border-radius: 28px; background: #45423c; box-shadow: var(--edge), 0 14px 40px rgba(0, 0, 0, .5); line-height: 1.3; animation: pop .55s var(--spring) backwards; transition: opacity .24s, transform .26s; } .told p.going { opacity: 0; transform: translateY(14px) scale(.97); } @keyframes pop { from { opacity: 0; transform: translateY(26px) scale(.94); } } .told p.plain { padding: 14px 22px; } .told .btn { background: rgba(255, 255, 255, .14); flex: none; }
     @media (max-width: 899px) { .page { transition: --glow-a 1.4s, --glow-b 1.4s, transform .56s var(--out), border-radius .56s; transform-origin: 50% 30%; } .page.recede { transform: scale(.955); border-radius: 26px; }
       .inroom ~ .told { bottom: calc(206px + env(safe-area-inset-bottom)); } }

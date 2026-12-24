@@ -13,7 +13,8 @@ import { style } from "../ui/style";
 import type { Ctx } from "./ctx";
 import { drag } from "./drag";
 import { band, bandStyle } from "./band";
-import { hm, percent } from "./parts";
+import { dated, dayOf, hm } from "../core/clock";
+import { percent } from "./parts";
 import "./timer";
 
 export const num = (lang: Lang, v: number, digits = 1) => new Intl.NumberFormat(lang, { maximumFractionDigits: digits }).format(v);
@@ -22,9 +23,9 @@ export const watts = (lang: Lang, v: number) => `${num(lang, v, v < 10 ? 1 : 0)}
 const lux = (lang: Lang, v: number) => `${num(lang, v, 0)}\u202flx`;
 /** A time of today, with the day for something older. */
 export function when(ctx: Ctx, at: string | number): string {
-  const d = new Date(at), days = (ctx.now.getTime() - d.getTime()) / 86_400_000, locale = ctx.lang === "de" ? "de-DE" : "en-GB";
-  if (d.toDateString() === ctx.now.toDateString()) return hm(d, ctx.lang);
-  return days < 6 ? `${d.toLocaleDateString(locale, { weekday: "short" })} ${hm(d, ctx.lang)}` : d.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  const days = dayOf(ctx.now) - dayOf(at);
+  if (!days) return hm(at, ctx.lang);
+  return days < 6 ? `${dated(at, ctx.lang, { weekday: "short" })} ${hm(at, ctx.lang)}` : dated(at, ctx.lang, { day: "numeric", month: "short" });
 }
 /** What a socket takes right now, in watt. */
 export function powerOf(ctx: Ctx, d: HomeDevice): number | undefined {

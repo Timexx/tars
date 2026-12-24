@@ -80,6 +80,9 @@
     "unknown_person": {
       "message": "TARS knows nobody called {person}."
     },
+    "guests_while_away": {
+      "message": "“Guests” is not possible while “Away” is on."
+    },
     "mode_not_chosen": {
       "message": "This mode is switched off in the settings of TARS: {mode}."
     },

@@ -1,4 +1,7 @@
-"""The house mode: what is going on here? Holiday or away, and besides that guests and party."""
+"""The house mode: what is going on here? Holiday or away, and besides that guests and party.
+
+Guests and away never go together: while nobody is there TARS watches over the home and makes it look lived in.
+"""
 
 from __future__ import annotations
 
@@ -59,6 +62,8 @@ class ModeLayer(Layer):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="mode_not_chosen", translation_placeholders={"mode": mode}
             )
+        if on and mode == "guests" and self.is_on("away"):
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="guests_while_away")
         self._async_take(self._on | {mode} if on else self._on - {mode})
 
     def _chosen(self) -> set[str]:
@@ -74,6 +79,8 @@ class ModeLayer(Layer):
     @callback
     def _async_take(self, on: set[str]) -> None:
         """Remember and tell, if anything really changed."""
+        if "away" in on & self._chosen():
+            on = on - {"guests"}
         changed = on != self._on
         self._on = on
         if (state := self.state) is not None and state != self._last_state:

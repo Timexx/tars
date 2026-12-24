@@ -44,14 +44,14 @@ export class TarsSetup extends LitElement {
   }
   render() {
     const { s, place } = this.store, t = say(s.language), page = place.page, pages = this.pages, at = pages.indexOf(page), mine = chapter(page);
-    const inChapter = pages.filter((p) => chapter(p) === mine), k = CHAPTERS.indexOf(mine), last = page === "done", start = page === "language", asks = page === "way" || (page === "hue" && !this.store.inv.hue); // answered on the page itself
+    const inChapter = pages.filter((p) => chapter(p) === mine), k = CHAPTERS.indexOf(mine), last = page === "done", open = last && !!this.act.front && !!this.store.front && !this.store.front.asked, start = page === "language", asks = page === "way" || (page === "hue" && !this.store.inv.hue); // answered on the page itself
     const next = page === "overview" ? t("overview.start") : last ? t("done.open") : t("nav.next");
     return html`<div class="frame ${SHORT.includes(page) ? "short" : ""}">
         <nav><span></span>
           <div class="prog" role="progressbar" aria-valuemin="1" aria-valuemax=${pages.length} aria-valuenow=${at + 1} aria-valuetext=${t(`chapter.${mine}`)}><div>${CHAPTERS.map((_, i) => html`<i><b style="width:${i < k || last ? 100 : i > k ? 0 : ((inChapter.indexOf(page) + 1) / inChapter.length) * 100}%"></b></i>`)}</div><span>${t(`chapter.${mine}`)}</span></div>
           ${last || start ? html`<span></span>` : html`<button class="later" @click=${() => this.act.leave()}>${t("nav.pause")}</button>`}</nav>
         <main tabindex="-1"><tars-page .store=${this.store} .act=${this.act} .page=${page} @go=${(e: CustomEvent<Partial<Place>>) => this.go(e.detail)}></tars-page></main>
-        <footer><button class="btn back" @click=${() => this.back()}>${t("nav.back")}</button>${asks ? nothing : html`${this._start === "backup" || this._start === "failed" ? html`<p class="oops" role="alert">${t(this._start === "backup" ? "overview.nobackup" : "overview.notstarted")}</p>` : nothing}<button class="btn pri" ?disabled=${this._start === "busy"} @click=${() => (last ? this.dispatchEvent(new Event("finished")) : page === "overview" ? this.start() : this.step(1))}>${this._start === "busy" ? html`<i class="spin"></i>${t(s.backup ? "overview.backingup" : "overview.starting")}` : next}</button>`}</footer>
+        <footer ?hidden=${open}><button class="btn back" @click=${() => this.back()}>${t("nav.back")}</button>${asks || open ? nothing : html`${this._start === "backup" || this._start === "failed" ? html`<p class="oops" role="alert">${t(this._start === "backup" ? "overview.nobackup" : "overview.notstarted")}</p>` : nothing}<button class="btn pri" ?disabled=${this._start === "busy"} @click=${() => (last ? this.dispatchEvent(new Event("finished")) : page === "overview" ? this.start() : this.step(1))}>${this._start === "busy" ? html`<i class="spin"></i>${t(s.backup ? "overview.backingup" : "overview.starting")}` : next}</button>`}</footer>
       </div>`;
   }
   static styles = [style, css`
@@ -61,7 +61,7 @@ export class TarsSetup extends LitElement {
     .prog > div { display: flex; gap: 5px; } .prog i { flex: 1; height: 5px; border-radius: 3px; background: var(--faint); overflow: hidden; } .prog b { display: block; height: 100%; border-radius: 3px; background: var(--warm); transition: width .5s var(--out); } .prog span { display: block; margin-top: 6px; font-size: 14px; line-height: 1.2; color: var(--dim); text-align: center; }
     .later { justify-self: end; min-height: 44px; padding: 0 6px; color: var(--dim); font-size: 15px; } .later:hover { color: var(--text); }
     main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 36px; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--row-hi) transparent; } main tars-page { width: 100%; max-width: 1240px; margin: 0 auto; }
-    footer { padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -1px 0 var(--line); display: flex; justify-content: space-between; gap: 10px; } footer { flex-wrap: wrap; } footer .btn { width: auto; } footer .pri { flex: 1; } .oops { flex: 1 0 100%; order: -1; margin: 0 0 4px; padding: 10px 14px; border-radius: 14px; background: var(--amber-bg); font-size: 15px; line-height: 1.4; }
+    footer[hidden] { display: none; } footer { padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -1px 0 var(--line); display: flex; justify-content: space-between; gap: 10px; } footer { flex-wrap: wrap; } footer .btn { width: auto; } footer .pri { flex: 1; } .oops { flex: 1 0 100%; order: -1; margin: 0 0 4px; padding: 10px 14px; border-radius: 14px; background: var(--amber-bg); font-size: 15px; line-height: 1.4; }
     @media (min-width: 800px) {
       nav { padding: 22px 32px 8px; } main { padding: 26px 48px 48px; } .short main tars-page { margin: auto; max-width: 1000px; }
       footer { padding: 16px max(48px, calc((100% - 1240px) / 2)) 24px; } footer .back { min-width: 160px; } footer .pri { flex: none; min-width: 260px; }

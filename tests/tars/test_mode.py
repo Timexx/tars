@@ -67,9 +67,25 @@ async def test_which_mode_decides_about_the_light(hass: HomeAssistant, home: dic
     for name, light_mode in (("holiday", "holiday"), ("guests", "guests"), ("party", "party"), ("away", "away")):
         await mode.async_set(name, True)
         assert mode.light_mode == light_mode
-    for name, light_mode in (("away", "party"), ("party", "guests"), ("guests", "holiday"), ("holiday", "normal")):
+    assert not mode.is_on("guests")
+    for name, light_mode in (("away", "party"), ("party", "holiday"), ("holiday", "normal")):
         await mode.async_set(name, False)
         assert mode.light_mode == light_mode
+
+
+async def test_guests_and_away_never_go_together(hass: HomeAssistant, home: dict[str, Any]) -> None:
+    _, _, mode = await run(hass, home)
+    await mode.async_set("guests", True)
+    await mode.async_set("away", True)
+    assert mode.is_on("away") and not mode.is_on("guests")
+    with pytest.raises(ServiceValidationError) as error:
+        await mode.async_set("guests", True)
+    assert error.value.translation_key == "guests_while_away" and not mode.is_on("guests")
+    await mode.async_set("guests", False)  # switching off is always possible
+    await mode.async_set("away", False)
+    assert not mode.is_on("guests")
+    await mode.async_set("guests", True)
+    assert mode.is_on("guests")
 
 
 async def test_guests_and_party_do_not_change_the_state(

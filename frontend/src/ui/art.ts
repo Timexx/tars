@@ -63,6 +63,21 @@ export const wayArt = {
     <g fill="#6d3f1e"><path d="M88 60.500l2.200 6.300 6.300 2.200-6.300 2.200L88 77.500l-2.200-6.300-6.300-2.200 6.300-2.200z"/><path d="M103 65h26v3.500h-26zM103 71.500h16V75h-16z" opacity=".6"/></g>`, { x: 104, y: 60, r: 80 }),
 };
 
+/** Home Assistant with its sidebar. `on`: TARS is what it opens with. The entries glide to their new places, and the bar folds in. */
+export const frontArt = (on: boolean, t: (key: "front.pic.overview" | "front.pic.activity" | "front.pic.history" | "front.pic.hello") => string) => {
+  const lit = soft("#ffb765"), row = (key: string, text: string, mark: S) => svg`<g class="entry ${key}"><g fill="#6b6f75">${mark}</g><text x="64" y="50.500">${text}</text></g>`;
+  const house = svg`<path d="M46 46.500l6-5.500 6 5.500v6.500h-4v-4h-4v4h-4z"/>`;
+  return html`<svg class="art a-front ${on ? "on" : ""}" viewBox="0 0 320 184" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${svg`${lit.defs}
+    <defs><clipPath id="a-front-page"><rect x="34" y="20" width="252" height="146" rx="11"/></clipPath></defs>
+    <rect width="320" height="184" fill="#3a2516"/><circle class="halo" cx="230" cy="80" r="150" fill=${lit.fill}/>
+    <g clip-path="url(#a-front-page)"><rect x="34" y="20" width="252" height="146" fill="#f3f3f2"/>
+      <g class="theirs"><rect x="132" y="34" width="52" height="7" rx="3.500" fill="#b9bdc2"/>${[0, 1, 2, 3, 4, 5].map((i) => svg`<rect x=${132 + (i % 3) * 48} y=${52 + Math.floor(i / 3) * 48} width="42" height="42" rx="6" fill="#fff" stroke="#dcdfe2"/><circle cx=${143 + (i % 3) * 48} cy=${64 + Math.floor(i / 3) * 48} r="5" fill="#d3d7db"/><rect x=${138 + (i % 3) * 48} y=${80 + Math.floor(i / 3) * 48} width="24" height="4" rx="2" fill="#d3d7db"/>`)}</g>
+      <g class="ours"><rect x="60" y="20" width="226" height="146" fill="#1b1a18"/><circle class="halo" cx="236" cy="40" r="120" fill=${lit.fill} opacity=".75"/><text class="hello" x="78" y="64">${t("front.pic.hello")}</text>
+        ${[["#a4683a", 134], ["#8d5a34", 86], ["#77706a", 156]].map(([color, width], i) => svg`<g class="tile" style="--i:${i}"><rect x="78" y=${82 + i * 24} width="190" height="19" rx="6" fill="#35322d"/><rect x="78" y=${82 + i * 24} width=${width} height="19" rx="6" fill=${color}/><circle cx="89" cy=${91.5 + i * 24} r="4.500" fill="#ffdcae"/></g>`)}</g>
+      <g class="edge"><rect x="-30" y="20" width="148" height="146" fill="#fff"/><path d="M118 20v146" stroke="#e3e5e7"/></g><rect class="here" x="39" y="36" width="74" height="20" rx="6" fill="#e2eff8"/>
+      ${row("overview", t("front.pic.overview"), house)}${row("activity", t("front.pic.activity"), svg`<path d="M46 42h12v2H46zM46 46h12v2H46zM46 50h12v2H46z"/>`)}${row("history", t("front.pic.history"), svg`<path d="M46 52v-5h3v5zM50.500 52V41h3v11zM55 52v-7h3v7z"/>`)}${row("tars", "TARS", svg`<path class="mark" d="M46 46.500l6-5.500 6 5.500v6.500h-12z"/>`)}</g>`}</svg>`;
+};
+
 /** TARS looks around: a light wanders over the rooms */
 export const lookArt = () => scene(svg`<g fill="#2a170a"><path d="M20 18h52v28H20zM76 18h64v28H76zM20 50h70v28H20zM94 50h46v28H94z" opacity=".55"/></g><g fill="none" stroke="#efe2cc" stroke-width="2"><path d="M20 18h120v60H20zM74 18v28M20 48h120M92 48v30"/></g><g class="lens"><circle cx="44" cy="32" r="13" fill="#ffdfae" opacity=".5"/><circle cx="44" cy="32" r="13" fill="none" stroke="#fff3dc" stroke-width="3"/><path d="M53.500 41.500l10 10" stroke="#fff3dc" stroke-width="4" stroke-linecap="round"/></g>`, { x: 80, y: 48, r: 90, kind: "m-look" });
 
@@ -103,6 +118,12 @@ export const artStyle = css`
   .next { transition: opacity .3s; } .next .full, .next .beam, .next .small, .next .leaf { transition: opacity .9s, transform .8s cubic-bezier(.2, .8, .2, 1); } .next .shade { fill: #ffdba6; transition: fill .9s; } .next .leaf { transform-origin: 170px 0; }
   .next.door .beam, .next.door .small { opacity: 0; } .next.open .small, .next.open .leaf, .next.rest .leaf { opacity: 0; transform: none; } .next.open .leaf, .next.rest .leaf { transform: scaleX(.1); } .next.rest .full, .next.rest .beam { opacity: 0; } .next.rest .shade { fill: #3b322b; }
   .art { width: 100%; height: 100%; }
+  .a-front text { font: 500 9.500px "Geist Variable", sans-serif; fill: #3c4043; } .a-front .hello { font-size: 17px; font-weight: 420; letter-spacing: -.03em; fill: #f2efe9; }
+  .a-front .entry { transition: transform .9s cubic-bezier(.3, 1.2, .4, 1), opacity .5s; } .a-front .overview { transform: none; } .a-front .activity { transform: translateY(24px); } .a-front .history { transform: translateY(48px); } .a-front .tars { transform: translateY(72px); }
+  .a-front.on .overview { transform: translateX(-70px); opacity: 0; } .a-front.on .tars { transform: none; transition-delay: .18s; } .a-front.on .tars .mark { fill: #e0813a; } .a-front:not(.on) .overview text { fill: #1a5f8a; }
+  .a-front .edge { transition: transform .9s cubic-bezier(.2, .8, .2, 1); } .a-front .here { transition: width .9s cubic-bezier(.2, .8, .2, 1); } .a-front .entry text { transition: opacity .35s; } .a-front.on :is(.edge, .here, .entry text) { transition-delay: .3s; } .a-front.on .edge { transform: translateX(-58px); } .a-front.on .here { width: 26px; } .a-front.on .entry text { opacity: 0; }
+  .a-front .ours { opacity: 0; transition: opacity .8s; } .a-front.on .ours { opacity: 1; transition-delay: .25s; } .a-front .tile { opacity: 0; transform: translateX(16px); transition: opacity .5s, transform .7s cubic-bezier(.2, .8, .2, 1); } .a-front.on .tile { opacity: 1; transform: none; transition-delay: calc(.55s + var(--i) * .12s); }
+  .a-front > .halo { opacity: .25; transition: opacity 1.4s; } .a-front.on > .halo { opacity: .8; }
   .m-motion .wave path, .wave path { animation: wave 2.4s ease-in-out infinite; } .wave path + path { animation-delay: .3s; }
   @keyframes wave { 0%, 100% { opacity: .15; } 45% { opacity: 1; } }
   .m-wake .glow { animation: dawn 6s ease-in-out infinite alternate; } @keyframes dawn { from { opacity: .15; } to { opacity: 1; } }

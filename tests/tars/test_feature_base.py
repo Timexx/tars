@@ -115,7 +115,8 @@ async def test_a_timer_may_set_itself_again_and_forget_another(small, clock) -> 
 
     when = dt_util.utcnow() + timedelta(seconds=5)
     feature.at("a", when, again)
-    feature.at("other", when, feature.note("other"))
+    # due in the same step, but later: Home Assistant promises no order for two timers at the very same moment
+    feature.at("other", when + timedelta(seconds=1), feature.note("other"))
     await clock.on(minutes=1)
     assert feature.done == ["again"] * 3
 

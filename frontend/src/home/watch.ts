@@ -7,7 +7,7 @@ import { icon } from "../ui/icons";
 import { Glide, motion } from "../ui/motion";
 import { style } from "../ui/style";
 import type { Ctx } from "./ctx";
-import { hm } from "./parts";
+import { dated, dayOf, hm } from "../core/clock";
 
 const SHOWN = 4;
 /** The waking light is worth a place on the overview from the evening until it is over. */
@@ -16,8 +16,8 @@ const BEFORE = 20 * 60_000;
 
 /** "at 06:30", "tomorrow at 06:30", "on Monday at 06:30" */
 export function whenAt(ctx: Ctx, iso: string): string {
-  const { t, lang, now } = ctx, at = new Date(iso), days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400_000);
-  return days <= 0 ? t("at.today", hm(at, lang)) : days === 1 ? t("at.tomorrow", hm(at, lang)) : t("at.day", at.toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long" }), hm(at, lang));
+  const { t, lang, now } = ctx, at = new Date(iso), days = dayOf(at) - dayOf(now);
+  return days <= 0 ? t("at.today", hm(at, lang)) : days === 1 ? t("at.tomorrow", hm(at, lang)) : t("at.day", dated(at, lang, { weekday: "long" }), hm(at, lang));
 }
 export const wakeIsNear = (ctx: Ctx) => !!ctx.home.wake && (ctx.home.wake.now || Date.parse(ctx.home.wake.at) - ctx.now.getTime() < NEAR);
 

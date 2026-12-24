@@ -10,7 +10,7 @@ from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import State, callback
 from homeassistant.util import dt as dt_util
 
-from .light import DIM, REST_LEVEL, course, in_night, next_time, night_light, rest_ends
+from .light import DIM, REST_LEVEL, Lamp, course, in_night, next_time, night_light, rest_ends
 from .room import REASON
 
 if TYPE_CHECKING:
@@ -62,6 +62,8 @@ class Rest:
         rest = self.house.stay(visit)["rest"]
         if rest["on"]:
             self.house.at(f"rest {visit}", _at(rest["until"]), partial(self.end, visit))
+            for room in self.open_rooms(self.house.stay(visit)["room"]):
+                self._night_off(room)
         elif rest["wait"]:
             self.check(visit)
 
@@ -170,20 +172,22 @@ class Rest:
             return
         hold, lights = self.house.tars.hold, self.house.lights
         if state.state == STATE_ON:
-            self.house.forget(f"night {room}")
             if not lights.lit(room) and (not hold.is_held(room) or hold.is_by_hand(room)):
                 lamps = lights.reachable(room)
-                self.house.do(lights.async_shine(lamps, night_light(lamps), 1, person=False))
+                self.house.do(self._async_night_light(room, lamps))
         else:
-            assert self.house.store.settings is not None
-            minutes = self.house.store.settings["options"]["motion"]["minutes"]
-            self.house.after(f"night {room}", minutes * 60, partial(self._night_off, room))
+            self._night_off(room)
+
+    async def _async_night_light(self, room: str, lamps: list[Lamp]) -> None:
+        await self.house.lights.async_shine(lamps, night_light(lamps), 1, person=False)
+        self._night_off(room)
 
     @callback
     def _night_off(self, room: str) -> None:
-        lights, hass = self.house.lights, self.house.hass
-        if any(hass.states.is_state(entity, STATE_ON) for entity in lights.sensors([room])):
+        """The night light goes off once the room has been empty for a while, also when the rest is over by then."""
+        if (settings := self.house.store.settings) is None:
             return
+        lights, now = self.house.lights, dt_util.utcnow()
         # only what is still the night light: not what somebody made brighter
         lamps = [
             lamp
@@ -191,4 +195,13 @@ class Rest:
             if self.house.tars.automatic.is_on_for(lamp, REASON)
             and (self.house.tars.automatic.asked(lamp) or {}).get("brightness_pct", 0) <= REST_LEVEL
         ]
-        self.house.do(lights.async_off(lamps, 3, person=False))
+        if not lamps:
+            self.house.forget(f"night {room}")
+            return
+        states = [state for entity in lights.sensors([room]) if (state := self.house.hass.states.get(entity))]
+        since = [now if state.state == STATE_ON else state.last_changed for state in states]
+        due = max(since, default=now) + timedelta(minutes=settings["options"]["motion"]["minutes"])
+        if now < due:
+            self.house.at(f"night {room}", due, partial(self._night_off, room))
+        else:
+            self.house.do(lights.async_off(lamps, 3, person=False))

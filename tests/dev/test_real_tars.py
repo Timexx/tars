@@ -228,8 +228,9 @@ def test_the_home_is_for_everybody(home):
     first, last = told[0], told[-1]
     assert (first["started"], first["admin"], first["language"]) == (True, False, "en")
     assert set(first) == {
-        "name", "language", "started", "admin", "floors", "rooms", "devices", "modes", "day", "light", "why", "messages",
-        "timers", "wake", "air", "band", "away", "guard", "moments",
+        "name", "language", "started", "admin", "zone", "floors", "rooms", "devices", "modes", "day", "light", "why", "messages",
+        "timers", "wake", "air", "band", "away", "guard", "moments", "guests",
+        "offer",
     }  # fmt: skip
     assert [room["name"] for room in first["rooms"]] == [room["name"] for room in SUGGESTED["rooms"]]
     assert [scene["id"] for scene in first["rooms"][0]["scenes"]] == ["scene.movie"]

@@ -1,7 +1,7 @@
 // Keeps the settings in this browser and in Home Assistant the same. Every step is saved at once. If somebody else saved
 // in between, nothing is overwritten: their state is shown, and the person is told.
 import { suggest, type Inventory, type Lang, type Settings, type Standing } from "./model";
-import { Store, type Place } from "./store";
+import { Store, type Front, type Place } from "./store";
 
 export interface Connection {
   sendMessagePromise<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
@@ -9,7 +9,7 @@ export interface Connection {
   addEventListener(event: "ready", callback: () => void): void;
   removeEventListener(event: "ready", callback: () => void): void;
 }
-interface Saved { revision: number; settings: Settings | null; place: Place; others?: Record<string, Standing> }
+interface Saved { revision: number; settings: Settings | null; place: Place; others?: Record<string, Standing>; start_page?: Front | null }
 export type News = "elsewhere" | "conflict" | "refused" | "offline" | "disk" | "saved";
 
 export class Sync {
@@ -28,6 +28,7 @@ export class Sync {
     this.revision = all.revision; this.known = all.settings ? JSON.stringify(all.settings) : ""; this.page = JSON.stringify([all.place.page, all.place.way]);
     this.store = new Store(all.inventory, all.settings ?? suggest(all.inventory, language), all.place, (_s, _p, label) => { this.label = label; void this.push(); });
     this.store.stand(all.others ?? {});
+    this.store.opens(all.start_page);
     this.link.addEventListener("ready", this.retry);
     this.stop = await this.link.subscribeMessage<Saved>((e) => this.hear(e), { type: "tars/subscribe" });
     return this.store;
@@ -68,6 +69,7 @@ export class Sync {
   /** Another device saved, or this one: then there is nothing to do. */
   private hear(e: Saved) {
     this.store.stand(e.others ?? {});
+    this.store.opens(e.start_page);
     if (e.revision <= this.revision || !e.settings) return;
     const text = JSON.stringify(e.settings);
     if (this.busy || text === JSON.stringify(this.store.s) || this.unsaved) return; // our own echo, or our save will find out

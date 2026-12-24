@@ -64,12 +64,18 @@ class Phone:
 class GuestHome(MomentHome):
     """The house, with TARS in it. The study is for guests."""
 
+    instance = "guests"
+
+    def choose(self, settings: dict) -> None:
+        """What else a test needs from the first moment on."""
+
     def __init__(self, folder) -> None:
         super().__init__(folder, "house", "settings.json")
         [_] = self.ask({"type": "config/core/update", "external_url": f"https://{HOST}"})
         settings = self.real_ids(self.shared) | {"backup": False}
         settings["features"] = dict.fromkeys(settings["features"], False) | {"guests": True}
         settings["options"]["guests"] = {"rooms": [ROOM], "shared": [SHARED], "open": {}, "wifi": ""}
+        self.choose(settings)
         [saved] = self.ask({"type": "tars/save", "settings": settings, "revision": 0})
         assert isinstance(saved, dict), saved
         assert self.ask({"type": "tars/start"}) == [None]
@@ -249,7 +255,10 @@ def test_a_restart_keeps_the_phone_and_forgets_the_code(home, robin):
 
 
 def test_nobody_is_invited_while_everybody_is_away(home, robin):
+    assert isinstance(home.guests("code", visit=home.visit), dict)
+    assert Phone(home).get() == 200
     home.call("switch.turn_on", {"entity_id": "switch.tars_away"})
+    wait_for(lambda: Phone(home).get() == 404)  # the code that was being shown ended
     wait_for(lambda: home.guests("code", visit=home.visit) == "away")
     assert robin.post("state")[0] == 200
     home.call("switch.turn_off", {"entity_id": "switch.tars_away"})

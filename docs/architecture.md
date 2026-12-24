@@ -76,7 +76,8 @@ The mode changes the curve, not only the times:
 
 ## 2 House mode
 
-`away` comes before `holiday`, `holiday` before `normal`. Guests and party are independent of it. A mode that is switched
+`away` comes before `holiday`, `holiday` before `normal`. Party is independent of it. `guests` and `away` never go together: `away` ends it, and while
+`away` is on it can't be switched on. Otherwise watching over the house and looking lived in would run with people inside. A mode that is switched
 off in the settings has no switch. All of it survives a restart.
 
 ## 3 Hold
@@ -134,9 +135,24 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
 - Light moments (`choreo` in the settings) have a section of their own with their editor, next to rooms, devices and the
   day. It appears once the feature is switched on. How they work is in [moments.md](moments.md).
 
+## The start page
+
+TARS is meant to be the only page people need. After the start, the last page of the setup asks "Should TARS be your start page?", and whoever did not
+answer finds the same question once on the overview. `start_page.py` does what the answer says:
+
+- **Yes:** Home Assistant opens with TARS on every device (`default_panel` of the whole home), and the "Overview" of Home Assistant, or whatever was
+  the start page before, disappears from the sidebar. It is the setting Home Assistant has itself, so changing it there is fine too.
+- **The bar on the left** folds in to its icons, so that the home has the room (`core/sidebar.ts`). Home Assistant remembers the bar on each device,
+  so TARS does this once on each device, the first time it is opened there. Whoever unfolds it again keeps it that way.
+- **The way back** is in the settings of TARS under "Start page", at any time, with a picture of both. What was there before comes back exactly as it was. Nothing
+  is ever deleted.
+- Whoever has picked a page of their own keeps it, except the person who says yes.
+- When TARS is removed or switched off, it takes all of this back by itself. Nobody is left with a page that does not exist.
+
 ## Safety
 
 - Every command that changes or reads settings requires an administrator. The check is on the server, not in the interface.
+- Whether Home Assistant opens with TARS is the answer of an administrator (`tars/start_page`), never of an AI.
 - The home (`tars/home`) is for everybody who is signed in, but only shows devices they may see in Home Assistant, and
   never settings, people or other automations.
 - Files of the interface can be loaded without signing in, as with every integration. They never contain anything about

@@ -329,9 +329,9 @@ async def test_automatic_needs_something_that_switches_and_a_room_that_wants_it(
 
 async def test_before_the_settings_and_without_tars(hass: HomeAssistant, tars: Tars, admin: User) -> None:
     empty = {
-        "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "floors": [],
+        "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "zone": "Europe/Berlin", "floors": [],
         "rooms": [], "devices": [], "modes": {}, "day": None, "light": None, "why": {}, "messages": [], "timers": {},
-        "wake": None, "air": {}, "band": None, "away": None, "guard": None, "moments": [], "guests": None,
+        "wake": None, "air": {}, "band": None, "away": None, "guard": None, "moments": [], "guests": None, "offer": None,
     }  # fmt: skip
     assert home.home_of(tars, hass, admin) == empty
     assert home.home_of(None, hass, admin) == empty
@@ -512,7 +512,8 @@ async def test_a_zone_covers_the_room_without_its_hidden_lamps(world: World, adm
 async def test_everybody_may_see_the_home(hass: HomeAssistant, busy: World, admin: User) -> None:
     for group in (GROUP_ID_USER, GROUP_ID_READ_ONLY):
         document = busy.of(await person(hass, group))
-        assert document == busy.of(admin) | {"admin": False}
+        # the question about the start page is only for those who may answer it
+        assert document == busy.of(admin) | {"admin": False, "offer": None}
 
 
 async def test_somebody_without_rights_sees_no_device(hass: HomeAssistant, busy: World, admin: User) -> None:

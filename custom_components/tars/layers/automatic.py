@@ -224,11 +224,15 @@ class AutomaticLayer(Layer):
         the light of the day, with `share` percent of its brightness, and with `own` they keep their colour. `by`: the
         context of the person behind it. `data` may hold LIGHT_VALUES and `transition` in seconds. `ticket`: see `mark`.
         `person`: a guest asked for it, or a host who helps them: a person without a Home Assistant user. A room that
-        belongs to a visit is only for what somebody asked for, with `by` or `person`.
+        belongs to a visit is only for what somebody asked for, with `by` or `person`. In one that rests next door
+        nothing else goes on.
         """
         wanted: dict[str, str] = {}
         for lamp in dict.fromkeys(lamps):
-            if entity_id := self._may_switch(lamp, urgent, asked=person or by is not None, person=person):
+            asked = person or by is not None
+            if on and not asked and reason != "guests" and self._rests(lamp):
+                continue
+            if entity_id := self._may_switch(lamp, urgent, asked=asked, person=person):
                 wanted[lamp] = entity_id
         if not wanted:
             return []
@@ -250,7 +254,9 @@ class AutomaticLayer(Layer):
         nothing is remembered.
         """
         wanted: dict[str, str] = {}
-        for lamp in orders:
+        for lamp, order in orders.items():
+            if order.on and by is None and self._rests(lamp):
+                return False
             if not (entity_id := self._may_switch(lamp, urgent, asked=by is not None)):
                 return False
             wanted[lamp] = entity_id
@@ -382,6 +388,11 @@ class AutomaticLayer(Layer):
             if lamp not in done and self._deeds.get(lamp) is deed:
                 self._remember(lamp, before[lamp])
                 self._save()
+
+    def _rests(self, lamp: str) -> bool:
+        """Whether its room rests for the night: then only its night light goes on by itself (guests/rest.py)."""
+        settings = self.store.settings
+        return settings is not None and self.resting((settings["devices"].get(lamp) or {}).get("room"))
 
     def _may_switch(self, lamp: str, urgent: bool, *, asked: bool = False, person: bool = False) -> str | None:
         """The entity to switch, or None if anything speaks against it. `asked`: somebody asked for it. `person`: a

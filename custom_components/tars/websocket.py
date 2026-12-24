@@ -44,6 +44,7 @@ def _saved(tars: Tars) -> dict[str, Any]:
         "place": store.place,
         "undo": store.undo_label,
         "others": tars.others.view(),
+        "start_page": tars.start_page.view(),
     }
 
 
@@ -69,7 +70,7 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     def changed() -> None:
         connection.send_event(msg["id"], _saved(tars))
 
-    stops = [tars.store.async_listen(changed), tars.others.async_listen(changed)]
+    stops = [source.async_listen(changed) for source in (tars.store, tars.others, tars.start_page)]
 
     @callback
     def leave() -> None:
@@ -157,6 +158,19 @@ async def ws_start(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     await tars.store.async_set_place({**tars.store.place, "page": "done", "done": True})
     tars.others.follow(connection.user.id)
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/start_page", vol.Required("on"): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_start_page(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The answer of a person: whether Home Assistant opens with TARS. An AI can't give it."""
+    tars = _tars(hass)
+    if not tars.store.started or not tars.start_page.possible:
+        connection.send_error(msg["id"], "not_possible", "This is not possible right now")
+        return
+    await tars.start_page.async_set(msg["on"], connection.user.id)
+    connection.send_result(msg["id"], tars.start_page.view())
 
 
 @websocket_api.websocket_command(
@@ -273,7 +287,7 @@ def ws_moment_look(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 @callback
 def async_register(hass: HomeAssistant) -> None:
     for command in (
-        ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_replace, ws_blink, ws_test_message,
+        ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_start_page, ws_replace, ws_blink, ws_test_message,
         ws_moment_try, ws_moment_back, ws_moment_look,
     ):  # fmt: skip
         websocket_api.async_register_command(hass, command)

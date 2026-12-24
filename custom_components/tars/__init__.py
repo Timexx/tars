@@ -83,7 +83,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> boo
     if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         panel.async_hide(hass)
         if entry.disabled_by:  # switched off by a person, not just reloaded
-            panel.async_tell_lost(hass, entry.runtime_data.store, await entry.runtime_data.others.async_give_back())
+            tars = entry.runtime_data
+            await tars.start_page.async_take_back()
+            panel.async_tell_lost(hass, tars.store, await tars.others.async_give_back())
+            await tars.memory.async_flush()
     return unloaded
 
 
@@ -91,6 +94,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> Non
     """Switch on again what TARS had replaced, then leave nothing behind."""
     tars = await Tars.async_create(hass)
     panel.async_tell_lost(hass, tars.store, await tars.others.async_give_back())
+    await tars.start_page.async_take_back()
     await tars.hue.async_remove()
     await tars.memory.async_flush()
     await SettingsStore(hass).async_remove()

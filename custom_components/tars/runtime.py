@@ -29,6 +29,7 @@ from .layers.hold import HoldLayer
 from .layers.messages import MessagesLayer
 from .layers.mode import ModeLayer
 from .layers.status import StatusLayer
+from .start_page import StartPage
 from .store import Memory, SettingsStore
 from .takeover.others import Others
 
@@ -58,6 +59,7 @@ class Tars:
     things: Things
     features: dict[str, Feature] = field(default_factory=dict)
     hue: HueLink = field(init=False)
+    start_page: StartPage = field(init=False)
 
     @classmethod
     async def async_create(cls, hass: HomeAssistant) -> Tars:
@@ -74,6 +76,8 @@ class Tars:
         things = Things(hass, store)
         tars = cls(hass, store, memory, mode, day, hold, automatic, messages, status, others, things)
         tars.hue = HueLink(tars)
+        tars.start_page = StartPage(hass, memory)
+        await tars.start_page.async_load()
         tars.features = {feature.key: feature(tars) for feature in FEATURES}
         others.functions = {by: tars.features[key].serves for by, key in SERVES.items() if key in tars.features}
         return tars
@@ -99,8 +103,10 @@ class Tars:
         for feature in self.features.values():
             await feature.async_start()
         await self.others.async_carry_on()
+        await self.start_page.async_start()
 
     async def async_stop(self) -> None:
+        await self.start_page.async_stop()
         for feature in reversed(self.features.values()):
             await feature.async_stop()
         await self.hue.async_stop()

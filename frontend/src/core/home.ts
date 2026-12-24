@@ -73,6 +73,10 @@ export interface Home {
   away: { gone: boolean; since: string; simulation?: { from: string; until: string } } | null;
   /** rooms that belong to a visit right now, without any name. Nothing while guest access is off. */
   guests: { room: string; until: string }[] | null;
+  /** what TARS suggests to administrators until they have answered: to be the page Home Assistant opens with */
+  offer: "start_page" | null;
+  /** its time zone. Missing: the one of this device */
+  zone?: string;
   /** who watches over the house, and what has moved, the newest first */
   guard: { state: "waiting" | "watching"; since: string; seen: HomeSight[] } | null;
 }

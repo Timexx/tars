@@ -4,6 +4,7 @@ import { LitElement, css, html, nothing } from "lit";
 import type { Home } from "./core/home";
 import { watched, type States } from "./core/live";
 import type { Lang } from "./core/model";
+import { tendBar, type Bar } from "./core/sidebar";
 import type { Connection } from "./core/sync";
 import type { Visits } from "./guest/types";
 import { say } from "./core/texts";
@@ -11,7 +12,7 @@ import "./home/home";
 import { loadFont } from "./ui/font";
 import { style } from "./ui/style";
 
-interface Hass {
+interface Hass extends Bar {
   connection: Connection;
   language: string;
   states: States;
@@ -52,6 +53,7 @@ export class TarsApp extends LitElement {
   }
   private unhost() { void this.guests?.then((s) => s()).catch(() => {}); this.guests = undefined; this._visits = undefined; }
   shouldUpdate(changed: Map<string, unknown>) {
+    tendBar(this, this.hass, this.narrow);
     if (changed.size !== 1 || !changed.has("hass")) return true;
     const old = changed.get("hass") as Hass | undefined;
     return !old || !this.hass || old.connection !== this.hass.connection || this.eyes.some((id) => old.states[id] !== this.hass!.states[id]);

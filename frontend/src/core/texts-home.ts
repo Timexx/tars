@@ -52,6 +52,11 @@ export const HOME = {
   "mode.sheet": ["What is going on?", "Was ist gerade los?"],
   "mode.sheet.sub": ["It stays until you change it.", "Es bleibt, bis ihr es ändert."],
   "mode.also": ["And besides", "Und dazu"],
+  "mode.guests.away": ["Not while you are away", "Nicht, solange ihr verreist seid"],
+  "leave.title": ["Have your guests left already?", "Ist euer Besuch schon weg?"],
+  "leave.sub": ["Your home then counts as empty, and nobody new gets in. Connected phones keep working.", "Euer Zuhause gilt dann als leer, und niemand Neues kommt herein. Verbundene Handys gehen weiter."],
+  "leave.no": ["Not yet", "Noch nicht"],
+  "leave.yes": ["Yes, away", "Ja, verreist"],
 
   "room.back": ["Back to all rooms", "Zurück zu allen Räumen"],
   "room.off": ["Off", "Aus"],

@@ -255,7 +255,7 @@ export class World extends EventTarget {
     const modes: Home["modes"] = {};
     for (const [mode, used] of Object.entries(s.house.modes) as [ModeName, boolean][]) if (used) modes[mode] = { entity: `switch.tars_${mode}`, on: false };
     const message: HomeMessage = { id: "message_1", level: "normal", title: this.de("Recycling", "Altpapier"), message: this.de("Paper is collected tomorrow.", "Morgen wird das Altpapier abgeholt."), at: new Date(this.born - 40 * 60_000).toISOString() };
-    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, away: null, guard: null, guests: s.features.guests ? [] : null };
+    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], offer: "start_page", timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, away: null, guard: null, guests: s.features.guests ? [] : null };
   }
 
   /** The mean of a day in the rooms where TARS watches the air */
@@ -415,6 +415,8 @@ export class World extends EventTarget {
     this.write(id, on ? "on" : "off", this.draft[id]!.attributes);
     // a mode changes what TARS tells, and with it the light of the moment
     const mode = (Object.keys(this.home.modes) as ModeName[]).find((m) => this.home.modes[m]!.entity === id);
+    if (mode === "guests" && on && this.on("away")) { this.write(id, "off", this.draft[id]!.attributes); return; }
+    if (mode === "away" && on && this.on("guests")) this.socket(this.home.modes.guests!.entity, false);
     if (mode) { this.tell({ modes: { ...this.home.modes, [mode]: { entity: id, on } } }); if (mode === "away") this.leave(on); this.clockwork(); return; }
     const d = this.inv.devices.find((x) => this.mainOf(x.id) === id);
     if (d?.power) this.sensor(d, "power", on ? HOMES[this.id].devices.find((x: any) => x.id === d.id).state?.watts ?? 0 : 0);
@@ -584,6 +586,7 @@ export class World extends EventTarget {
       this.tell({ timers: m.minutes === null ? rest : { ...rest, [d.id]: new Date(Date.now() + m.minutes * 60_000).toISOString() } });
       return null;
     }
+    if (m.type === "tars/start_page") { this.tell({ offer: null }); return { on: m.on, asked: true }; }
     if (m.type === "tars/home/wake") {
       if (!this.home.wake) throw new Error("There is no such thing right now");
       this.tell({ wake: { ...this.home.wake, skip: !!m.skip } });
