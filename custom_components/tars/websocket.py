@@ -12,6 +12,8 @@ from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, STATE_U
 from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
+from . import proposal
+from .ai import NothingWaiting
 from .backup import async_backup
 from .const import DOMAIN, PHASES
 from .features.choreo import Choreo
@@ -26,6 +28,8 @@ CONFLICT = "conflict"
 INVALID = "invalid_settings"
 NOT_SAVED = "not_saved"
 PAGE = vol.All(str, vol.Match(r"^[a-z]{2,20}(:[a-z]{2,20})?\Z"))
+PROPOSAL = vol.All(str, vol.Length(min=1, max=40))
+PARTS = vol.All([vol.In(proposal.PARTS)], vol.Length(min=1, max=len(proposal.PARTS)))
 LAMPS = vol.All([vol.All(str, vol.Length(min=1, max=255))], vol.Length(max=500))
 
 
@@ -45,6 +49,8 @@ def _saved(tars: Tars) -> dict[str, Any]:
         "undo": store.undo_label,
         "others": tars.others.view(),
         "start_page": tars.start_page.view(),
+        "proposal": tars.ai.proposal_view(),
+        "ai": tars.ai.view(),
     }
 
 
@@ -70,7 +76,7 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     def changed() -> None:
         connection.send_event(msg["id"], _saved(tars))
 
-    stops = [source.async_listen(changed) for source in (tars.store, tars.others, tars.start_page)]
+    stops = [source.async_listen(changed) for source in (tars.store, tars.others, tars.start_page, tars.ai)]
 
     @callback
     def leave() -> None:
@@ -233,6 +239,106 @@ async def ws_test_message(hass: HomeAssistant, connection: websocket_api.ActiveC
     connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command({vol.Required("type"): "tars/ai", vol.Required("copy"): bool})
+@websocket_api.require_admin
+@callback
+def ws_ai(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The text a person gives to their AI."""
+    tars = _tars(hass)
+    if tars.store.settings is None:
+        connection.send_error(msg["id"], "not_possible", "Nothing has been set up yet")
+        return
+    connection.send_result(msg["id"], {"text": tars.ai.text(msg["copy"])})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/proposal/paste", vol.Required("text"): str})
+@websocket_api.require_admin
+@callback
+def ws_proposal_paste(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The answer of an AI, carried over by a person. The problems are for that AI."""
+    tars = _tars(hass)
+    try:
+        changes = proposal.read(msg["text"])
+    except proposal.Refused as refused:
+        connection.send_result(msg["id"], {"ok": False, "readable": False, "problems": refused.problems})
+        return
+    problems, _ = tars.ai.propose(changes, "copy")
+    connection.send_result(msg["id"], {"ok": not problems, "readable": True, "problems": problems})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "tars/proposal/accept",
+        vol.Required("proposal"): PROPOSAL,
+        vol.Required("revision"): int,
+        vol.Required("parts"): PARTS,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_proposal_accept(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The yes of a person to exactly the proposal they have seen. An AI can't give it."""
+    tars = _tars(hass)
+    try:
+        await tars.ai.async_accept(msg["proposal"], msg["revision"], msg["parts"])
+    except NothingWaiting:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No proposal is waiting")
+        return
+    except ConflictError:
+        connection.send_error(msg["id"], CONFLICT, "The settings or the proposal have changed in between")
+        return
+    except proposal.Refused, vol.Invalid:
+        _LOGGER.warning("A proposal no longer fits the settings")
+        connection.send_error(msg["id"], INVALID, "The proposal does not fit any more")
+        return
+    except HomeAssistantError:
+        connection.send_error(msg["id"], NOT_SAVED, "Home Assistant could not write the settings")
+        return
+    tars.others.follow(connection.user.id)
+    connection.send_result(msg["id"], {"revision": tars.store.revision, "undo": tars.store.undo_label})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/proposal/decline", vol.Optional("proposal"): PROPOSAL})
+@websocket_api.require_admin
+@callback
+def ws_proposal_decline(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    tars = _tars(hass)
+    try:
+        tars.ai.decline(msg.get("proposal"))
+    except NothingWaiting:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No proposal is waiting")
+        return
+    except ConflictError:
+        connection.send_error(msg["id"], CONFLICT, "Another proposal has come in between")
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/ai/open"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_ai_open(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    tars = _tars(hass)
+    if not await tars.ai.async_open():
+        connection.send_error(msg["id"], "not_possible", "The entrance could not be opened")
+        return
+    connection.send_result(msg["id"], tars.ai.view())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/ai/close"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_ai_close(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Only the entrance TARS opened itself. Any other one belongs to the person."""
+    tars = _tars(hass)
+    if not await tars.ai.async_close() and tars.ai.entrance == "open":
+        connection.send_error(msg["id"], "not_possible", "TARS has not opened this entrance")
+        return
+    connection.send_result(msg["id"], tars.ai.view())
+
+
 def _choreo(hass: HomeAssistant) -> Choreo:
     choreo = _tars(hass).features["choreo"]
     assert isinstance(choreo, Choreo)
@@ -287,7 +393,9 @@ def ws_moment_look(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 @callback
 def async_register(hass: HomeAssistant) -> None:
     for command in (
-        ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_start_page, ws_replace, ws_blink, ws_test_message,
+        ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_start_page, ws_replace, ws_blink,
+        ws_test_message,
         ws_moment_try, ws_moment_back, ws_moment_look,
+        ws_ai, ws_ai_open, ws_ai_close, ws_proposal_paste, ws_proposal_accept, ws_proposal_decline,
     ):  # fmt: skip
         websocket_api.async_register_command(hass, command)

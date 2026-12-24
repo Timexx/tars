@@ -95,6 +95,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> Non
     tars = await Tars.async_create(hass)
     panel.async_tell_lost(hass, tars.store, await tars.others.async_give_back())
     await tars.start_page.async_take_back()
+    await tars.ai.async_close()
     await tars.hue.async_remove()
     await tars.memory.async_flush()
     await SettingsStore(hass).async_remove()

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .ai import Ai
 from .features import Feature
 from .features.by_hand import ByHand
 from .features.choreo import Choreo
@@ -60,6 +61,7 @@ class Tars:
     features: dict[str, Feature] = field(default_factory=dict)
     hue: HueLink = field(init=False)
     start_page: StartPage = field(init=False)
+    ai: Ai = field(init=False)
 
     @classmethod
     async def async_create(cls, hass: HomeAssistant) -> Tars:
@@ -78,6 +80,8 @@ class Tars:
         tars.hue = HueLink(tars)
         tars.start_page = StartPage(hass, memory)
         await tars.start_page.async_load()
+        tars.ai = Ai(hass, store, memory)
+        await tars.ai.async_load()
         tars.features = {feature.key: feature(tars) for feature in FEATURES}
         others.functions = {by: tars.features[key].serves for by, key in SERVES.items() if key in tars.features}
         return tars
@@ -104,8 +108,11 @@ class Tars:
             await feature.async_start()
         await self.others.async_carry_on()
         await self.start_page.async_start()
+        # last: nothing may ask before everything is there
+        await self.ai.async_start()
 
     async def async_stop(self) -> None:
+        await self.ai.async_stop()
         await self.start_page.async_stop()
         for feature in reversed(self.features.values()):
             await feature.async_stop()

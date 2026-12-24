@@ -26,6 +26,8 @@ NAMES: Final[dict[str, tuple[str, str]]] = {
     "guests_go": ("Let's go", "Los geht's"),
     "guests_phone": ("{name}'s phone is connected.", "Das Handy von {name} ist verbunden."),
     "guests_help": ("Your guest would like help.", "Euer Besuch hätte gern Hilfe."),
+    # the step that can be undone after a yes to what an AI proposed
+    "ai_accepted": ("Proposal of your AI accepted", "Vorschlag deiner KI übernommen"),
     "test_message": ("This is how messages from TARS arrive.", "So kommen Meldungen von TARS an."),
 }
 

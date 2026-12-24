@@ -477,8 +477,8 @@ class Watch:
         self._stops.append(bus.async_listen(EVENT_STATE_CHANGED, self.changed, event_filter=_new_weather))
         self._stops.append(bus.async_listen(EVENT_USER_UPDATED, self.changed))
         if tars := self.tars:
-            sources = (tars.store, tars.mode, tars.day, tars.hold, tars.automatic, tars.messages, tars.others, tars.start_page)
-            sources += tuple(tars.features.values())
+            sources = (tars.store, tars.mode, tars.day, tars.hold, tars.automatic, tars.messages, tars.others)
+            sources += (tars.start_page, *tars.features.values())
             self._stops += [source.async_listen(self.changed) for source in sources]
 
     @callback

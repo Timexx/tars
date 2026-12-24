@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import sys
 import time
@@ -105,6 +106,22 @@ class TarsHome(Instance):
         except urllib.error.HTTPError as error:
             return error.code, error.read()
 
+    def mcp(self, method: str, params: dict | None = None, who: str | None = "admin") -> tuple[int, dict]:
+        """What the app of an AI gets at the address of TARS."""
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        if who:
+            headers["Authorization"] = f"Bearer {self.login[who]['token']}"
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+        request = urllib.request.Request(self.login["url"] + "/api/mcp/tars", json.dumps(body).encode(), headers)
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as error:
+            return error.code, {}
+
+    def entrances(self) -> list[dict]:
+        return [e for e in self.request("/api/config/config_entries/entry") if e["domain"] == "mcp_server"]
+
     def log(self) -> str:
         return (self.folder / "home-assistant.log").read_text(encoding="utf-8")
 
@@ -167,6 +184,9 @@ def test_visitors_get_nothing(home):
         {"type": "tars/get"}, {"type": "tars/subscribe"}, {"type": "tars/undo", "revision": 0},
         {"type": "tars/save", "settings": SUGGESTED, "revision": 0}, {"type": "tars/place", "page": "rooms"},
         {"type": "tars/start"}, {"type": "tars/replace", "found": "automation.x"}, {"type": "tars/test_message"}, {"type": "tars/blink", "devices": ["light.x"]},
+        {"type": "tars/ai", "copy": True}, {"type": "tars/ai/open"}, {"type": "tars/ai/close"},
+        {"type": "tars/proposal/paste", "text": '{"tars": 1}'}, {"type": "tars/proposal/decline"},
+        {"type": "tars/proposal/accept", "proposal": "x", "revision": 0, "parts": ["day"]},
     ]  # fmt: skip
     assert home.ask(*commands, visitor=True) == ["unauthorized"] * len(commands)
     assert not {"tars", "tars-settings"} & set(home.ask({"type": "get_panels"}, visitor=True)[0])
@@ -422,6 +442,45 @@ def test_wrong_calls_are_refused_with_words(home):
         assert refused.value.code in (400, 500)
 
 
+def test_an_ai_can_only_propose(home):
+    """Through the MCP server of Home Assistant, as the app of an AI comes in."""
+    assert home.ask({"type": "tars/get"})[0]["ai"] == {"entrance": "closed", "ours": False}
+    assert (home.entrances(), home.mcp("tools/list")[0]) == ([], 404)
+    assert home.ask({"type": "tars/ai/open"}) == [{"entrance": "open", "ours": True}]
+    [entry] = home.entrances()
+    assert (entry["title"], entry["state"]) == ("TARS", "loaded")
+
+    assert home.mcp("tools/list", who=None)[0] == 401
+    assert home.mcp("tools/list", who="visitor")[0] == 403
+    tools = home.mcp("tools/list")[1]["result"]["tools"]
+    assert [tool["name"] for tool in tools] == ["tars_read", "tars_check", "tars_propose"]
+
+    def call(tool: str, **arguments) -> str:
+        status, answer = home.mcp("tools/call", {"name": tool, "arguments": arguments})
+        assert status == 200
+        return answer["result"]["content"][0]["text"]
+
+    read = call("tars_read")
+    assert "Living room" in read and not re.search(r"\b(Robin|Sam|Alex)\b|mobile_app|notify\.|person\.", read)
+
+    before = home.ask({"type": "tars/get"})[0]
+    assert '"proposed":true' in call("tars_propose", proposal={"tars": 1, "quiet": {"from": "21:15"}}).replace(" ", "")
+    waiting = home.ask({"type": "tars/get"})[0]
+    assert (waiting["revision"], waiting["settings"]) == (before["revision"], before["settings"])
+    assert (waiting["proposal"]["way"], waiting["proposal"]["parts"]) == ("mcp", ["day"])
+
+    yes = {"type": "tars/proposal/accept", "proposal": waiting["proposal"]["id"], "parts": ["day"]}
+    assert home.ask(yes | {"revision": before["revision"]})[0]["revision"] == before["revision"] + 1
+    assert home.ask({"type": "tars/get"})[0]["settings"]["messages"]["quiet"]["from"] == 21 * 60 + 15
+    back = home.ask({"type": "tars/undo", "revision": before["revision"] + 1})[0]
+    assert back["settings"] == before["settings"]
+
+    # closed, the address stays until the next start of Home Assistant, but there is nothing behind it
+    assert home.ask({"type": "tars/ai/close"}) == [{"entrance": "closed", "ours": False}]
+    assert (home.entrances(), home.mcp("tools/list")[1]["result"]["tools"]) == ([], [])
+    assert home.ask({"type": "tars/ai/open"}) == [{"entrance": "open", "ours": True}]
+
+
 def test_everything_is_still_there_after_a_restart(home):
     before = home.ask({"type": "tars/get"})[0]
     assert home.stop() == 0
@@ -436,6 +495,8 @@ def test_everything_is_still_there_after_a_restart(home):
     panels = home.ask({"type": "get_panels"})[0]
     assert (panels["tars"]["title"], panels["tars-settings"]["title"]) == ("TARS", "TARS settings")
     assert opens_with(home) == ("tars", False)
+    assert after["ai"] == {"entrance": "open", "ours": True}
+    assert len(home.mcp("tools/list")[1]["result"]["tools"]) == 3
 
 
 def test_the_log_stays_quiet_and_names_nobody(home):
@@ -458,6 +519,7 @@ def test_removing_it_leaves_nothing_behind(home):
     with urllib.request.urlopen(request, timeout=20) as response:
         assert response.status == 200
     wait_for(lambda: not [key for key in home.states() if ".tars_" in key])
+    wait_for(lambda: not home.entrances())
     assert not list((home.folder / ".storage").glob("tars*"))
     # what TARS had switched off is on again
     assert home.state("automation.old_late_light")["state"] == "on"

@@ -33,6 +33,12 @@ VALID: dict[str, dict[str, Any]] = {
     "tars/moment/try": {"moment": {}, "on": True},
     "tars/moment/back": {},
     "tars/moment/look": {"lamps": ["demo"]},
+    "tars/ai": {"copy": True},
+    "tars/ai/open": {},
+    "tars/ai/close": {},
+    "tars/proposal/paste": {"text": '{"tars": 1}'},
+    "tars/proposal/accept": {"proposal": "demo", "revision": 1, "parts": ["day"]},
+    "tars/proposal/decline": {},
 }
 
 
@@ -98,13 +104,15 @@ async def test_only_administrators(
     hass: HomeAssistant, tars: Tars, panel: Panel, settings: dict[str, Any], command: str, group: str
 ) -> None:
     await tars.store.async_save(settings, 0)
-    before = (tars.store.revision, tars.store.place, tars.store.settings)
+    tars.ai.propose({"tars": 1}, "copy")
+    before = (tars.store.revision, tars.store.place, tars.store.settings, tars.ai.waiting)
     switched: list[ServiceCall] = []
     for service in ("turn_on", "turn_off", "toggle"):
         hass.services.async_register("light", service, switched.append)
     visitor = await signed_in(hass, group)
     assert await visitor.ask(command, **VALID[command]) == "unauthorized"
-    assert (tars.store.revision, tars.store.place, tars.store.settings) == before
+    assert (tars.store.revision, tars.store.place, tars.store.settings, tars.ai.waiting) == before
+    assert not hass.config_entries.async_entries("mcp_server")
     assert not switched
     assert not tars.messages.items
     # nothing about the home, and no later news either
