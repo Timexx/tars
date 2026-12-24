@@ -1,0 +1,7 @@
+{
+  "name": "TARS",
+  "homeassistant": "2026.12.2",
+  "zip_release": true,
+  "filename": "tars.zip",
+  "hide_default_branch": true
+}

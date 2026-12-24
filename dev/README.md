@@ -82,6 +82,12 @@ Every folder with a `manifest.json` in the repository's `custom_components/` is 
 up in the interface. The instance installs nothing while running, so add its Python requirements to
 `requirements.txt`. After a code change, restart from the interface or stop and start again.
 
+## Pictures of the README
+
+`python3 tools/pictures/shoot.py` makes all pictures in `docs/pictures/` again, from the house and with the Google
+Chrome on your computer, in about a minute and a half. It takes the built interface as it is. Look at every picture,
+then note them for the privacy check with `python3 tools/pictures/shoot.py --record`.
+
 ## Tests
 
 ```
