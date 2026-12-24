@@ -20,7 +20,7 @@
     - entity: automation.evening_by_script
       verdict: clash
       lamps: [light.sofa_strip, light.arc_lamp]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
       also: 0
 
 - name: a script called like an action

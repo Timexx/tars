@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .features import Feature
+from .features.by_hand import ByHand
+from .features.climate import Climate
+from .features.evening import Evening
+from .features.follow import Follow
+from .features.guard import Guard
+from .features.leaving import Leaving
+from .features.motion import Motion
+from .features.simulation import Simulation
+from .features.things import Things
+from .features.timer import Timer
+from .features.wake import Wake
 from .layers import Layer
 from .layers.automatic import AutomaticLayer
 from .layers.day import DayLayer
@@ -17,11 +29,19 @@ from .layers.status import StatusLayer
 from .store import Memory, SettingsStore
 from .takeover.others import Others
 
+# by hand comes first: it has to know who used a lamp before anything else reacts to it
+FEATURES: tuple[type[Feature], ...] = (
+    ByHand, Leaving, Simulation, Guard, Wake, Evening, Motion, Follow, Timer, Climate,
+)  # fmt: skip
+# which of them does what an automation did, by the kind of `match`, see docs/features.md
+SERVES = {"motion": "motion", "wake": "wake", "phase": "evening", "curve": "follow"}
+
 
 @dataclass
 class Tars:
-    """The settings and the six layers, in the order in which they build on each other."""
+    """The settings, the six layers in the order in which they build on each other, and what TARS does by itself."""
 
+    hass: HomeAssistant
     store: SettingsStore
     memory: Memory
     mode: ModeLayer
@@ -31,6 +51,8 @@ class Tars:
     messages: MessagesLayer
     status: StatusLayer
     others: Others
+    things: Things
+    features: dict[str, Feature] = field(default_factory=dict)
 
     @classmethod
     async def async_create(cls, hass: HomeAssistant) -> Tars:
@@ -44,21 +66,40 @@ class Tars:
         messages = MessagesLayer(hass, store, memory)
         status = StatusLayer(hass, store, memory, mode, hold, automatic, messages)
         others = Others(hass, store, memory, automatic, messages)
-        return cls(store, memory, mode, day, hold, automatic, messages, status, others)
+        things = Things(hass, store)
+        tars = cls(hass, store, memory, mode, day, hold, automatic, messages, status, others, things)
+        tars.features = {feature.key: feature(tars) for feature in FEATURES}
+        others.functions = {by: tars.features[key].serves for by, key in SERVES.items() if key in tars.features}
+        return tars
 
     @property
     def layers(self) -> tuple[Layer, ...]:
         return (self.mode, self.day, self.hold, self.automatic, self.messages, self.status)
 
+    def rooms(self) -> set[str]:
+        """The rooms in which TARS switches lamps by itself."""
+        return {room for feature in self.features.values() if feature.chosen for room in feature.rooms()}
+
     async def async_start(self) -> None:
+        # `things` hears of new settings before those who ask it
+        await self.things.async_start()
+        # which lamps are in other hands, as far as known, before anything that could switch one
+        self.others.remember()
         for layer in self.layers:
             await layer.async_start()
+        # and how it really is before anything does something by itself
         await self.others.async_start()
+        for feature in self.features.values():
+            await feature.async_start()
+        await self.others.async_carry_on()
 
     async def async_stop(self) -> None:
+        for feature in reversed(self.features.values()):
+            await feature.async_stop()
         await self.others.async_stop()
         for layer in reversed(self.layers):
             await layer.async_stop()
+        await self.things.async_stop()
         await self.memory.async_flush()
 
 

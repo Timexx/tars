@@ -20,7 +20,7 @@
     - entity: automation.cosy_at_sunset
       verdict: clash
       lamps: [light.arc_lamp, light.reading_lamp]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
       also: 0
 
 - name: a scene with a socket lamp

@@ -25,14 +25,20 @@ def cover(settings: Settings, found: Found, kinds: Mapping[str, str]) -> Literal
     if not match or found["verdict"] in ("unsure", "other"):
         return "none"
     skipped = settings["house"]["skip"]
-    if match["by"] == "phase":
-        left_out = {*skipped["work"], *skipped["free"]}
-        return "skipped" if left_out & {match["phase"], match.get("until")} else "yes"
-    devices = settings["devices"]
+    if match["by"] == "phase" and {*skipped["work"], *skipped["free"]} & {match["phase"], match.get("until")}:
+        return "skipped"
+    devices, features, options = settings["devices"], settings["features"], settings["options"]
     known = {room["id"] for room in settings["rooms"]}
     rooms = [devices.get(lamp, {}).get("room") for lamp in found["lamps"]]
     if not rooms or any(room not in known for room in rooms):
         return "none"
+    lamps = set(found["lamps"])
+    if match["by"] == "phase":
+        evening = options["evening"]
+        lit = not lights(match) or lamps <= {*evening["on"]}
+        return "yes" if features["evening"] and lit and (not darkens(match) or lamps <= {*evening["off"]}) else "off"
+    if match["by"] == "curve":
+        return "yes" if features["follow"] and lamps <= {*options["follow"]["lamps"]} else "off"
     if match["by"] == "motion":
         sensed = {
             placed.get("room")
@@ -41,12 +47,21 @@ def cover(settings: Settings, found: Found, kinds: Mapping[str, str]) -> Literal
         }
         if any(room not in sensed for room in rooms):
             return "none"
-        chosen = settings["options"]["motion"]["rooms"]
-        return "yes" if settings["features"]["motion"] and all(room in chosen for room in rooms) else "off"
+        motion = options["motion"]
+        ours = {*rooms} <= {*motion["rooms"]} and not lamps & {*motion["without"]}
+        return "yes" if features["motion"] and ours else "off"
     if "waking" in skipped["work"]:
         return "skipped"
-    lamps = settings["options"]["wake"]["lamps"]
-    return "yes" if settings["features"]["wake"] and all(lamp in lamps for lamp in found["lamps"]) else "off"
+    return "yes" if features["wake"] and lamps <= {*options["wake"]["lamps"]} else "off"
+
+
+def lights(match: Mapping[str, Any]) -> bool:
+    """Whether it switches on at that time of the day. "Night" means going off."""
+    return match["phase"] != "night"
+
+
+def darkens(match: Mapping[str, Any]) -> bool:
+    return match["phase"] == "night" or bool(match.get("until"))
 
 
 def outcome(

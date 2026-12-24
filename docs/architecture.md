@@ -2,7 +2,8 @@
 
 TARS is one integration, `custom_components/tars`, with the home for everybody ([home.md](home.md)) and the settings
 for administrators. Six layers answer one question each.
-Everything TARS does by itself goes through them, and everybody can build on them with their own automations.
+Everything TARS does by itself goes through them ([features.md](features.md)), and everybody can build on them with their
+own automations.
 
 ```
 Settings (what the person decided)          Inventory (what Home Assistant has)
@@ -18,6 +19,9 @@ Settings (what the person decided)          Inventory (what Home Assistant has)
 ```
 
 A layer only knows the ones above it. None talks to a device except layer 4 (lamps and devices) and layer 5 (phones).
+
+What TARS does by itself lies on top: `features/`, one file each. A feature listens, decides and asks layer 4 or 5. It
+never talks to a device, and takes over from an automation only what it really does (`serves`).
 
 ## Fixed names
 
@@ -64,7 +68,7 @@ The mode changes the curve, not only the times:
 | `holiday` | the times of a day off, every day |
 | `guests` | `active` at most 60 %, `night` at least 10 %, so visitors find their way and nobody is dazzled |
 | `party` | `winddown`, `night` and `early` have the goal of `evening`, until the party ends |
-| `away` | no light by itself. Only "Looks lived in" and the guard switch lamps |
+| `away` | no light by itself, except what "Looks lived in" switches |
 
 `away` comes first, then `party`, then `guests`.
 
@@ -76,8 +80,12 @@ off in the settings has no switch. All of it survives a restart.
 ## 3 Hold
 
 What people set by hand wins over the automatic, room by room, until it ends: after an hour, when `night` begins, or when
-the first phase of the morning begins. `away` and `danger` ignore a hold. A hold survives a restart and ends on time even
-if Home Assistant was off at that moment.
+the first phase of the morning begins. "Until the night" said during the night means until the morning. `away` and `danger`
+ignore a hold. A hold survives a restart and ends on time even if Home Assistant was off at that moment.
+
+There are two kinds. One is asked for: "Pause" on the page of a room, or `tars.hold`. The other comes by itself when
+somebody uses a lamp at the wall, in an app or by voice (`features/by_hand.py`). What an automation does is not by hand,
+unless all it does is pass on a press of a button.
 
 ## 4 Automatic
 
@@ -87,7 +95,13 @@ The only way in which TARS switches something by itself: `async_switch(lamps, on
 2. the lamp is in a room, not hidden and not kept by another automation (see [takeover.md](takeover.md))
 3. no hold in this room
 
-It remembers for each lamp what it did last and why, so the interface can answer "Why is this light on?".
+It remembers for each lamp what it did last and why, so the interface can answer "Why is this light on?". It also knows
+its own echo: lamps answer late, round what they were told, and glide. So for every change of a lamp it can say who it
+was: TARS, its echo, a hand, or another automation.
+
+- Nothing goes on or off with a jerk: one second up, three seconds down, unless a feature says otherwise.
+- `async_adjust` only changes lamps that are on, for light that follows the day. `async_end` switches off a device that is
+  no lamp, and only the timer uses it.
 
 ## 5 Messages
 

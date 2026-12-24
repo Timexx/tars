@@ -26,17 +26,17 @@ let seed = 11;
 const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n, some = (list) => list[rnd(list.length)];
 const inv = inventory("house", "en"), kinds = Object.fromEntries(inv.devices.map((d) => [d.id, d.kind])), lamps = inv.devices.filter((d) => d.kind === "light").map((d) => d.id), decisions = [], start = suggest(inv, "en"), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 for (let i = 0; i < 400; i++) {
-  const found = Array.from({ length: 1 + rnd(4) }, (_, k) => ({ id: `f${k}`, fingerprint: `${rnd(9)}`, verdict: some(["clash", "clash", "clash", "more", "unsure", "hand", "safety", "off", "other"]), lamps: Array.from({ length: rnd(4) }, () => some(lamps)), match: some([undefined, { by: "motion" }, { by: "wake" }, { by: "phase", phase: some(PHASES), ...(rnd(3) ? {} : { until: some(PHASES) }) }]) }));
+  const found = Array.from({ length: 1 + rnd(4) }, (_, k) => ({ id: `f${k}`, fingerprint: `${rnd(9)}`, verdict: some(["clash", "clash", "clash", "more", "unsure", "hand", "safety", "off", "other"]), lamps: Array.from({ length: rnd(4) }, () => some(lamps)), match: some([undefined, { by: "motion" }, { by: "wake" }, { by: "curve" }, { by: "phase", phase: some(PHASES), ...(rnd(3) ? {} : { until: some(PHASES) }) }]) }));
   const home = { ...inv, found }, s = suggest(home, "en");
   for (let k = 0; k < 6; k++) {
     const f = some(found), room = some(s.rooms).id;
-    if (rnd(3) === 0) keep(s, f); else if (rnd(2)) takeOver(home, s, f, !!rnd(2)); else if (rnd(2)) s.features[some(FEATURES)] = !!rnd(2); else s.house.skip[some(["work", "free"])] = rnd(2) ? [some(PHASES)] : [];
+    if (rnd(3) === 0) keep(home, s, f); else if (rnd(2)) takeOver(home, s, f, !!rnd(2)); else if (rnd(2)) s.features[some(FEATURES)] = !!rnd(2); else s.house.skip[some(["work", "free"])] = rnd(2) ? [some(PHASES)] : [];
     if (rnd(6) === 0) for (const d of Object.values(s.devices)) if (d.room === room && rnd(2)) { if (rnd(2)) delete d.room; else d.hidden = true; }
     if (rnd(5) === 0) (s.others[f.id] ??= { do: "keep" }).lamps = [some(lamps)];
     if (rnd(12) === 0) f.fingerprint += "x"; // changed in Home Assistant in the meantime
   }
-  const { devices, features, house: { skip }, options: { motion, wake }, others } = s;
-  decisions.push({ found, moved: Object.fromEntries(Object.entries(devices).filter(([id, d]) => !same(d, start.devices[id]))), features, skip, motion: motion.rooms, wake: wake.lamps, others, cover: found.map((f) => cover(home, s, f)), outcome: found.map((f) => outcome(home, s, f)), kept: [...keptLamps(home, s)].sort() });
+  const { devices, features, house: { skip }, options: { motion, wake, evening, follow }, others } = s;
+  decisions.push({ found, moved: Object.fromEntries(Object.entries(devices).filter(([id, d]) => !same(d, start.devices[id]))), features, skip, options: { motion: { rooms: motion.rooms, without: motion.without }, wake: { lamps: wake.lamps }, evening: { on: evening.on, off: evening.off }, follow }, others, cover: found.map((f) => cover(home, s, f)), outcome: found.map((f) => outcome(home, s, f)), kept: [...keptLamps(home, s)].sort() });
 }
 writeFileSync(new URL("../../tests/shared/decisions.json", import.meta.url), `${JSON.stringify({ kinds, rooms: start.rooms.map((x) => x.id), devices: start.devices }).slice(0, -1)},"cases":[\n${decisions.map((c) => JSON.stringify(c)).join(",\n")}\n]}\n`);
 await vite.close();

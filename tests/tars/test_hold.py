@@ -121,10 +121,13 @@ async def test_a_free_evening(hass: HomeAssistant, home: dict[str, Any]) -> None
 async def test_during_the_night(hass: HomeAssistant, home: dict[str, Any]) -> None:
     tars = await run(hass, home)
     await tars.hold.async_hold(["kitchen"], "night")
-    assert tars.hold.holds == {"kitchen": at(11, 22, 45)}
-    home["house"]["plan"]["work"]["night"] = 1410  # 23:30, still to come tonight, but not this hold's night
+    morning = tars.hold.holds["kitchen"]
+    await tars.hold.async_hold(["bedroom"], "morning")
+    # until the night, during the night: not a whole day longer, but until the morning
+    assert morning < at(11, 12) and tars.hold.holds == {"kitchen": morning, "bedroom": morning}
+    home["house"]["plan"]["work"]["night"] = 1410  # 23:30, still to come tonight, but this one waits for the morning
     await tars.change(home)
-    assert tars.hold.holds == {"kitchen": at(11, 23, 30)}
+    assert tars.hold.holds["kitchen"] == morning
     await tars.stop()
 
 
@@ -328,3 +331,60 @@ async def test_stopping_leaves_nothing(
     await tars.mode.async_set("holiday", True)
     assert told == []
     assert waiting() == []
+
+
+# ------------------------------------------------------------------ by hand
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        (at(10, 22, 44), at(10, 22, 45)),  # a minute before the night
+        (at(10, 22, 45), at(11, 5, 30)),  # it has begun
+        (at(11, 1), at(11, 5, 30)),
+        (at(11, 5, 29), at(11, 5, 30)),
+        (at(11, 5, 30), at(11, 22, 45)),  # the morning
+    ],
+)
+async def test_until_night_around_the_night(hass: HomeAssistant, home: dict[str, Any], end: datetime) -> None:
+    tars = await run(hass, home)
+    tars.hold.hold_by_hand("kitchen")
+    assert tars.hold.holds == {"kitchen": end}
+    await tars.stop()
+
+
+async def test_by_hand_and_asked_for(hass: HomeAssistant, clock: Clock, home: dict[str, Any]) -> None:
+    home["house"]["hold"] = "hour"
+    tars = await run(hass, home)
+    tars.hold.hold_by_hand("kitchen")
+    assert tars.hold.is_by_hand("kitchen") and tars.hold.holds == {"kitchen": at(10, 13)}
+    await clock.on(minutes=20)
+    tars.hold.hold_by_hand("kitchen")  # used again: from now
+    assert tars.hold.holds["kitchen"] >= at(10, 13, 20)
+    await tars.hold.async_hold(["kitchen"], "morning")
+    assert not tars.hold.is_by_hand("kitchen")
+    tars.hold.hold_by_hand("kitchen")  # shorter than what was asked for
+    assert not tars.hold.is_by_hand("kitchen") and tars.hold.holds == {"kitchen": at(11, 5, 30)}
+    tars.hold.hold_by_hand("bedroom")
+    await tars.stop()
+
+    again = await run(hass)
+    assert again.hold.is_by_hand("bedroom") and not again.hold.is_by_hand("kitchen")
+    await clock.to(at(10, 14))
+    assert not again.hold.is_by_hand("bedroom")
+    await again.stop()
+
+
+async def test_by_hand_before_the_first_settings(hass: HomeAssistant) -> None:
+    tars = await run(hass)
+    tars.hold.hold_by_hand("kitchen")
+    assert tars.hold.holds == {}
+    await tars.stop()
+
+
+async def test_an_asked_hold_stays_asked_for_until_its_end(hass: HomeAssistant, home: dict[str, Any]) -> None:
+    tars = await run(hass, home)
+    await tars.hold.async_hold(["kitchen"], "hour")
+    tars.hold.hold_by_hand("kitchen")  # the settings say "until night", which is longer
+    assert not tars.hold.is_by_hand("kitchen")  # until 13:00 it is still what somebody asked for
+    await tars.stop()

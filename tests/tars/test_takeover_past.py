@@ -320,7 +320,8 @@ async def test_tars_does_not_take_itself_for_a_stranger(house: House) -> None:
     settings = {"devices": {"light.desk": {"room": "study"}}, "rooms": [{"id": "study"}]}
     store = SimpleNamespace(started=True, settings=settings)
     free = SimpleNamespace(state="normal", is_held=lambda _room: False)
-    automatic = AutomaticLayer(hass, store, None, free, free, free)  # type: ignore[arg-type]
+    memory = SimpleNamespace(get=lambda *_: None, async_set=lambda *_: None)
+    automatic = AutomaticLayer(hass, store, memory, free, free, free)  # type: ignore[arg-type]
     lamp = next(iter(settings["devices"]))
     assert await automatic.async_switch([lamp], True, "motion") == [lamp]
     assert await house.seen() == [("desk", "tars", True, False)]

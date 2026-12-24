@@ -7,6 +7,7 @@ import { spark } from "../ui/chart";
 import { icon } from "../ui/icons";
 import { motion } from "../ui/motion";
 import { style } from "../ui/style";
+import { band, bandStyle } from "./band";
 import type { Ctx } from "./ctx";
 import { climateOf, controls, degrees, stateWords, switchOn, target } from "./device";
 import { grid, percent } from "./parts";
@@ -38,14 +39,16 @@ export class TarsClimate extends LitElement {
     return html`<div class="wrap cascade">
       ${heats.length ? html`<section><h2 class="lab">${t("climate.devices")}</h2><div class="grid">${heats.map((d) => this.heat(d))}</div></section>` : nothing}
       ${rooms.length ? html`<section><h2 class="lab">${t("climate.rooms")}</h2><div class="grid">${rooms.map((r) => {
-        const warm = numberOf(states[r.temperature ?? ""]), h = numberOf(states[r.humidity ?? ""]), wet = h === undefined ? undefined : Math.round(h) >= 65 ? "climate.humid" : Math.round(h) < 35 ? "climate.dry" : undefined;
+        const warm = numberOf(states[r.temperature ?? ""]), h = numberOf(states[r.humidity ?? ""]), air = home.band ? home.air[r.room.id] : undefined;
+        // where TARS watches the air, a whole day counts and not the shower a moment ago
+        const wet = air ? (air.bad ? (`air.${air.bad}` as const) : undefined) : h === undefined ? undefined : Math.round(h) >= 65 ? "climate.humid" : Math.round(h) < 35 ? "climate.dry" : undefined;
         const big = warm !== undefined ? degrees(lang, warm) : h !== undefined ? percent(Math.round(h)) : undefined;
         return html`<button class="card room tap" @click=${() => this.ctx.show(r.device)}><span class="name">${r.room.name}</span>
           <span class="now">${big === undefined ? html`<span class="side">${t("dev.lost")}</span>` : html`<b class="big num">${big}</b>${warm !== undefined && h !== undefined ? html`<span class="side num">${percent(Math.round(h))}</span>` : nothing}${wet ? html`<span class="pill amber">${t(wet)}</span>` : nothing}`}</span>
-          <span class="line">${spark(line(r.key), r.temperature ? 2 : 10)}</span></button>`;
+          ${air?.mean === undefined ? nothing : band(home.band!, air)}<span class="line">${spark(line(r.key), r.temperature ? 2 : 10)}</span></button>`;
       })}</div></section>` : nothing}</div>`;
   }
-  static styles = [style, grid, controls, motion, css`
+  static styles = [style, grid, controls, motion, bandStyle, css`
     :host { display: block; } .wrap { display: grid; gap: 26px; } .wrap .lab { margin-bottom: 12px; } .none { padding: 20px 0; } .none h2 { font-size: 22px; font-weight: 450; margin-bottom: 6px; }
     .heat { position: relative; display: flex; flex-wrap: wrap; align-content: space-between; align-items: center; gap: 14px; }
     .all { position: absolute; inset: 0; border-radius: inherit; } .all:focus-visible { outline-offset: -3px; }
@@ -56,7 +59,7 @@ export class TarsClimate extends LitElement {
     .room { display: flex; flex-direction: column; gap: 6px; text-align: left; transition: transform .5s var(--spring); }
     .name { font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
     .now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; } .big { font-size: 40px; font-weight: 400; letter-spacing: -.045em; line-height: 1.1; } .side { color: var(--dim); }
-    .now .pill { align-self: center; }
+    .now .pill { align-self: center; } .band { --ground: var(--card); margin: 10px 7px 4px; }
     .line { display: block; height: 32px; margin-top: auto; color: var(--dim); } .line svg { animation: draw 1.3s .2s cubic-bezier(.4, 0, .1, 1) backwards; } @keyframes draw { from { clip-path: inset(0 100% 0 0); } }
   `];
 }

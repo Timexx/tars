@@ -25,6 +25,9 @@ class _Hold(NamedTuple):
     """In UTC, so that comparing and subtracting stay right when the clock changes."""
     day: date | None = None
     """For "night" and "morning": the TARS day whose night or morning ends this hold."""
+    asked: datetime | None = None
+    """Until when somebody asked for it. After that, and with None, it only goes on because TARS saw that somebody used
+    a lamp, see features/by_hand.py."""
 
 
 def _turn(day: EffectiveDay, until: str) -> float:
@@ -81,6 +84,7 @@ class HoldLayer(Layer):
                 saved["until"],
                 dt_util.parse_datetime(saved["end"], raise_on_error=True),
                 date.fromisoformat(saved["day"]) if saved.get("day") else None,
+                dt_util.parse_datetime(saved["asked"]) if saved.get("asked") else None,
             )
             for room, saved in (self.memory.get("hold") or {}).items()
         }
@@ -104,6 +108,13 @@ class HoldLayer(Layer):
     def is_held(self, room: str) -> bool:
         return (hold := self._holds.get(room)) is not None and dt_util.utcnow() < hold.end
 
+    def is_by_hand(self, room: str) -> bool:
+        """Whether a room is held only because somebody used a lamp, and not because somebody asked for it."""
+        if not self.is_held(room):
+            return False
+        asked = self._holds[room].asked
+        return asked is None or asked <= dt_util.utcnow()
+
     @property
     def state(self) -> str:
         return str(len(self.holds))
@@ -122,19 +133,42 @@ class HoldLayer(Layer):
                 translation_domain=DOMAIN, translation_key="unknown_room", translation_placeholders={"room": unknown[0]}
             )
         chosen = settings["house"]["hold"] if until is None else until
+        hold = self._hold(settings, chosen)
+        self._async_take(self._holds | dict.fromkeys(rooms, hold._replace(asked=hold.end)))
+
+    @callback
+    def hold_by_hand(self, room: str) -> None:
+        """Somebody used a lamp here: as long as the settings say. What somebody asked for stays as it is until its
+        end, and this only makes it longer."""
+        if (settings := self.store.settings) is None:
+            return
+        hold, old = self._hold(settings, settings["house"]["hold"]), self._holds.get(room)
+        if old is None or self.is_by_hand(room) or old.end < hold.end:
+            self._async_take(self._holds | {room: hold._replace(asked=old.asked if old else None)})
+
+    @callback
+    def release_by_hand(self, room: str) -> None:
+        """What somebody did with a lamp no longer counts. What somebody asked for does."""
+        if self.is_by_hand(room):
+            self._async_take({other: hold for other, hold in self._holds.items() if other != room})
+
+    def _hold(self, settings: Settings, chosen: str | time) -> _Hold:
         now = dt_util.utcnow()
         match chosen:
             case time():
-                hold = _Hold("time", _next_clock(chosen, now))
+                return _Hold("time", _next_clock(chosen, now))
             case "hour":
-                hold = _Hold("hour", now + timedelta(hours=1))
+                return _Hold("hour", now + timedelta(hours=1))
             case "night" | "morning":
                 holiday = self.day.mode.is_on("holiday")
-                first = _first_day(settings, holiday, chosen, now)
-                hold = _Hold(chosen, _turn_of(settings, holiday, chosen, first), first)
+                # in the night "until the night" is over in the morning, and not a whole day later
+                ends = []
+                for until in ("morning", "night") if chosen == "night" else ("morning",):
+                    first = _first_day(settings, holiday, until, now)
+                    ends.append(_Hold(until, _turn_of(settings, holiday, until, first), first))
+                return min(ends, key=lambda hold: hold.end)
             case _:
                 raise ValueError(f"unknown end of a hold: {chosen}")
-        self._async_take(self._holds | dict.fromkeys(rooms, hold))
 
     async def async_release(self, rooms: list[str] | None = None) -> None:
         """End the hold of these rooms, without rooms of all of them."""
@@ -159,7 +193,8 @@ class HoldLayer(Layer):
             if settings is None or room not in known:
                 continue
             if hold.day is not None:
-                hold = hold._replace(end=_turn_of(settings, holiday, hold.until, hold.day))
+                end = _turn_of(settings, holiday, hold.until, hold.day)
+                hold = hold._replace(end=end, asked=end if hold.asked == hold.end else hold.asked)
             if now < hold.end:
                 holds[room] = hold
         self._async_take(holds)
@@ -182,6 +217,7 @@ class HoldLayer(Layer):
                         "until": hold.until,
                         "end": hold.end.isoformat(),
                         "day": hold.day.isoformat() if hold.day else None,
+                        "asked": hold.asked.isoformat() if hold.asked else None,
                     }
                     for room, hold in holds.items()
                 },

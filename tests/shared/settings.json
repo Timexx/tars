@@ -294,6 +294,8 @@
  },
  "features": {
   "motion": true,
+  "evening": false,
+  "follow": false,
   "wake": true,
   "timer": true,
   "climate": true,
@@ -312,7 +314,46 @@
     "bathroom",
     "landing"
    ],
-   "minutes": 4
+   "minutes": 4,
+   "without": [],
+   "dark": [
+    "hallway",
+    "bathroom",
+    "landing"
+   ]
+  },
+  "evening": {
+   "on": [
+    "terrace_string_lights"
+   ],
+   "off": [
+    "terrace_string_lights"
+   ],
+   "when": "dark"
+  },
+  "follow": {
+   "lamps": [
+    "sofa_strip",
+    "tv_strip",
+    "reading_lamp",
+    "arc_lamp",
+    "living_spot_1",
+    "living_spot_2",
+    "pendant_1",
+    "pendant_2",
+    "kitchen_spot_1",
+    "kitchen_spot_2",
+    "kitchen_counter",
+    "hallway_ceiling",
+    "bedside_left",
+    "bedside_right",
+    "bedroom_ceiling",
+    "desk_lamp",
+    "study_ceiling",
+    "bathroom_mirror",
+    "landing_ceiling",
+    "terrace_wall"
+   ]
   },
   "wake": {
    "room": "bedroom",
@@ -340,9 +381,10 @@
     "sofa_strip",
     "tv_strip",
     "reading_lamp",
-    "arc_lamp",
-    "living_spot_1",
-    "living_spot_2"
+    "kitchen_spot_1",
+    "kitchen_spot_2",
+    "bedside_left",
+    "bedside_right"
    ]
   },
   "guard": {

@@ -554,11 +554,12 @@ def _contract_of_found(world: World, entry: dict[str, Any]) -> list[str]:
         if not isinstance(entry["also"], list) or not all(_text(item) for item in entry["also"]):
             wrong(f"also is not a list of names: {entry['also']!r}")
     if (match := entry.get("match")) is not None:
-        fits = match in ({"by": "motion"}, {"by": "wake"}) or (
-            set(match) - {"until"} == {"by", "phase"}
+        fits = match in ({"by": "motion"}, {"by": "wake"}, {"by": "curve"}) or (
+            set(match) - {"until", "sun"} == {"by", "phase"}
             and match["by"] == "phase"
             and match["phase"] in PHASES
             and match.get("until", "night") in PHASES
+            and match.get("sun", True) is True
         )
         if not fits:
             wrong(f"no such match: {match!r}")
@@ -858,11 +859,11 @@ async def test_valid_case(
         if expected.get("verdict") == "none":
             assert set(expected) <= {"entity", "outside", "verdict", "learned"}, expected
         if (match := expected.get("match")) is not None:
-            assert match in ({"by": "motion"}, {"by": "wake"}) or (
+            assert match in ({"by": "motion"}, {"by": "wake"}, {"by": "curve"}) or (
                 match.get("by") == "phase"
                 and match.get("phase") in PHASES
                 and match.get("until", "night") in PHASES
-                and set(match) <= {"by", "phase", "until"}
+                and set(match) <= {"by", "phase", "until", "sun"}
             ), match
         for item in expected.get("learned", []):
             shapes = LEARNED_SHAPES

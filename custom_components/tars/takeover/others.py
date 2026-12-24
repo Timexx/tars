@@ -14,8 +14,8 @@ from datetime import datetime, timedelta
 from typing import Any, Final
 
 from homeassistant.components.automation import EVENT_AUTOMATION_RELOADED
-from homeassistant.const import EVENT_CALL_SERVICE, EVENT_COMPONENT_LOADED
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.const import ATTR_ENTITY_ID, EVENT_CALL_SERVICE, EVENT_COMPONENT_LOADED, EVENT_STATE_CHANGED
+from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.start import async_at_started
@@ -95,6 +95,8 @@ class Others:
         self._past_at: float | None = None
         self._looking_back: asyncio.Task[None] | None = None
         self._names: dict[str, str] = {}
+        # what switches light and is no automation of Home Assistant, but can be on or off just the same
+        self._switches: set[str] = set()
         self._tried: dict[str, dict[str, Any]] = {}
         self._once_more: set[str] = set()
         self._by: str | None = None
@@ -102,26 +104,36 @@ class Others:
         self._again = False
         self._stops: list[CALLBACK_TYPE] = []
         self._timer: CALLBACK_TYPE | None = None
-        self._listeners: set[Callable[[], None]] = set()
+        self._listeners: dict[Callable[[], None], None] = {}
 
     # ------------------------------------------------------------------ start and stop
 
-    async def async_start(self) -> None:
+    @callback
+    def remember(self) -> None:
+        """Until all automations are loaded, what was known before the restart counts."""
         saved = self.memory.get(MEMORY) or {}
         self._tried, self._by = saved.get("tried", {}), saved.get("by")
-        # Until all automations are loaded, what was known before the restart counts.
         self.automatic.kept = set(saved.get("kept", ()))
+        self.automatic.by_hand = set(saved.get("by_hand", ()))
+
+    async def async_start(self) -> None:
+        self.remember()
         self._stops = [
             self.store.async_listen(self._soon),
             self.hass.bus.async_listen(EVENT_AUTOMATION_RELOADED, self._changed),
             self.hass.bus.async_listen(EVENT_COMPONENT_LOADED, self._changed),
+            self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._turned, event_filter=self._is_turned),
             self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._changed),
             # scripts and scenes have no event of their own when they are read again
             self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._reloaded, event_filter=_is_reload),
             async_track_time_interval(self.hass, self._time_to_look_back, LOOK_BACK, cancel_on_shutdown=True),
         ]
         await self.handover.async_start()
-        self._stops.append(async_at_started(self.hass, self._at_started))
+        self._stops.append(async_at_started(self.hass, self._first_look))
+
+    async def async_carry_on(self) -> None:
+        """Go on with what was replaced before. Later than the start, so that whoever does the work is there."""
+        self._stops.append(async_at_started(self.hass, self._carry_on))
 
     async def async_stop(self) -> None:
         while self._stops:
@@ -135,9 +147,13 @@ class Others:
                 await asyncio.wait({task})
         await self.handover.async_stop()
 
-    async def _at_started(self, hass: HomeAssistant) -> None:
+    @callback
+    def _first_look(self, hass: HomeAssistant) -> None:
         self._look_back()
         self.review()
+
+    @callback
+    def _carry_on(self, hass: HomeAssistant) -> None:
         if self.store.started and self._by:
             self.follow(self._by)
 
@@ -156,8 +172,12 @@ class Others:
 
     @callback
     def async_listen(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
-        self._listeners.add(listener)
-        return lambda: self._listeners.discard(listener)
+        self._listeners[listener] = None
+
+        def stop() -> None:
+            self._listeners.pop(listener, None)
+
+        return stop
 
     @callback
     def look(self, inventory: dict[str, Any]) -> dict[str, Any]:
@@ -217,6 +237,7 @@ class Others:
             return []
         found: list[Finding] = async_find(self.hass, settings, self._past, self._replaced())["found"]
         self._names = {each["id"]: each["name"] for each in found}
+        self._switches = {each["entity_id"] for each in found if each["entity_id"]}
         return found
 
     @callback
@@ -254,6 +275,18 @@ class Others:
         self._soon()
 
     @callback
+    def _is_turned(self, data: Mapping[str, Any]) -> bool:
+        """Somebody switched one on or off in Home Assistant. That it has run is no news."""
+        entity_id, old, new = data[ATTR_ENTITY_ID], data["old_state"], data["new_state"]
+        if (old.state if old else None) == (new.state if new else None):
+            return False
+        return entity_id.startswith("automation.") or entity_id in self._switches
+
+    @callback
+    def _turned(self, event: Event[Any]) -> None:
+        self._soon()
+
+    @callback
     def _reloaded(self, event: Event[Any]) -> None:
         self._soon()
         self.handover.compare_soon()
@@ -272,7 +305,8 @@ class Others:
     @callback
     def review(self) -> None:
         """Work out which lamps TARS must leave alone right now."""
-        if (settings := self.store.settings) is None or not self.hass.is_running:
+        # while Home Assistant is still starting, what was known counts: automations may not be loaded yet
+        if (settings := self.store.settings) is None or self.hass.state is not CoreState.running:
             return
         try:
             found = self._read()
@@ -280,12 +314,13 @@ class Others:
                 key for key, note in self.handover.notes.items() if note["phase"] == "done" and not note["on_again"]
             }
             kept = lamps_in_other_hands(settings, found, served) | self.handover.lamps_given_back()
+            by_hand = {each["entity_id"] for each in found if each["verdict"] == "hand"}
             self.blind = False
         except Exception as error:
             _LOGGER.warning("Reading what switches the light failed: %s", type(error).__name__)
-            kept, self.blind = set(settings["devices"]), True
-        if kept != self.automatic.kept:
-            self.automatic.kept = kept
+            kept, by_hand, self.blind = set(settings["devices"]), self.automatic.by_hand, True
+        if kept != self.automatic.kept or by_hand != self.automatic.by_hand:
+            self.automatic.kept, self.automatic.by_hand = kept, by_hand
             self._remember()
         self._say()
 
@@ -453,7 +488,8 @@ class Others:
                 for key, tried in self._tried.items()
                 if settings["others"].get(key, {}).get("do") == "replace" or self._is_done(key)
             }
-        self.memory.async_set(MEMORY, {"kept": sorted(self.automatic.kept), "tried": self._tried, "by": self._by})
+        saved = {"kept": sorted(self.automatic.kept), "by_hand": sorted(self.automatic.by_hand)}
+        self.memory.async_set(MEMORY, {**saved, "tried": self._tried, "by": self._by})
 
     def _is_done(self, finding_id: str) -> bool:
         note = self.handover.notes.get(finding_id)

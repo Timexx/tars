@@ -17,8 +17,7 @@ def _settings(case: dict[str, Any]) -> dict[str, Any]:
         "rooms": [{"id": room} for room in SHARED["rooms"]],
         "devices": SHARED["devices"] | case["moved"],
         "house": {"skip": case["skip"]},
-        "options": {"motion": {"rooms": case["motion"]}, "wake": {"lamps": case["wake"]}},
-        **{key: case[key] for key in ("features", "others")},
+        **{key: case[key] for key in ("features", "options", "others")},
     }
 
 

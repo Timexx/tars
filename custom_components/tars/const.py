@@ -8,7 +8,9 @@ PHASES: Final = ("early", "waking", "active", "day", "evening", "winddown", "nig
 MORNING: Final = ("early", "waking", "active", "day")
 MODES: Final = ("holiday", "away", "guests", "party")
 LEVELS: Final = ("danger", "urgent", "normal", "quiet")
-FEATURES: Final = ("motion", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound")
+FEATURES: Final = (
+    "motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound",
+)  # fmt: skip
 KINDS: Final = (
     "light", "plug", "cover", "motion", "presence", "contact", "air", "climate", "vacuum", "media", "button",
 )  # fmt: skip

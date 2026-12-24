@@ -8,15 +8,16 @@ interface has that from the states of Home Assistant.
 from __future__ import annotations
 
 from asyncio import TimerHandle
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from typing import Any
 
 import probatio as vol
 from homeassistant.auth import EVENT_USER_UPDATED
 from homeassistant.auth.models import User
-from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, EVENT_STATE_CHANGED
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -28,9 +29,14 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, MODES
-from .inventory import UNREGISTERED, async_inventory
+from .features import Feature
+from .features.guard import Guard
+from .features.timer import Timer
+from .features.wake import Wake
+from .inventory import async_inventory, matters
 from .layers.automatic import lamp_entity
 from .layers.day import moment_at
+from .rights import may, may_control
 from .runtime import Tars
 from .settings import Settings
 
@@ -43,24 +49,13 @@ MOST_PHASES = 6
 # where Memory keeps the colours of the rooms
 TONES = "tones"
 MOST_TONES = 8
-
-# a state that comes or goes may change what there is, and so may these attributes
-WATCHED = frozenset({*UNREGISTERED, "scene", "sensor"})
-SHAPE = ("friendly_name", "supported_color_modes", "device_class", "entity_id", "restored")
+# minutes
+LONGEST_TIMER = 720
 
 type Json = dict[str, Any]
 
 
 # ---------------------------------------------------------------- rights
-
-
-def may(user: User, entity_id: str, policy: str = POLICY_READ) -> bool:
-    return user.is_admin or user.permissions.check_entity(entity_id, policy)
-
-
-def may_control(user: User, entity_ids: Iterable[str]) -> bool:
-    """Whether this person may control at least one of these. Administrators may in any case."""
-    return user.is_admin or any(may(user, entity_id, POLICY_CONTROL) for entity_id in entity_ids)
 
 
 @callback
@@ -108,6 +103,12 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "light": None,
         "why": {},
         "messages": [],
+        "timers": {},
+        "wake": None,
+        "air": {},
+        "band": None,
+        "away": None,
+        "guard": None,
     }
     if tars is None or (settings := tars.store.settings) is None:
         return home
@@ -125,6 +126,8 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "light": {"level": glow.level, "kelvin": glow.kelvin} if glow else None,
         "why": {device["id"]: why for device in devices if (why := tars.automatic.why(device["id"]))},
     }
+    for feature in tars.features.values():
+        home |= feature.shown(partial(may, user))
     # messages belong to the home, not to one device: who may see nothing of it gets none
     if user.is_admin or devices or user.permissions.access_all_entities(POLICY_READ):
         home["messages"] = [
@@ -140,6 +143,7 @@ def _is_lamp(device: Mapping[str, Any], placed: Mapping[str, Any]) -> bool:
 def _devices(settings: Settings, found: Json, user: User) -> list[Json]:
     """The devices of the settings that are there, that are not hidden and that this person may see."""
     rooms = {room["id"] for room in settings["rooms"]}
+    timed = settings["options"]["timer"]["devices"] if settings["features"]["timer"] else ()
     devices: list[Json] = []
     for device in found["devices"]:
         placed = settings["devices"].get(device["id"])
@@ -154,6 +158,8 @@ def _devices(settings: Settings, found: Json, user: User) -> list[Json]:
         }
         if placed.get("room") in rooms:
             shown["room"] = placed["room"]
+        if device["id"] in timed and not shown["light"]:
+            shown["timer"] = True
         if can := device.get("can"):
             shown["can"] = can
         if segments := [entity_id for entity_id in device.get("segments", ()) if may(user, entity_id)]:
@@ -168,6 +174,7 @@ def _rooms(
     scenes = _scenes(hass, settings, found)
     holds = tars.hold.holds
     tones = tars.memory.get(TONES) or {}
+    by_itself = tars.rooms()
     rooms: list[Json] = []
     for room in settings["rooms"]:
         here = {device["id"] for device in devices if device.get("room") == room["id"]}
@@ -186,7 +193,7 @@ def _rooms(
                 for scene, lamps in scenes.get(room["id"], ())
                 if may(user, scene["id"]) and (not lamps or any(may(user, lamp) for lamp in lamps))
             ],
-            "automatic": _switches_by_itself(tars, settings, room["id"]),
+            "automatic": room["id"] in by_itself,
             "tones": tones.get(room["id"], []),
         }
         if floor := room.get("floor"):
@@ -195,15 +202,6 @@ def _rooms(
             shown["hold"] = dt_util.as_local(end).isoformat()
         rooms.append(shown)
     return rooms
-
-
-def _switches_by_itself(tars: Tars, settings: Settings, room: str) -> bool:
-    """Whether TARS can switch lamps in this room on its own. A feature that learns to do so adds itself here."""
-    features, options = settings["features"], settings["options"]
-    return bool(tars.others.functions) and (
-        (features["motion"] and room in options["motion"]["rooms"])
-        or (features["wake"] and options["wake"].get("room") == room)
-    )
 
 
 def _modes(tars: Tars, hass: HomeAssistant, settings: Settings, user: User) -> Json:
@@ -339,17 +337,6 @@ class _Page:
     shown: Json | None = None
 
 
-@callback
-def _matters(data: Mapping[str, Any]) -> bool:
-    """Whether a new state may change the document. A lamp going on does not."""
-    if data["entity_id"].partition(".")[0] not in WATCHED:
-        return False
-    old, new = data["old_state"], data["new_state"]
-    if old is None or new is None:
-        return True
-    return any(old.attributes.get(key) != new.attributes.get(key) for key in SHAPE)
-
-
 class Watch:
     """One pair of eyes for all open pages, so ten tablets don't read the home ten times.
 
@@ -439,10 +426,11 @@ class Watch:
                 EVENT_CORE_CONFIG_UPDATE,
             )
         ]
-        self._stops.append(bus.async_listen(EVENT_STATE_CHANGED, self._home_changed, event_filter=_matters))
+        self._stops.append(bus.async_listen(EVENT_STATE_CHANGED, self._home_changed, event_filter=matters))
         self._stops.append(bus.async_listen(EVENT_USER_UPDATED, self.changed))
         if tars := self.tars:
             sources = (tars.store, tars.mode, tars.day, tars.hold, tars.automatic, tars.messages, tars.others)
+            sources += tuple(tars.features.values())
             self._stops += [source.async_listen(self.changed) for source in sources]
 
     @callback
@@ -543,7 +531,68 @@ async def ws_dismiss(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 
 
 @callback
+def _feature[F: Feature](tars: Tars, kind: type[F]) -> F | None:
+    """One of the things TARS does by itself, if it is switched on."""
+    feature = tars.features.get(kind.key)
+    return feature if isinstance(feature, kind) and feature.active else None
+
+
+@callback
+def _answer(connection: websocket_api.ActiveConnection, msg: dict[str, Any], done: bool) -> None:
+    if done:
+        connection.send_result(msg["id"])
+    else:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "There is no such thing right now")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{HOME}/timer",
+        vol.Required("device"): vol.All(str, vol.Length(min=1, max=255)),
+        vol.Required("minutes"): vol.Any(None, vol.All(_count, vol.Range(min=1, max=LONGEST_TIMER))),
+    }
+)
+@callback
+def ws_timer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """When a device goes off by itself. Whoever may switch it may say so."""
+    tars = _running(hass)
+    timer, entity_id = _feature(tars, Timer), tars.things.entity(msg["device"])
+    if timer is None or entity_id is None or not may(connection.user, entity_id):
+        _answer(connection, msg, False)  # not even whether there is such a device
+        return
+    if not may_control(connection.user, [entity_id]):
+        raise Unauthorized
+    _answer(connection, msg, timer.set(msg["device"], msg["minutes"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{HOME}/wake", vol.Required("skip"): bool})
+@callback
+def ws_wake(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Sleep in once."""
+    tars = _running(hass)
+    if (wake := _feature(tars, Wake)) is None:
+        _answer(connection, msg, False)
+        return
+    lamps = [entity_id for lamp in wake.options["lamps"] if (entity_id := tars.things.entity(lamp))]
+    if not may_control(connection.user, lamps):
+        raise Unauthorized
+    _answer(connection, msg, wake.leave_out(msg["skip"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{HOME}/guard", vol.Required("do"): vol.In(("good", "empty"))})
+@callback
+def ws_guard(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """All is well, or only empty the list. For whoever may end `away`, because that would do the same."""
+    tars = _running(hass)
+    switch = er.async_get(hass).async_get_entity_id("switch", DOMAIN, "away")
+    if not may_control(connection.user, [switch] if switch else []):
+        raise Unauthorized
+    guard = _feature(tars, Guard)
+    _answer(connection, msg, guard is not None and (guard.all_good() if msg["do"] == "good" else guard.empty()))
+
+
+@callback
 def async_register(hass: HomeAssistant) -> None:
     hass.data[DATA] = Watch(hass)
-    for command in (ws_home, ws_tones, ws_dismiss):
+    for command in (ws_home, ws_tones, ws_dismiss, ws_timer, ws_wake, ws_guard):
         websocket_api.async_register_command(hass, command)

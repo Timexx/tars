@@ -12,7 +12,8 @@ from homeassistant.exceptions import ServiceValidationError, Unauthorized, Unkno
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN, HOLDS, LEVELS, SERVICE_HOLD, SERVICE_NOTIFY, SERVICE_RELEASE
-from .home import entities_of, lamps_in, may_control
+from .home import entities_of, lamps_in
+from .rights import may_control
 from .runtime import Tars
 
 ROOMS = vol.All(cv.ensure_list, [cv.string])

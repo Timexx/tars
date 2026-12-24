@@ -18,7 +18,7 @@ class Layer:
         self.hass = hass
         self.store = store
         self.memory = memory
-        self._listeners: set[Callable[[], None]] = set()
+        self._listeners: dict[Callable[[], None], None] = {}
 
     async def async_start(self) -> None:
         """Begin. `store.settings` may still be None, and may change at any time."""
@@ -38,8 +38,12 @@ class Layer:
     @callback
     def async_listen(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Call after every change of the answer. Returns how to stop."""
-        self._listeners.add(listener)
-        return lambda: self._listeners.discard(listener)
+        self._listeners[listener] = None
+
+        def stop() -> None:
+            self._listeners.pop(listener, None)
+
+        return stop
 
     @callback
     def async_tell(self) -> None:

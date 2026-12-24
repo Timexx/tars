@@ -10,6 +10,7 @@ import { deviceSub } from "./device";
 import "./dock";
 import { drag, stepOf } from "./drag";
 import { dimmer, grid, hm, percent, tiles, whole } from "./parts";
+import { wakeRow, wakeStyle } from "./watch";
 
 const MOODS: [RegExp, IconName][] = [
   [/nacht|night|schlaf|sleep/i, "night"], [/les|read/i, "read"], [/film|movie|kino|tv/i, "film"], [/party|feier/i, "party"], [/morgen|morning|sonnenauf|sunrise|wake|aufwach/i, "early"],
@@ -83,14 +84,15 @@ export class TarsRoom extends LitElement {
     const dock = live.some((l) => l.now.dims || l.now.colored || l.now.whites), mean = dims.reduce((a, l) => a + l.now.level, 0) / (dims.length || 1), others = roomDevices(home, r.id).filter((d) => !d.light && d.kind !== "cover" && d.kind !== "button"), covers = roomDevices(home, r.id).filter((d) => d.kind === "cover");
     const groups = r.groups.map((g) => ({ name: g.name, lamps: lamps.filter((l) => g.devices.includes(l.d.id)) })).filter((g) => g.lamps.length), seen = new Set<string>(), parts = groups.map((g) => ({ ...g, lamps: g.lamps.filter((l) => !seen.has(l.d.id) && seen.add(l.d.id)) })).filter((g) => g.lamps.length), rest = lamps.filter((l) => !seen.has(l.d.id));
     const block = (name: string | undefined, list: typeof lamps) => { const ids = list.filter((l) => l.now.reach).map((l) => l.d.id), all = ids.length > 0 && ids.every((id) => this._marked.includes(id)); return html`<div class="part">${name ? dock ? html`<button class="gn" aria-pressed=${all} aria-label=${t("lamp.markall", name)} @click=${() => this.mark(ids)}>${name}<span class="tick">${all ? icon("check", 16) : nothing}</span></button>` : html`<h3 class="gn">${name}</h3>` : nothing}<div class="lamps">${list.map((l) => this.tile(l.d, l.now, mean, dock))}</div></div>`; };
-    return html`<div class="wrap cascade ${this._marked.length ? "marking" : ""}">${this.scenes()}
+    const wakes = home.wake?.room === r.id ? wakeRow(this.ctx, true) : nothing;
+    return html`<div class="wrap cascade ${this._marked.length ? "marking" : ""}">${home.wake?.now ? wakes : nothing}${this.scenes()}
       ${lamps.length ? html`<section><div class="top2"><h2 class="lab">${t("room.lamps")}</h2><span class="lab num">${t("room.lamps.sub", on.length, lamps.length)}</span></div><div class="parts ${parts.length + (rest.length ? 1 : 0) > 1 ? "two" : ""}">${parts.map((g) => block(g.name, g.lamps))}${rest.length ? block(parts.length ? t("room.others") : undefined, rest) : nothing}</div></section>` : nothing}
       ${covers.length ? html`<section><h2 class="lab">${t("room.covers")}</h2><div class="grid">${covers.map((d) => html`<tars-cover .ctx=${this.ctx} .device=${d.id}></tars-cover>`)}</div></section>` : nothing}
       ${others.length ? html`<section><h2 class="lab">${t("room.also")}</h2><div class="grid">${others.map((d) => { const e = states[d.entities.main]; return html`<button class="r ${d.kind !== "contact" && there(e) && ["on", "playing", "cooling", "heating", "cool", "heat", "cleaning"].includes(e.state) && ["plug", "media", "climate", "vacuum"].includes(d.kind) ? "on" : ""}" @click=${() => this.ctx.show(d.id)}><span class="disc">${icon(d.kind as IconName)}</span><span class="t"><b>${d.name}</b><small>${there(e) || d.kind === "button" ? deviceSub(this.ctx, d.id, false) : t("room.gone")}</small></span>${icon("chevron", 20)}</button>`; })}</div></section>` : nothing}
-      ${this.automatic()}</div>
+      ${home.wake?.now ? nothing : wakes}${this.automatic()}</div>
       ${dock ? html`<div class="foot"><tars-dock .ctx=${this.ctx} .room=${r} .marked=${this._marked} @done=${() => (this._marked = [])}></tars-dock></div>` : nothing}`;
   }
-  static styles = [style, grid, tiles, motion, css`
+  static styles = [style, grid, tiles, motion, wakeStyle, css`
     :host { display: flex; flex-direction: column; flex: 1; } .wrap { flex: 1; display: grid; gap: 26px; align-content: start; padding-bottom: 24px; } section > .lab { margin-bottom: 12px; } .top2 { margin-bottom: 2px; }
     .sc { min-width: 0; } .scenes { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(var(--side, 20px) * -1); padding: 2px var(--side, 20px); scroll-padding: var(--side, 20px); } .scenes::-webkit-scrollbar { display: none; } .scenes.all { flex-wrap: wrap; overflow: visible; } .scenes .chip { min-height: 48px; border-radius: 24px; padding: 6px 18px 6px 14px; line-height: 1.15; background: var(--card); box-shadow: var(--edge); } .chip small { display: block; font-size: 12px; opacity: .7; } .chip[aria-pressed="true"] { background: var(--text); } .more { color: var(--dim); }
     .parts { display: grid; gap: 20px; } .part { display: grid; gap: 10px; align-content: start; } .gn { display: flex; align-items: center; gap: 8px; min-height: 30px; font-weight: 500; position: relative; width: fit-content; } button.gn::before { content: ""; position: absolute; inset: -8px -10px; }

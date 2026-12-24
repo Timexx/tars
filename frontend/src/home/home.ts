@@ -136,7 +136,7 @@ export class TarsHome extends LitElement {
     const hot = hotOf(home);
     const count = t(n === 1 ? "home.light.1" : n ? "home.light.n" : "home.light.0", n), light = lit.length === 1 ? t("home.light.room", count, lit[0].r.name) : lit.length ? t("home.light.rooms", count, lit.length) : count;
     const empty = states["zone.home"]?.state === "0", say = hot ? hot.title || hot.message : mode === "away" ? t("home.away") : t(h < 5 || h >= 22 ? "home.night" : h < 11 ? "home.morning" : h < 17 ? "home.day" : "home.evening");
-    const line = hot?.title ? hot.message : mode === "away" && !n ? t("home.away.sub") : `${light}${empty ? ` · ${t("home.nobody")}` : ""}`;
+    const line = hot?.title ? hot.message : mode === "away" && !n ? t(home.guard ? "home.away.sub" : "home.away.bye") : `${light}${empty ? ` · ${t("home.nobody")}` : ""}`;
     const day = now.toLocaleDateString(lang === "de" ? "de-DE" : "en-GB", { weekday: "long", day: "numeric", month: "long" }), modes = Object.keys(home.modes).length > 0, extra = (["guests", "party"] as const).filter((m) => home.modes[m]?.on);
     const lamps = home.rooms.flatMap((r) => lampsOf(home, r.id));
     return html`<div class="lead2 cascade"><p class="eye num">${this.wide ? hm(now, lang) : day}</p><h1 class=${say.length > 42 ? "long" : ""} tabindex="-1">${this.swap(say)}</h1><p class="line">${this.swap(line)}</p>

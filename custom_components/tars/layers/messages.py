@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -22,8 +23,19 @@ _LOGGER = logging.getLogger(__name__)
 
 MEMORY = "messages"
 KEPT = 50
+# tag -> persons with such a message on their phone, also after the list here has forgotten it
+ON_PHONES = "messages_on_phones"
 # seconds a phone gets before TARS gives up on it
 PHONE_LIMIT = 10
+# what a message with buttons opens
+PAGE = "/tars"
+# what the companion apps take as "remove the message with this tag"
+CLEAR = "clear_notification"
+
+# what a button sends back as the action of the event mobile_app_notification_action, and what is written on it
+type Buttons = Sequence[tuple[str, str]]
+# level, quiet hours, title, message, tag, buttons
+type Content = tuple[str, bool, str | None, str, str | None, Buttons]
 
 
 def is_quiet(quiet: dict[str, int], now: datetime) -> bool:
@@ -36,7 +48,13 @@ def is_quiet(quiet: dict[str, int], now: datetime) -> bool:
 
 
 def payload(
-    level: str, quiet: bool, platform: Platform, title: str | None, message: str, tag: str | None
+    level: str,
+    quiet: bool,
+    platform: Platform,
+    title: str | None,
+    message: str,
+    tag: str | None,
+    buttons: Buttons = (),
 ) -> dict[str, Any]:
     """What goes to a notify action of the Home Assistant companion app. `quiet`: the quiet hours are on."""
     silent = level == "quiet" or (level == "normal" and quiet)
@@ -60,6 +78,15 @@ def payload(
             data |= {"channel": "TARS: Quiet hours", "importance": "low"}
         else:
             data |= {"channel": "TARS: Messages", "importance": "default"}
+    if buttons and platform == "ios":
+        data["url"] = PAGE
+        data["actions"] = [
+            {"action": action, "title": label, "authenticationRequired": True} for action, label in buttons
+        ]
+    elif buttons and platform == "android":
+        # A button there works on a locked phone as well, whoever holds it. So they open TARS, which asks to unlock.
+        data["clickAction"] = PAGE
+        data["actions"] = [{"action": "URI", "title": label, "uri": PAGE} for _, label in buttons]
     result: dict[str, Any] = {"message": message}
     if title:
         result["title"] = title
@@ -87,6 +114,7 @@ class MessagesLayer(Layer):
         title: str | None = None,
         people: list[str] | None = None,
         tag: str | None = None,
+        buttons: Buttons = (),
     ) -> dict[str, list[str]]:
         """Keep the message and send it. Returns which persons were reached and which were not."""
         if (settings := self.store.settings) is None:
@@ -107,13 +135,16 @@ class MessagesLayer(Layer):
             "tag": tag,
             "at": dt_util.utcnow().isoformat(),
             "failed": [],
+            "sent": [],
         }
         self._keep(item)
         if level == "quiet":
             return {"sent": [], "failed": []}
 
         quiet = is_quiet(settings["messages"]["quiet"], dt_util.now())
-        content = (level, quiet, title, message, tag)
+        content = (level, quiet, title, message, tag, buttons)
+        # before it is sent: it may be over while the slowest phone has not answered yet
+        self._on_phones(tag, wanted)
         sent, failed = await self._async_send({person: phones_of(self.hass, person) for person in wanted}, content)
         if level == "danger" and not sent:
             # danger has to reach somebody: everybody else who has a phone
@@ -122,13 +153,40 @@ class MessagesLayer(Layer):
                 for person in self._everybody()
                 if person not in wanted and (phones := phones_of(self.hass, person))
             }
+            self._on_phones(tag, others)
             sent, more = await self._async_send(others, content)
             failed += more
             if not sent:
                 persistent_notification.async_create(self.hass, message, title or "TARS", _note_id(item["id"]))
-        if failed:
-            self._note_failed(item["id"], failed)
+        if sent or failed:
+            self._note(item["id"], sent, failed)
         return {"sent": sent, "failed": failed}
+
+    async def async_clear(self, tag: str) -> None:
+        """It is over: take the messages with this tag away, in TARS and from the phones."""
+        items = self.items
+        if gone := [item for item in items if item["tag"] == tag]:
+            for item in gone:
+                persistent_notification.async_dismiss(self.hass, _note_id(item["id"]))
+            self.memory.async_set(MEMORY, [item for item in items if item["tag"] != tag])
+            self.async_tell()
+        on_phones: dict[str, list[str]] = self.memory.get(ON_PHONES, {})
+        if people := on_phones.pop(tag, None):
+            self.memory.async_set(ON_PHONES, on_phones)
+            await self._async_send(
+                {person: phones_of(self.hass, person) for person in people}, ("quiet", False, None, CLEAR, tag, ())
+            )
+
+    @callback
+    def _on_phones(self, tag: str | None, people: Iterable[str]) -> None:
+        """Remember who gets a message with this tag, to be able to take it away again."""
+        if not tag or not (people := list(people)):
+            return
+        known: dict[str, list[str]] = self.memory.get(ON_PHONES, {})
+        known[tag] = list(dict.fromkeys([*known.pop(tag, ()), *people]))
+        while len(known) > 2 * KEPT:
+            del known[next(iter(known))]
+        self.memory.async_set(ON_PHONES, known)
 
     async def async_dismiss(self, message_id: str) -> None:
         items = self.items
@@ -151,12 +209,12 @@ class MessagesLayer(Layer):
         self.async_tell()
 
     @callback
-    def _note_failed(self, message_id: str, failed: list[str]) -> None:
+    def _note(self, message_id: str, sent: list[str], failed: list[str]) -> None:
         # read again: other messages may have come while this one was being sent
         items = self.items
         for item in items:
             if item["id"] == message_id:
-                item["failed"] = failed
+                item["failed"], item["sent"] = failed, sent
                 self.memory.async_set(MEMORY, items)
                 self.async_tell()
 
@@ -184,9 +242,7 @@ class MessagesLayer(Layer):
         others = (self._person(entity_id) for entity_id in self.hass.states.async_entity_ids("person"))
         return list(dict.fromkeys([*chosen, *others]))
 
-    async def _async_send(
-        self, people: dict[str, list[Phone]], content: tuple[str, bool, str | None, str, str | None]
-    ) -> tuple[list[str], list[str]]:
+    async def _async_send(self, people: dict[str, list[Phone]], content: Content) -> tuple[list[str], list[str]]:
         """Send to all phones at once. A person is reached if one of their phones took it."""
         phones = {phone.service: phone for owned in people.values() for phone in owned}
         results = await asyncio.gather(*(self._async_send_to(phone, content) for phone in phones.values()))
@@ -196,13 +252,14 @@ class MessagesLayer(Layer):
         sent = [person for person, owned in people.items() if any(phone.service in reached for phone in owned)]
         return sent, [person for person in people if person not in sent]
 
-    async def _async_send_to(self, phone: Phone, content: tuple[str, bool, str | None, str, str | None]) -> bool:
-        level, quiet, title, message, tag = content
+    async def _async_send_to(self, phone: Phone, content: Content) -> bool:
+        level, quiet, title, message, tag, buttons = content
+        what = payload(level, quiet, phone.platform, title, message, tag, buttons)
+        if message == CLEAR:
+            what = {"message": CLEAR, "data": {"tag": tag}}
         try:
             async with asyncio.timeout(PHONE_LIMIT):
-                await self.hass.services.async_call(
-                    "notify", phone.service, payload(level, quiet, phone.platform, title, message, tag), blocking=True
-                )
+                await self.hass.services.async_call("notify", phone.service, what, blocking=True)
         except Exception as error:  # whatever one phone raises must not stop the others
             _LOGGER.warning("A phone could not be reached: %s", type(error).__name__)
             return False

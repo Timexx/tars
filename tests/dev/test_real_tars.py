@@ -11,6 +11,7 @@ import asyncio
 import json
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -228,6 +229,7 @@ def test_the_home_is_for_everybody(home):
     assert (first["started"], first["admin"], first["language"]) == (True, False, "en")
     assert set(first) == {
         "name", "language", "started", "admin", "floors", "rooms", "devices", "modes", "day", "light", "why", "messages",
+        "timers", "wake", "air", "band", "away", "guard",
     }  # fmt: skip
     assert [room["name"] for room in first["rooms"]] == [room["name"] for room in SUGGESTED["rooms"]]
     assert [scene["id"] for scene in first["rooms"][0]["scenes"]] == ["scene.movie"]
@@ -330,10 +332,41 @@ def test_what_already_switches_the_light(home):
     def standing(entity_id: str) -> dict | None:
         return home.ask({"type": "tars/get"})[0]["others"].get(found[entity_id]["id"])
 
-    # TARS has no light on motion yet, so it can't take over: the old one stays on, and that is said
+    # evening light is not switched on, so nobody would do it: the yes waits, and the old one stays on
+    decide("replace", late)
+    time.sleep(2)
+    assert (standing(late), home.state(late)["state"]) == (None, "on")
+
+    # light on motion is: TARS switches the old one off, but never one with a siren, and then does it itself
+    for built_in in ("automation.hallway_light",):
+        home.call("automation.turn_off", {"entity_id": built_in})
     decide("replace", light, siren)
-    wait_for(lambda: standing(light) == {"now": "failed", "problem": "not_served"})
-    assert (home.state(light)["state"], home.state(siren)["state"]) == ("on", "on")
+    wait_for(lambda: standing(light) == {"now": "replaced"})
+    assert (home.state(light)["state"], home.state(siren)["state"]) == ("off", "on")
+    home.call("automation.turn_off", {"entity_id": siren})
+    home.call("tars.release", {})
+    home.call("light.turn_off", {"entity_id": "light.hallway_ceiling"})
+    time.sleep(3)  # until TARS has looked what this was, and has let go of the dark room
+    home.call("tars.release", {})
+    # the late one still switches the same lamp, so TARS stays out: one lamp never has two automatic masters
+    home.call("demo_home.set", {"device": "hallway_motion", "motion": True, "lux": 3})
+    time.sleep(2)
+    assert home.state("light.hallway_ceiling")["state"] == "off"
+    home.call("demo_home.set", {"device": "hallway_motion", "motion": False})
+    home.call("automation.turn_off", {"entity_id": late})
+    time.sleep(3)  # until TARS has looked who is in charge now
+    home.call("demo_home.set", {"device": "hallway_motion", "motion": True, "lux": 3})
+    home.wait_state("light.hallway_ceiling", "on")
+    told = home.listen()[0]
+    hall = next(each for each in told["devices"] if each["entities"]["main"] == "light.hallway_ceiling")
+    assert told["why"][hall["id"]]["reason"] == "motion"
+    assert next(room for room in told["rooms"] if room["id"] == hall["room"])["automatic"] is True
+    home.call("demo_home.set", {"device": "hallway_motion", "motion": False})
+    home.call("automation.turn_on", {"entity_id": [siren, late]})
+    # a change of mind: the old one is back, and TARS leaves the lamp to it
+    decide("keep", light)
+    wait_for(lambda: home.state(light)["state"] == "on")
+
     # the person says a second time that nobody has to do it
     decide("replace", late, alone=True)
     home.ask({"type": "tars/save", **_left_out(home, "evening")})

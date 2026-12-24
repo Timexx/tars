@@ -12,7 +12,9 @@ import { motion } from "../ui/motion";
 import { style } from "../ui/style";
 import type { Ctx } from "./ctx";
 import { drag } from "./drag";
+import { band, bandStyle } from "./band";
 import { hm, percent } from "./parts";
+import "./timer";
 
 export const num = (lang: Lang, v: number, digits = 1) => new Intl.NumberFormat(lang, { maximumFractionDigits: digits }).format(v);
 export const degrees = (lang: Lang, v: number) => `${num(lang, v)}°`;
@@ -213,6 +215,9 @@ export function deviceSub(ctx: Ctx, device: string, withRoom = true): string {
   } else if (d.kind === "button") {
     detail = Number.isNaN(Date.parse(s)) ? "" : ctx.t("dev.sub.button", when(ctx, s));
   } else detail = stateWords(ctx, d);
+  const end = ctx.home.timers[d.id];
+  // the most important thing about something that goes off soon
+  if (end && !gone(e)) { const off = ctx.t("timer.off", hm(end, ctx.lang)); detail = off.charAt(0).toLocaleLowerCase(ctx.lang) + off.slice(1); }
   const room = withRoom ? roomNamed(ctx.home, d.room) : "";
   // standing alone it begins the line
   return room ? [room, detail].filter(Boolean).join(" · ") : detail.charAt(0).toLocaleUpperCase(ctx.lang) + detail.slice(1);
@@ -231,7 +236,8 @@ const HVAC = ["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"];
 /** what TARS can say about why, by the feature that switched */
 const WHY: Record<string, Key> = {
   "motion.on": "dev.why.motion.on", "motion.off": "dev.why.motion.off", "wake.on": "dev.why.wake", "timer.off": "dev.why.timer",
-  "simulation.on": "dev.why.simulation", "simulation.off": "dev.why.simulation", "guard.on": "dev.why.guard",
+  "evening.on": "dev.why.evening.on", "night.off": "dev.why.evening.off", "away.off": "dev.why.away",
+  "simulation.on": "dev.why.simulation", "simulation.off": "dev.why.simulation",
 };
 
 /** What lamps call their effects, in words. Names nobody knows stay as they are, only written like a name. */
@@ -277,11 +283,16 @@ export class TarsDevice extends LitElement {
     const e = this.ctx.states[d.entities.main], left = numberOf(this.ctx.states[d.entities.battery ?? ""]) ?? real(e?.attributes.battery_level);
     return left === undefined ? nothing : this.fact(this.ctx.t("dev.battery"), left <= LOW ? html`<span class="pill amber">${percent(Math.round(left))}</span>` : percent(Math.round(left)));
   }
+  /** What a whole day in this room was like, where TARS watches the air. */
+  private day(d: HomeDevice) {
+    const { t, home } = this.ctx, air = d.room && d.entities.humidity ? home.air[d.room] : undefined;
+    return air?.mean === undefined || !home.band ? nothing : html`<div>${band(home.band, air)}<p class="note">${t("air.mean", percent(Math.round(air.mean)), home.band.from, percent(home.band.to))}</p></div>`;
+  }
   private measured(d: HomeDevice, lines: Lines) {
     const { t, lang, states } = this.ctx, at = (role: "temperature" | "humidity" | "lux") => numberOf(states[d.entities[role] ?? ""]);
     const h = at("humidity"), damp = h === undefined ? "" : Math.round(h) >= 65 ? ` · ${t("climate.humid")}` : Math.round(h) < 35 ? ` · ${t("climate.dry")}` : "";
     return html`${this.value(t("dev.temperature"), at("temperature"), lines.temperature, (v) => degrees(lang, v), 2)}
-      ${this.value(t("dev.humidity"), h, lines.humidity, (v) => percent(Math.round(v)), 10, damp)}
+      ${this.value(t("dev.humidity"), h, lines.humidity, (v) => percent(Math.round(v)), 10, damp)}${this.day(d)}
       ${this.value(t("dev.lux"), at("lux"), lines.lux, (v) => lux(lang, v), 20)}`;
   }
   private chips(label: string, list: string[], current: unknown, name: (x: string) => string, pick: (x: string) => void) {
@@ -345,9 +356,9 @@ export class TarsDevice extends LitElement {
   }
   render() {
     const d = deviceOf(this.ctx.home, this.device);
-    return d ? this.content(d) : nothing;
+    return d ? html`${this.content(d)}${d.timer && !gone(this.ctx.states[d.entities.main]) ? html`<tars-timer .ctx=${this.ctx} .device=${d}></tars-timer>` : nothing}` : nothing;
   }
-  static styles = [style, controls, acts, motion, css`
+  static styles = [style, controls, acts, motion, bandStyle, css`
     :host > * { animation: come .5s var(--out) backwards; } :host > :nth-child(2) { animation-delay: 50ms; } :host > :nth-child(n + 3) { animation-delay: 95ms; }
     :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
     .huge { font-size: 60px; } .target .round { width: 54px; height: 54px; }

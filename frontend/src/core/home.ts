@@ -12,6 +12,8 @@ export interface HomeDevice {
   /** a lamp, or a socket with a lamp in it */
   light: boolean;
   can?: Can;
+  /** may go off by itself after a while */
+  timer?: boolean;
   entities: { main: string; power?: string; battery?: string; temperature?: string; humidity?: string; lux?: string; occupancy?: string };
   /** the lights of a strip with several colours, in order */
   segments?: string[];
@@ -57,7 +59,21 @@ export interface Home {
   /** why a lamp is on or off, only as long as nobody touched it since */
   why: Record<string, { reason: string; on: boolean; at: string }>;
   messages: HomeMessage[];
+  /** when a device goes off by itself, by device */
+  timers: Record<string, string>;
+  /** the next waking light. `at`: when it is fully bright · `skip`: it is left out once · `now`: it is getting brighter */
+  wake: { room: string; at: string; skip: boolean; now: boolean } | null;
+  /** rooms in which TARS watches the air: the mean of a day, and what is wrong with it */
+  air: Record<string, { mean?: number; bad?: "damp" | "dry"; since?: string }>;
+  /** good air, in percent of humidity */
+  band: { from: number; to: number } | null;
+  /** while everybody is away. `gone`: they have really left · `simulation`: when there is light in between */
+  away: { gone: boolean; since: string; simulation?: { from: string; until: string } } | null;
+  /** who watches over the house, and what has moved, the newest first */
+  guard: { state: "waiting" | "watching"; since: string; seen: HomeSight[] } | null;
 }
+/** Something moved or opened while everybody was away. */
+export interface HomeSight { id: string; device: string; name: string; room?: string; at: string; until: string }
 
 export const roomDevices = (home: Home, room: string) => home.devices.filter((d) => d.room === room);
 export const lampsOf = (home: Home, room: string) => home.devices.filter((d) => d.light && d.room === room);

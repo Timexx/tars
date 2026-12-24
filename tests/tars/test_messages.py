@@ -110,7 +110,14 @@ async def test_message_without_a_phone_stays_in_tars(hass: HomeAssistant, home: 
     [item] = home.layer.items
     assert datetime.fromisoformat(item.pop("at")) == clock.now
     assert item.pop("id")
-    assert item == {"level": "quiet", "title": "Door", "message": "Battery is low", "tag": "battery", "failed": []}
+    assert item == {
+        "level": "quiet",
+        "title": "Door",
+        "message": "Battery is low",
+        "tag": "battery",
+        "failed": [],
+        "sent": [],
+    }
     assert home.layer.state == "1" and home.layer.attributes == {}
     assert notes(hass) == {}
 
@@ -424,3 +431,120 @@ async def test_log_holds_no_content(home: Home, caplog: pytest.LogCaptureFixture
     ours = [record.getMessage() for record in caplog.records if record.name.startswith("custom_components.tars")]
     assert ours
     assert not any(word in line for line in ours for word in ("Secret", "secret", "sam", "person."))
+
+
+# ------------------------------------------------------------------ buttons
+
+
+BUTTONS = [("TARS_OFF_7", "Switch off"), ("TARS_GOOD_7", "All good")]
+
+
+def test_buttons_on_each_kind_of_phone() -> None:
+    assert payload("urgent", False, "ios", None, "Text", "guard", BUTTONS) == {
+        "message": "Text",
+        "data": {
+            "tag": "guard",
+            "push": {"interruption-level": "time-sensitive"},
+            "url": "/tars",
+            "actions": [
+                {"action": "TARS_OFF_7", "title": "Switch off", "authenticationRequired": True},
+                {"action": "TARS_GOOD_7", "title": "All good", "authenticationRequired": True},
+            ],
+        },
+    }
+    assert payload("normal", False, "android", "Title", "Text", None, BUTTONS) == {
+        "message": "Text",
+        "title": "Title",
+        "data": {
+            **NORMAL,
+            "clickAction": "/tars",
+            "actions": [
+                {"action": "URI", "title": "Switch off", "uri": "/tars"},
+                {"action": "URI", "title": "All good", "uri": "/tars"},
+            ],
+        },
+    }
+    assert payload("urgent", False, "other", None, "Text", None, BUTTONS) == {"message": "Text"}
+    assert payload("normal", False, "ios", None, "Text", None, []) == {"message": "Text"}
+
+
+# ------------------------------------------------------------------ taking a message away
+
+
+def cleared(home: Home) -> list[str]:
+    return sorted(phone for phone, data in home.phones.arrived if data["message"] == "clear_notification")
+
+
+async def test_clear_reaches_only_those_who_may_have_got_it(hass: HomeAssistant, home: Home) -> None:
+    home.phones.person("alex")
+    home.phones.failing = {"sam"}
+    await home.notify("urgent", tag="window")
+    await home.notify("quiet", "Something else", tag="other")
+    home.phones.failing = set()
+    home.phones.arrived.clear()
+
+    await home.layer.async_clear("window")
+
+    # sam as well: a phone that did not answer in time may have it all the same
+    clear = {"message": "clear_notification", "data": {"tag": "window"}}
+    assert sorted(home.phones.arrived, key=lambda each: each[0]) == [("robin", clear), ("sam", clear)]
+    assert [item["tag"] for item in home.layer.items] == ["other"]
+    home.phones.arrived.clear()
+    await home.layer.async_clear("window")
+    await home.layer.async_clear("never was")
+    assert home.phones.arrived == [] and len(home.layer.items) == 1
+
+
+async def test_clear_after_a_restart(hass: HomeAssistant, home: Home, clock) -> None:
+    await home.notify("normal", tag="washer")
+    await clock.on(seconds=2)
+    memory = Memory(hass)
+    await memory.async_load()
+    fresh = MessagesLayer(hass, home.store, memory)
+    home.phones.arrived.clear()
+
+    await fresh.async_clear("washer")
+
+    assert cleared(home) == ["sam"] and fresh.items == []
+
+
+@pytest.mark.parametrize("second", ["normal", "quiet"])
+async def test_clear_reaches_whoever_got_an_earlier_one(home: Home, second: str) -> None:
+    await home.notify("urgent", "Somebody is at the door", tag="door")  # sam and robin
+    await home.notify(second, "They have left", tag="door")  # not robin
+    home.phones.arrived.clear()
+
+    await home.layer.async_clear("door")
+
+    assert cleared(home) == ["robin", "sam"]
+
+
+async def test_clear_while_the_message_is_still_on_its_way(hass: HomeAssistant, home: Home, clock) -> None:
+    home.settings["messages"]["people"] = {home.sam: ["urgent"], home.robin: ["urgent"]}
+    await home.save()
+    home.phones.hanging = {"robin"}
+    # not a task of Home Assistant, or letting time pass would wait for it
+    sending = asyncio.create_task(home.notify("urgent", tag="guard"))
+    await clock.on(seconds=1)  # sam has it
+    assert home.phones.who == ["sam"]
+
+    await home.layer.async_clear("guard")
+    await clock.on(seconds=15)
+    await sending
+
+    assert cleared(home) == ["sam"]
+
+
+@pytest.mark.parametrize("how", ["dismissed in TARS", "fifty newer ones"])
+async def test_clear_takes_it_from_the_phone_even_if_the_list_forgot(home: Home, how: str) -> None:
+    await home.notify("normal", "The cellar is damp", tag="air")
+    if how == "dismissed in TARS":
+        await home.layer.async_dismiss(home.layer.items[0]["id"])
+    else:
+        for number in range(50):
+            await home.notify("quiet", str(number))
+    home.phones.arrived.clear()
+
+    await home.layer.async_clear("air")
+
+    assert cleared(home) == ["sam"]

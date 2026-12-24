@@ -212,7 +212,7 @@ export class World extends EventTarget {
       for (const [role, suffix] of [["power", "power"], ["battery", "battery"], ["temperature", "temperature"], ["humidity", "humidity"], ["lux", "illuminance"]] as const) if (has(suffix)) entities[role] = has(suffix);
       if (d.kind === "motion" || d.kind === "presence") entities.occupancy = main;
       const segments = this.bulbs.get(main)?.parts;
-      return { id: d.id, name: s.devices[d.id]?.name ?? d.name, kind: d.kind, ...(room && rooms.has(room) ? { room } : {}), light: isLamp(d, s), ...(d.kind === "light" && d.can ? { can: d.can } : {}), entities, ...(segments ? { segments } : {}) };
+      return { id: d.id, name: s.devices[d.id]?.name ?? d.name, kind: d.kind, ...(room && rooms.has(room) ? { room } : {}), light: isLamp(d, s), ...(s.features.timer && s.options.timer.devices.includes(d.id) ? { timer: true } : {}), ...(d.kind === "light" && d.can ? { can: d.can } : {}), entities, ...(segments ? { segments } : {}) };
     }).sort(byName);
     const placed: { room: string; scene: HomeScene }[] = HOMES[this.id].scenes.flatMap((x: any) => {
       const group = this.inv.groups.find((g) => g.id === x.group), own = x.area ?? group?.area;
@@ -229,7 +229,40 @@ export class World extends EventTarget {
     const modes: Home["modes"] = {};
     for (const [mode, used] of Object.entries(s.house.modes) as [ModeName, boolean][]) if (used) modes[mode] = { entity: `switch.tars_${mode}`, on: false };
     const message: HomeMessage = { id: "message_1", level: "normal", title: this.de("Recycling", "Altpapier"), message: this.de("Paper is collected tomorrow.", "Morgen wird das Altpapier abgeholt."), at: new Date(this.born - 40 * 60_000).toISOString() };
-    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message] };
+    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, away: null, guard: null };
+  }
+
+  /** The mean of a day in the rooms where TARS watches the air */
+  private airOf(): Home["air"] {
+    const s = this.settings, { rooms, from, to } = s.options.climate;
+    if (!s.features.climate) return {};
+    return Object.fromEntries(rooms.flatMap((room) => {
+      const d = this.inv.devices.find((x) => s.devices[x.id]?.room === room && this.draft[`sensor.${x.id}_humidity`]), mean = d ? +this.draft[`sensor.${d.id}_humidity`]!.state : NaN;
+      return Number.isNaN(mean) ? [] : [[room, { mean, ...(mean > to ? { bad: "damp" as const, since: new Date(this.born).toISOString() } : mean < from ? { bad: "dry" as const, since: new Date(this.born).toISOString() } : {}) }]];
+    }));
+  }
+  /** Everybody has left, or is back: the light goes off, and TARS begins to watch. */
+  private leave(on: boolean) {
+    const s = this.settings, now = new Date(), since = now.toISOString(), at = (minute: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, minute).toISOString(), { plan } = this.planOf(now);
+    if (on) for (const d of this.inv.devices) if (isLamp(d, s) && this.draft[this.mainOf(d.id)]!.state === "on") { if (d.kind === "light") this.lamp(this.mainOf(d.id), "turn_off", {}); else this.socket(this.mainOf(d.id), false); }
+    this.tell(on ? { away: { gone: true, since, ...(s.features.simulation ? { simulation: { from: at(plan.evening - 47), until: at(plan.night + 12) } } : {}) }, guard: s.features.guard ? { state: "waiting", since, seen: [] } : null } : { away: null, guard: null });
+    if (!on) this.guardSays();
+  }
+  /** Something moved while nobody is there. */
+  private sight(id: string) {
+    const g = this.home.guard, d = this.home.devices.find((x) => x.id === id), at = new Date().toISOString();
+    if (!g || g.state !== "watching" || !d || !this.settings.options.guard.sensors.includes(id) || g.seen.length > 5) return;
+    this.tell({ guard: { ...g, seen: [{ id: `seen_${id}_${at}`, device: id, name: d.name, room: d.room, at, until: at }, ...g.seen] } });
+    const where = d.kind === "contact" ? d.name : (this.home.rooms.find((r) => r.id === d.room)?.name ?? d.name), time = new Date(at).toLocaleTimeString(this.lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+    this.guardSays({ id: "message_guard", level: "urgent", title: `${d.kind === "contact" ? this.de("Opened", "Geöffnet") : this.de("Movement", "Bewegung")}: ${where}`, message: this.de(`${time}.`, `${time} Uhr.`), at });
+  }
+  private guardSays(m?: HomeMessage) { this.tell({ messages: [...(m ? [m] : []), ...this.home.messages.filter((x) => x.id !== "message_guard")] }); }
+  /** What runs out by itself */
+  private ends() {
+    const now = Date.now(), over = Object.entries(this.home.timers).filter(([, end]) => Date.parse(end) <= now).map(([id]) => id);
+    if (!over.length) return;
+    this.tell({ timers: Object.fromEntries(Object.entries(this.home.timers).filter(([id]) => !over.includes(id))) });
+    for (const id of over) { const main = this.mainOf(id), own = main.slice(0, main.indexOf(".")); this.act(own, "turn_off", {}, [main]); }
   }
 
   private on(mode: ModeName) { return !!this.home.modes[mode]?.on; }
@@ -254,8 +287,10 @@ export class World extends EventTarget {
     const mode: Mode = this.on("away") ? "away" : this.on("party") ? "party" : this.on("guests") ? "guests" : this.on("holiday") ? "holiday" : "normal";
     const day = { phase: current.phase, off: current.off, next: row.slice(i + 1).filter((x) => x.at.getTime() <= now.getTime() + 86400_000).slice(0, 6).map((x) => ({ phase: x.phase, at: x.at.toISOString() })) };
     const light = lightAt(plan, skip, this.settings.house.curve, minute < 180 ? minute + 1440 : minute, mode) ?? null;
-    if (JSON.stringify([day, light]) === JSON.stringify([this.home.day, this.home.light])) return;
-    this.tell({ day, light });
+    const w = this.settings.options.wake, morning = this.settings.features.wake && !this.on("away") && w.room && w.lamps.length ? row.find((x) => x.phase === "waking" && x.at > now)?.at.toISOString() : undefined;
+    const wake = morning ? { room: w.room!, at: morning, skip: this.home.wake?.at === morning && this.home.wake.skip, now: false } : null;
+    if (JSON.stringify([day, light, wake]) === JSON.stringify([this.home.day, this.home.light, this.home.wake])) return;
+    this.tell({ day, light, wake });
   }
 
   private tell(change: Partial<Home>) {
@@ -352,7 +387,7 @@ export class World extends EventTarget {
     this.write(id, on ? "on" : "off", this.draft[id]!.attributes);
     // a mode changes what TARS tells, and with it the light of the moment
     const mode = (Object.keys(this.home.modes) as ModeName[]).find((m) => this.home.modes[m]!.entity === id);
-    if (mode) { this.tell({ modes: { ...this.home.modes, [mode]: { entity: id, on } } }); this.clockwork(); return; }
+    if (mode) { this.tell({ modes: { ...this.home.modes, [mode]: { entity: id, on } } }); if (mode === "away") this.leave(on); this.clockwork(); return; }
     const d = this.inv.devices.find((x) => this.mainOf(x.id) === id);
     if (d?.power) this.sensor(d, "power", on ? HOMES[this.id].devices.find((x: any) => x.id === d.id).state?.watts ?? 0 : 0);
   }
@@ -427,6 +462,22 @@ export class World extends EventTarget {
       this.tell({ rooms: this.home.rooms.map((r) => (r === room ? { ...r, tones } : r)) });
       return null;
     }
+    if (m.type === "tars/home/timer") {
+      const d = this.home.devices.find((x) => x.id === m.device), { [m.device as string]: _, ...rest } = this.home.timers;
+      if (!d?.timer || (m.minutes !== null && !(m.minutes >= 1 && m.minutes <= 720))) throw new Error("There is no such thing right now");
+      this.tell({ timers: m.minutes === null ? rest : { ...rest, [d.id]: new Date(Date.now() + m.minutes * 60_000).toISOString() } });
+      return null;
+    }
+    if (m.type === "tars/home/wake") {
+      if (!this.home.wake) throw new Error("There is no such thing right now");
+      this.tell({ wake: { ...this.home.wake, skip: !!m.skip } });
+      return null;
+    }
+    if (m.type === "tars/home/guard") {
+      if (!this.home.guard) throw new Error("There is no such thing right now");
+      this.tell({ guard: { ...this.home.guard, ...(m.do === "good" ? { state: "waiting", since: new Date().toISOString() } : {}), seen: [] } }); this.guardSays();
+      return null;
+    }
     if (m.type === "tars/home/dismiss") {
       // `message_id`, not `id`: that one numbers the messages of the connection itself
       if (typeof m.message_id !== "string") throw new Error("Which message?");
@@ -481,7 +532,10 @@ export class World extends EventTarget {
     this.life = setInterval(() => {
       const motion = this.draft["binary_sensor.hallway_motion"], air = this.inv.devices.find((d) => d.kind === "air");
       this.ticks++;
-      if (motion && motion.state !== "unavailable") this.write(motion.entity_id, this.ticks % 6 === 2 ? "on" : "off", motion.attributes);
+      if (motion && motion.state !== "unavailable") { this.write(motion.entity_id, this.ticks % 6 === 2 ? "on" : "off", motion.attributes); if (this.ticks % 6 === 2) this.sight("hallway_motion"); }
+      const g = this.home.guard;
+      if (g?.state === "waiting" && Date.now() - Date.parse(g.since) > 2 * LIFE) this.tell({ guard: { ...g, state: "watching", since: new Date().toISOString() } });
+      this.ends();
       if (air && this.ticks % 3 === 0) {
         const id = `sensor.${air.id}_temperature`, base = HOMES[this.id].devices.find((x: any) => x.id === air.id).state.temperature;
         this.write(id, (base + (this.draft[id]!.state === base.toFixed(1) ? 0.1 : 0)).toFixed(1), this.draft[id]!.attributes);

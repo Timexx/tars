@@ -17,7 +17,7 @@
     - entity: automation.two_lamps_at_dusk
       verdict: clash
       lamps: [light.sofa_strip, light.tv_strip]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
 
 - name: lamps in one text with commas
   why: "Reading: list, in the spelling of old forum posts"
@@ -276,7 +276,7 @@
     - entity: automation.fairy_lights_at_dusk
       verdict: clash
       lamps: [switch.fairy_lights]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
       also: 0
 
 - name: a socket with a lamp that has a plain name

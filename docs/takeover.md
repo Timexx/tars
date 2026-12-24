@@ -77,13 +77,13 @@ Checked in this order, the first match counts:
 | Old automation | TARS |
 |---|---|
 | motion turns light on, off after a while | light by motion, same room, with the same time until it goes off |
-| light at sunset or at a fixed time | evening of the day |
-| off at a fixed time, all off | night of the day |
+| light at sunset or at a fixed time | evening light, the same lamps, at sunset or when the evening begins |
+| off at a fixed time, all off | evening light, the same lamps, off when the night begins |
 | on in the evening and off at night, in one | evening and night. Both have to be part of the day |
 | any of these, but only on some days of the week | no match. TARS has every evening, not only some |
 | slowly brighter in the morning | waking light |
 | on and off at random while away | looks lived in |
-| warmer and dimmer in the evening | the light of the day itself |
+| warmer and dimmer in the evening, such as Adaptive Lighting | light follows the day, the same lamps |
 | on when somebody comes home | not part of TARS. Better kept |
 
 If TARS has no match, it says so and recommends to keep it. Whoever switches it off anyway is asked a second time, with
@@ -134,6 +134,7 @@ unfinished one is taken back, not continued.
 - **Somebody switches it on again.** TARS doesn't fight. It steps back from these lamps and asks once which of the two it should be.
 - **Somebody changes it**, or a script it calls. Different fingerprint: TARS asks again. If it has become something else,
   above all an alarm or a button, TARS switches it on again at once and says so.
+- **Somebody switches one on or off** in Home Assistant: two seconds later TARS keeps away from its lamps, or may switch them.
 - **A new automation** appears in the interface or after a reload: checked like in the beginning, a quiet note, no alarm.
 - **Settings → What else switches** always shows the state: replaced, kept, unsure. With "Switch on again".
 - **TARS is switched off or removed:** everything it had replaced is switched on again, if it still exists and nobody changed it since.

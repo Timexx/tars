@@ -26,7 +26,9 @@ from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.util import dt as dt_util
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO))
+sys.path[:0] = [str(REPO), str(Path(__file__).resolve().parent)]
+
+from house import House  # noqa: E402, needs the paths above
 
 BERLIN = ZoneInfo("Europe/Berlin")
 WEDNESDAY_NOON = datetime(2026, 6, 10, 12, 0, tzinfo=BERLIN)
@@ -42,12 +44,13 @@ class Clock:
 
     @property
     def now(self) -> datetime:
-        return datetime.now(BERLIN)
+        # by way of UTC: a frozen clock does not know which of the two hours it is when the clock goes back
+        return datetime.now(UTC).astimezone(BERLIN)
 
     async def to(self, moment: datetime) -> None:
         """Pass until this moment."""
         target = moment.timestamp()
-        while (left := target - datetime.now(BERLIN).timestamp()) > 0:
+        while (left := target - datetime.now(UTC).timestamp()) > 0:
             loop = self._hass.loop
             for _ in range(20):  # what is just falling due is no longer scheduled, and must not be jumped over
                 if not loop._ready:  # type: ignore[attr-defined]
@@ -66,7 +69,7 @@ class Clock:
 
     async def on(self, seconds: float = 0, minutes: float = 0, hours: float = 0) -> None:
         """Pass this long."""
-        await self.to(self.now + timedelta(seconds=seconds, minutes=minutes, hours=hours))
+        await self.to(datetime.now(UTC) + timedelta(seconds=seconds, minutes=minutes, hours=hours))
 
 
 @pytest.fixture
@@ -106,3 +109,11 @@ def clock(hass: HomeAssistant) -> Clock:
 def settings() -> dict[str, Any]:
     """Valid settings of the invented house. Change them freely."""
     return json.loads((REPO / "tests" / "shared" / "settings.json").read_text(encoding="utf-8"))
+
+
+@pytest_asyncio.fixture
+async def house(hass: HomeAssistant, settings: dict[str, Any]) -> AsyncGenerator[House]:
+    """An invented flat, not yet started: add lamps and sensors, then `await house.begin("motion", ...)`."""
+    house = House(hass, settings)
+    yield house
+    await house.stop()

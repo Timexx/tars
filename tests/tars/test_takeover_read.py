@@ -234,7 +234,7 @@ async def test_evening_and_night_with_learned_times(house: House) -> None:
     assert [f["match"] for f in result["found"]] == [
         {"by": "phase", "phase": "evening"},
         {"by": "phase", "phase": "night"},
-        {"by": "phase", "phase": "evening"},
+        {"by": "phase", "phase": "evening", "sun": True},
     ]
     assert [(v["phase"], v["at"], v["days"]) for v in result["learned"]] == [
         ("evening", 1140, "all"),
@@ -823,7 +823,7 @@ async def test_switches_of_hue_and_adaptive_lighting(house: House) -> None:
         ("switch.adaptive_living", "clash", "ha", ["light.arc", "light.reader"]),
         ("switch.bridge_wake", "unsure", "hue", []),
     ]
-    assert found[0]["match"] == {"by": "phase", "phase": "evening"} and found[1]["name"] == "Wake up"
+    assert found[0]["match"] == {"by": "curve"} and found[1]["name"] == "Wake up"
 
 
 async def test_an_alarm_passed_on_stays_safety(house: House) -> None:

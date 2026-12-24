@@ -115,7 +115,7 @@
     - entity: automation.lantern_by_blueprint
       verdict: clash
       lamps: [light.terrace_lantern]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
       also: 0
 
 - name: one blueprint used twice
@@ -138,7 +138,7 @@
     - entity: automation.socket_by_blueprint
       verdict: clash
       lamps: [switch.fairy_lights]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
     - entity: automation.coffee_by_blueprint
       verdict: none
 

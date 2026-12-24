@@ -67,7 +67,22 @@ CHANNEL = re.compile(
 # only weather stations and weather services measure these
 WEATHER = frozenset({"irradiance", "precipitation", "precipitation_intensity", "wind_direction", "wind_speed"})
 
+# a state that comes or goes may change what there is, and so may these attributes
+WATCHED = frozenset({*UNREGISTERED, "scene", "sensor"})
+SHAPE = ("friendly_name", "supported_color_modes", "device_class", "entity_id", "restored")
+
 type Place = tuple[int, str, str]
+
+
+@callback
+def matters(data: Mapping[str, Any]) -> bool:
+    """For events of new states: whether it may change what there is. A lamp going on does not."""
+    if data["entity_id"].partition(".")[0] not in WATCHED:
+        return False
+    old, new = data["old_state"], data["new_state"]
+    if old is None or new is None:
+        return True
+    return any(old.attributes.get(key) != new.attributes.get(key) for key in SHAPE)
 
 
 @dataclass(slots=True)

@@ -4,7 +4,7 @@ import { flow } from "./flow";
 import { minuteAt, xOf } from "./ribbon";
 import {
   DAY_START, FEATURES, PHASES, adopt, canDecide, cover, devicesIn, homeless, keep, keptLamps, limits, movePhase, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
-  type DayPlan, type Found, type Move, type Phase, type Verdict,
+  type DayPlan, type Found, type Move, type Phase, type Settings, type Verdict,
 } from "./model";
 
 describe("Hue is a step of its own in every home", () => {
@@ -115,9 +115,10 @@ describe("replacing what already switches follows docs/takeover.md", () => {
     const was = before();
     takeOver(inv, s, by("hue_hallway"));
     expect(s.features.motion).toBe(true);
-    expect(s.options.motion.rooms).toEqual(["bathroom", "hallway"]);
+    // the feature was off: it begins with exactly this one, and what was set there before does not come along
+    expect(s.options.motion.rooms).toEqual(["hallway"]);
     expect(outcome(inv, s, by("hue_hallway"))).toBe("replace");
-    keep(s, by("hue_hallway"));
+    keep(inv, s, by("hue_hallway"));
     expect(before()).toEqual(was);
   });
   it("leaves it on when TARS stops doing the same later", () => {
@@ -138,18 +139,35 @@ describe("replacing what already switches follows docs/takeover.md", () => {
     s.others.weather = { do: "keep", lamps: ["arc_lamp"] };
     expect(["living_spot_1", "arc_lamp"].every((id) => keptLamps(inv, s).has(id))).toBe(true);
   });
+  const lists = ({ options: o }: Settings) => [o.motion.rooms, o.motion.without, o.wake.lamps, o.evening.on, o.evening.off, o.follow.lamps];
+  /** what the features do, whatever the order in the lists and the room that waking up happens to have */
+  const settled = (s: Settings) => ({ features: { ...s.features }, lists: lists(s).map((l) => [...l].sort()), minutes: s.options.motion.minutes, when: s.options.evening.when });
+
   it("keeps its promises with thousands of random homes", () => {
     let seed = 7; const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n, some = <T,>(list: readonly T[]) => list[rnd(list.length)];
     const verdicts: Verdict[] = ["clash", "more", "unsure", "hand", "safety", "off", "other"], lamps = inv.devices.filter((d) => d.kind === "light").map((d) => d.id);
     for (let i = 0; i < 4000; i++) {
-      const found: Found[] = Array.from({ length: 1 + rnd(5) }, (_, k) => ({ id: `f${k}`, name: "x", verdict: some(verdicts), from: "ha", icon: "help", does: "", lamps: Array.from({ length: rnd(4) }, () => some(lamps)), match: some([undefined, { by: "motion" as const }, { by: "wake" as const }, { by: "phase" as const, phase: some(PHASES) }]) }));
+      const found: Found[] = Array.from({ length: 1 + rnd(5) }, (_, k) => ({ id: `f${k}`, name: "x", verdict: some(verdicts), from: "ha", icon: "help", does: "", lamps: Array.from({ length: rnd(4) }, () => some(lamps)), match: some([undefined, { by: "motion" as const }, { by: "wake" as const }, { by: "curve" as const }, { by: "phase" as const, phase: some(PHASES), ...(rnd(3) ? {} : { until: some(PHASES) }) }]) }));
       const home = { ...inv, found }, s = suggest(home, "en"), yes = new Set<string>();
       for (let k = 0; k < 8; k++) {
         const f = some(found);
-        if (rnd(3) === 0) { keep(s, f); yes.delete(f.id); }
-        else if (rnd(2)) { const second = needsSecond(home, s, f); takeOver(home, s, f, second); if (canDecide(f)) yes.add(f.id); }
+        if (rnd(3) === 0) {
+          const sure = found.filter((x) => x !== f && outcome(home, s, x) === "replace");
+          keep(home, s, f); yes.delete(f.id);
+          // a change of mind about one never stops another
+          expect(sure.filter((x) => outcome(home, s, x) !== "replace")).toEqual([]);
+        }
+        else if (rnd(2)) {
+          const second = needsSecond(home, s, f), fresh = canDecide(f) && !s.others[f.id]?.brought, before = settled(s);
+          takeOver(home, s, f, second);
+          if (canDecide(f)) yes.add(f.id);
+          // taken back at once, nothing is left of it
+          if (fresh) { const back = structuredClone(s); keep(home, back, f); expect(settled(back)).toEqual(before); }
+        }
         else if (rnd(2)) s.features[some(FEATURES)] = !!rnd(2);
         else s.house.skip.work = rnd(2) ? [some(PHASES)] : [];
+        // Home Assistant refuses a list that names something twice
+        for (const list of lists(s)) expect(new Set(list).size).toBe(list.length);
       }
       const kept = keptLamps(home, s);
       for (const f of found) {
@@ -163,5 +181,109 @@ describe("replacing what already switches follows docs/takeover.md", () => {
         } else if (canDecide(f)) expect(f.lamps.every((id) => kept.has(id))).toBe(true); // never two at once
       }
     }
+  });
+});
+
+describe("a takeover brings what is missing, and keep takes it back", () => {
+  const inv = inventory("house", "en"), lamps = (room: string) => inv.devices.filter((d) => d.kind === "light" && suggest(inv, "en").devices[d.id]?.room === room).map((d) => d.id);
+  const found = (id: string, match: Found["match"], on: string[]): Found => ({ id, name: id, verdict: "clash", from: "ha", icon: "help", does: "", lamps: on, match, fingerprint: "1" });
+  const home = (...all: Found[]) => ({ ...inv, found: all });
+  const off = (...features: ("motion" | "evening" | "follow" | "wake")[]) => {
+    const s = suggest(inv, "en");
+    for (const f of features) s.features[f] = false;
+    return s;
+  };
+  const [bath] = lamps("bathroom"), [hall] = lamps("hallway"), [left, right] = ["bedside_left", "bedside_right"];
+  const kitchen = lamps("kitchen");
+
+  it("begins a feature that was off with exactly this one, and puts back what was set", () => {
+    for (const [feature, match, chosen] of [
+      ["motion", { by: "motion" }, (s: Settings) => [s.options.motion.rooms, s.options.motion.without]],
+      ["follow", { by: "curve" }, (s: Settings) => s.options.follow.lamps],
+      ["wake", { by: "wake" }, (s: Settings) => s.options.wake.lamps],
+      ["evening", { by: "phase", phase: "evening", until: "night" }, (s: Settings) => [s.options.evening.on, s.options.evening.off]],
+    ] as const) {
+      // a room with a motion sensor for light on motion, the bedroom for the others
+      const lamp = feature === "motion" ? kitchen[0] : left, f = found("a", match, [lamp]), h = home(f), s = off(feature);
+      s.options.motion.rooms = ["bathroom"]; s.options.motion.without = [bath]; s.options.motion.dark = [];
+      const was = structuredClone(s.options);
+      takeOver(h, s, f);
+      expect(outcome(h, s, f), feature).toBe("replace");
+      expect(chosen(s)).toEqual({ motion: [["kitchen"], kitchen.slice(1)], follow: [left], wake: [left], evening: [[left], [left]] }[feature]);
+      if (feature === "wake") expect(s.options.wake.room).toBe("bedroom");
+      keep(h, s, f);
+      expect(s.features[feature]).toBe(false);
+      expect(s.options, feature).toEqual(was);
+      expect(s.others.a).toEqual({ do: "keep" });
+    }
+  });
+  it("adds to what is on already, and takes a lamp out of `without` for as long", () => {
+    const f = found("a", { by: "motion" }, [hall]), h = home(f), s = suggest(inv, "en");
+    s.features.motion = true; s.options.motion = { ...s.options.motion, rooms: ["hallway"], without: [hall, bath] };
+    takeOver(h, s, f);
+    expect(s.options.motion.without).toEqual([bath]);
+    expect(s.others.a.brought).toEqual({ rooms: [], without: [], within: [hall] });
+    keep(h, s, f);
+    expect([...s.options.motion.without].sort()).toEqual([bath, hall].sort());
+    expect(s.features.motion).toBe(true);
+  });
+  it("lets the light follow the day for what only changed how lamps look", () => {
+    const f = found("a", { by: "curve" }, kitchen), h = home(f), s = suggest(inv, "en");
+    s.features.follow = true; s.options.follow.lamps = [kitchen[0]];
+    expect(cover(h, s, f)).toBe("off");
+    takeOver(h, s, f);
+    expect(cover(h, s, f)).toBe("yes");
+    expect(s.others.a.brought).toEqual({ follow: kitchen.slice(1) });
+    s.features.follow = false;
+    expect([cover(h, s, f), outcome(h, s, f)]).toEqual(["off", "waiting"]);
+    s.features.follow = true;
+    keep(h, s, f);
+    expect(s.options.follow.lamps).toEqual([kitchen[0]]);
+  });
+
+  // found by testing, see the report
+  it("keeping one does not stop another that was confirmed", () => {
+    const a = found("a", { by: "motion" }, [hall]), b = found("b", { by: "motion" }, [bath]), h = home(a, b), s = off("motion");
+    takeOver(h, s, a); takeOver(h, s, b);
+    keep(h, s, a);
+    expect(outcome(h, s, b)).toBe("replace");
+  });
+  it("keeping one leaves the lamps another one needs as well", () => {
+    const a = found("a", { by: "curve" }, [left, right]), b = found("b", { by: "curve" }, [left]), h = home(a, b), s = suggest(inv, "en");
+    s.features.follow = true; s.options.follow.lamps = [];
+    takeOver(h, s, a); takeOver(h, s, b);
+    keep(h, s, a);
+    expect(outcome(h, s, b)).toBe("replace");
+  });
+  it("a second yes to the same one still knows what was brought", () => {
+    const f = found("a", { by: "curve" }, [left]), h = home(f), s = off("follow");
+    s.options.follow.lamps = [];
+    takeOver(h, s, f); takeOver(h, s, f);
+    keep(h, s, f);
+    expect([s.features.follow, s.options.follow.lamps]).toEqual([false, []]);
+  });
+  it("keep leaves alone what the person set up after the yes", () => {
+    const f = found("a", { by: "motion" }, [hall]), h = home(f), s = off("motion");
+    s.options.motion.rooms = [];
+    takeOver(h, s, f);
+    s.options.motion.rooms.push("kitchen"); // on the settings page, weeks later
+    keep(h, s, f);
+    expect(s.options.motion.rooms).toContain("kitchen");
+  });
+  it("whoever is kept last takes back what the first one brought", () => {
+    const a = found("a", { by: "motion" }, [kitchen[0]]), b = found("b", { by: "motion" }, [kitchen[1]]), h = home(a, b), s = off("motion"), was = structuredClone(s);
+    takeOver(h, s, a); takeOver(h, s, b);
+    keep(h, s, a);
+    expect([s.options.motion.rooms, s.options.motion.without]).toEqual([["kitchen"], kitchen.slice(2)]);
+    keep(h, s, b);
+    expect([s.features, s.options]).toEqual([was.features, was.options]);
+  });
+  it("keep never names a lamp twice, which Home Assistant would refuse to save", () => {
+    const f = found("a", { by: "motion" }, [hall]), h = home(f), s = suggest(inv, "en");
+    s.features.motion = true; s.options.motion = { ...s.options.motion, rooms: ["hallway"], without: [hall] };
+    takeOver(h, s, f);
+    s.options.motion.without.push(hall); // the person leaves it out again
+    keep(h, s, f);
+    expect(s.options.motion.without).toEqual([hall]);
   });
 });

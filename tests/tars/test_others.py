@@ -154,6 +154,7 @@ async def test_replacing_exactly_the_one(hass: HomeAssistant, house: House, tars
 
 async def test_what_tars_cannot_do_stays_on(hass: HomeAssistant, house: House, tars: Tars) -> None:
     """No function has registered: never none."""
+    tars.others.functions.clear()
     await tars.store.async_save(house.settings, 0)
     await begin(hass, tars, say_yes(tars, house.settings, "Hall light"))
     assert on(hass, "hall_light")
@@ -211,6 +212,7 @@ async def test_once_more_is_only_once(hass: HomeAssistant, house: House, tars: T
 
 async def test_even_if_nobody_does_it_is_a_new_yes(hass: HomeAssistant, house: House, tars: Tars) -> None:
     """TARS could not do it. Now the person leaves it out, and says that nobody has to do it any more."""
+    tars.others.functions.clear()
     await tars.store.async_save(house.settings, 0)
     await begin(hass, tars, say_yes(tars, house.settings, "Hall light"))
     each = found(tars, "Hall light")["id"]
@@ -267,6 +269,25 @@ async def test_changing_your_mind_brings_it_back(hass: HomeAssistant, house: Hou
     assert on(hass, "hall_light")
     assert house.ids["hall"] in tars.automatic.kept
     assert tars.others.view() == {}
+
+
+async def test_somebody_switches_one_off_and_on_in_home_assistant(
+    hass: HomeAssistant, clock: Any, house: House, tars: Tars
+) -> None:
+    """Without a decision and without asking TARS: whoever is in charge now switches the lamp, and only that one."""
+    await begin(hass, tars, house.settings)
+    hall, kitchen = house.ids["hall"], house.ids["kitchen"]
+    assert tars.automatic.kept == {hall, kitchen}
+    for turn, kept in (("turn_off", {kitchen}), ("turn_on", {hall, kitchen})):
+        await hass.services.async_call("automation", turn, {"entity_id": "automation.hall_light"}, blocking=True)
+        await clock.on(seconds=3)
+        assert tars.automatic.kept == kept
+    # that it has run says nothing new
+    looked = []
+    tars.others.review = lambda: looked.append(True)
+    await hass.services.async_call("automation", "trigger", {"entity_id": "automation.hall_light"}, blocking=True)
+    await clock.on(seconds=3)
+    assert looked == []
 
 
 async def test_somebody_switches_it_on_again(hass: HomeAssistant, clock: Any, house: House, tars: Tars) -> None:

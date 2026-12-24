@@ -77,19 +77,19 @@ PLACED = {
     vol.Optional("lamp"): bool,
     vol.Optional("hidden"): bool,
 }
-DECISION = {
-    vol.Required("do"): vol.In(("keep", "replace")),
-    vol.Optional("alone"): bool,
-    vol.Optional("seen"): _text(64),
-    vol.Optional("lamps"): IDS,
-    vol.Optional("brought"): {
-        vol.Optional("feature"): vol.In(FEATURES),
-        vol.Optional("rooms"): IDS,
-        vol.Optional("lamps"): IDS,
-    },
-}
 OPTIONS = {
-    vol.Required("motion"): {vol.Required("rooms"): IDS, vol.Required("minutes"): _number(1, 240)},
+    vol.Required("motion"): {
+        vol.Required("rooms"): IDS,
+        vol.Required("minutes"): _number(1, 240),
+        vol.Required("without"): IDS,
+        vol.Required("dark"): IDS,
+    },
+    vol.Required("evening"): {
+        vol.Required("on"): IDS,
+        vol.Required("off"): IDS,
+        vol.Required("when"): vol.In(("dark", "evening")),
+    },
+    vol.Required("follow"): {vol.Required("lamps"): IDS},
     vol.Required("wake"): {vol.Optional("room"): ID, vol.Required("lamps"): IDS},
     vol.Required("timer"): {vol.Required("devices"): IDS},
     vol.Required("climate"): {
@@ -107,6 +107,25 @@ OPTIONS = {
         vol.Required("rooms"): IDS,
         vol.Required("shared"): IDS,
         vol.Required("wifi"): _text(32),
+    },
+}
+DECISION = {
+    vol.Required("do"): vol.In(("keep", "replace")),
+    vol.Optional("alone"): bool,
+    vol.Optional("seen"): _text(64),
+    vol.Optional("lamps"): IDS,
+    vol.Optional("brought"): {
+        vol.Optional("feature"): vol.In(FEATURES),
+        vol.Optional("before"): vol.Any(
+            *(OPTIONS[vol.Required(part)] for part in ("motion", "evening", "follow", "wake"))
+        ),
+        vol.Optional("rooms"): IDS,
+        vol.Optional("without"): IDS,
+        vol.Optional("within"): IDS,
+        vol.Optional("lamps"): IDS,
+        vol.Optional("on"): IDS,
+        vol.Optional("off"): IDS,
+        vol.Optional("follow"): IDS,
     },
 }
 

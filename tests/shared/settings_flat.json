@@ -176,6 +176,8 @@
  },
  "features": {
   "motion": true,
+  "evening": false,
+  "follow": false,
   "wake": false,
   "timer": true,
   "climate": true,
@@ -191,7 +193,28 @@
     "kitchen",
     "hallway"
    ],
-   "minutes": 2
+   "minutes": 2,
+   "without": [],
+   "dark": [
+    "hallway"
+   ]
+  },
+  "evening": {
+   "on": [],
+   "off": [],
+   "when": "dark"
+  },
+  "follow": {
+   "lamps": [
+    "living_ceiling",
+    "living_floor_lamp",
+    "kitchen_ceiling",
+    "kitchen_counter",
+    "bedroom_ceiling",
+    "bedroom_bedside",
+    "bathroom_mirror",
+    "hallway_ceiling"
+   ]
   },
   "wake": {
    "room": "bedroom",

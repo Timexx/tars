@@ -16,6 +16,8 @@ export interface Device {
   hue?: boolean;
   /** measures its power use */
   power?: boolean;
+  /** the entities behind it. Only whether it can see how bright it is matters here. */
+  entities?: { lux?: string };
 }
 export type GroupSource = "hue_room" | "hue_zone" | "light_group";
 /**
@@ -24,8 +26,8 @@ export type GroupSource = "hue_room" | "hue_zone" | "light_group";
  * hand, safety, off: stay as they are · other: something outside Home Assistant
  */
 export type Verdict = "clash" | "more" | "unsure" | "hand" | "safety" | "off" | "other";
-/** `until`: it also switches off, at the beginning of that one */
-export type Match = { by: "motion" } | { by: "wake" } | { by: "phase"; phase: Phase; until?: Phase };
+/** `until`: it also switches off, at the beginning of that one · `sun`: it goes by the sunset · `curve`: it only changes how lamps look that are on */
+export type Match = { by: "motion" } | { by: "wake" } | { by: "curve" } | { by: "phase"; phase: Phase; until?: Phase; sun?: boolean };
 export interface Found {
   id: string;
   name: string;
@@ -80,7 +82,7 @@ export type DayPlan = Record<Phase, number>;
 export interface Glow { level: number; kelvin: number }
 export type Curve = Record<Phase, Glow>;
 
-export const FEATURES = ["motion", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound"] as const;
+export const FEATURES = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 export interface Room {
@@ -112,7 +114,7 @@ export interface Decision {
   /** lamps the person named because TARS couldn't read them */
   lamps?: string[];
   /** what was switched on in TARS for this, so that it can be taken back */
-  brought?: { feature?: Feature; rooms?: string[]; lamps?: string[] };
+  brought?: { feature?: Feature; /** what had been set there while it was off */ before?: Settings["options"]["motion" | "evening" | "follow" | "wake"]; rooms?: string[]; without?: string[]; within?: string[]; lamps?: string[]; on?: string[]; off?: string[]; follow?: string[] };
 }
 export interface Settings {
   version: 1;
@@ -138,7 +140,12 @@ export interface Settings {
   messages: { people: Record<string, Level[]>; quiet: { from: number; to: number } };
   features: Record<Feature, boolean>;
   options: {
-    motion: { rooms: string[]; minutes: number };
+    /** `without`: lamps of these rooms that stay out of it · `dark`: rooms without a light sensor that are dark in daytime as well */
+    motion: { rooms: string[]; minutes: number; without: string[]; dark: string[] };
+    /** `on` in the evening, `off` when the night begins. `when`: at sunset, or when the evening of the day begins */
+    evening: { on: string[]; off: string[]; when: "dark" | "evening" };
+    /** lamps that go with the light of the day, no matter who switched them on */
+    follow: { lamps: string[] };
     /** the time is that of "waking", on every kind of day that has it */
     wake: { room?: string; lamps: string[] };
     timer: { devices: string[] };
@@ -194,6 +201,10 @@ export function movePhase(plan: DayPlan, { phase, to }: Move): DayPlan {
 export const replay = (start: DayPlan, moves: Move[]): DayPlan => moves.reduce(movePhase, start);
 
 const LAMP_WORDS = /lamp|light|leuchte|licht/i;
+/** Lights for the eye, which many people have on every evening */
+const DECO_WORDS = /string|fairy|garland|star|tree|candle|lichterkette|deko|stern|baum|kerze/i;
+/** Rooms without a window, more often than not */
+const WINDOWLESS = /shower|bath|toilet|door|stairs|coat|hanger|garage|washing|package|archive/;
 /** Rooms that exist already: areas in Home Assistant, and Hue rooms that have no area of their own there. */
 export const knownRooms = (inv: Inventory): Inventory["areas"] =>
   [...inv.areas, ...inv.groups.filter((g) => g.source === "hue_room" && !inv.areas.some((a) => a.id === g.area)).map((g) => ({ id: g.id, name: g.name, icon: g.icon ?? "mdi:home-outline" }))];
@@ -234,6 +245,11 @@ export function suggest(inv: Inventory, language: Lang): Settings {
   const has = (...k: Kind[]) => inv.devices.filter((d) => k.includes(d.kind) && devices[d.id]?.room);
   const sensors = has("motion", "presence");
   const bedroom = list.find((r) => /bed/.test(r.icon));
+  // whoever turns over in bed must not be dazzled
+  const moving = [...new Set(sensors.map((d) => devices[d.id].room!))].filter((id) => !/bed/.test(list.find((r) => r.id === id)?.icon ?? ""));
+  const lamps = inv.devices.filter((d) => devices[d.id]?.room && (d.kind === "light" || devices[d.id].lamp)), named = lamps.filter((d) => DECO_WORDS.test(d.name)), sofa = (d: Device) => /sofa/.test(list.find((r) => r.id === devices[d.id].room)?.icon ?? "");
+  // no string lights: then the coloured strips behind the sofa are what makes an evening
+  const deco = (named.length ? named : lamps.filter((d) => d.can === "gradient" && sofa(d))).map((d) => d.id);
   const lampsIn = (room?: string) => inv.devices.filter((d) => d.kind === "light" && room && devices[d.id]?.room === room);
   // what the home already does comes before what suits most people
   const learned = <W extends Learned["what"]>(what: W) => inv.learned.filter((l): l is Extract<Learned, { what: W }> => l.what === what);
@@ -261,15 +277,18 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       quiet: { from: quiet?.start ?? 1350, to: quiet?.end ?? 420 },
     },
     features: {
-      motion: sensors.length > 0, wake: wakeLamps.length > 0, timer: inv.devices.some((d) => d.kind === "plug" && !devices[d.id].lamp),
+      motion: moving.length > 0, evening: false, follow: false, wake: wakeLamps.length > 0, timer: inv.devices.some((d) => d.kind === "plug" && !devices[d.id].lamp),
       climate: has("air").length > 0, simulation: false, guard: false, choreo: false, guests: false, sound: false,
     },
     options: {
-      motion: { rooms: [...new Set(sensors.map((d) => devices[d.id].room!))], minutes: after.length ? Math.max(...after) : 3 },
+      motion: { rooms: moving, minutes: after.length ? Math.max(...after) : 3, without: [], dark: moving.filter((id) => WINDOWLESS.test(list.find((r) => r.id === id)?.icon ?? "")) },
+      evening: { on: deco, off: [...deco], when: "dark" },
+      follow: { lamps: lamps.filter((d) => d.can).map((d) => d.id) },
       wake: { room: wakeRoom, lamps: wakeLamps.length ? wakeLamps : lampsIn(wakeRoom).map((d) => d.id) },
       timer: { devices: inv.devices.filter((d) => d.kind === "plug" && !devices[d.id].lamp && devices[d.id].room).map((d) => d.id) },
       climate: { rooms: [...new Set(has("air").map((d) => devices[d.id].room!))], from: 40, to: 60 },
-      simulation: { lamps: inv.devices.filter((d) => d.kind === "light" && /sofa|bed|pot/.test(list.find((r) => r.id === devices[d.id].room)?.icon ?? "")).slice(0, 6).map((d) => d.id) },
+      // a few of each room in which people live: a home with light in one room only looks forgotten, not lived in
+      simulation: { lamps: list.filter((r) => /sofa|bed|pot/.test(r.icon)).flatMap((r) => lampsIn(r.id).slice(0, /sofa/.test(r.icon) ? 3 : 2).map((d) => d.id)) },
       guard: { sensors: [...sensors, ...has("contact")].map((d) => d.id), robot: inv.devices.some((d) => d.kind === "vacuum"), calm: 10 },
       guests: { rooms: [], shared: [], wifi: "" },
     },
@@ -297,7 +316,7 @@ export function missing(f: Feature, inv: Inventory): "sensors" | "air" | "plug" 
   if (f === "climate" && !any("air", "climate")) return "air";
   if (f === "timer" && !any("plug", "media")) return "plug";
   if (f === "sound" && !inv.people.some((p) => p.phone === "ios")) return "phone";
-  if (["wake", "simulation", "choreo"].includes(f) && !any("light")) return "lamps";
+  if (["evening", "follow", "wake", "simulation", "choreo"].includes(f) && !any("light")) return "lamps";
   return undefined;
 }
 
@@ -312,16 +331,21 @@ export const leftOut = (s: Settings, m: { phase: Phase; until?: Phase }) =>
 export type Cover = "yes" | "off" | "skipped" | "none";
 export function cover(inv: Inventory, s: Settings, f: Found): Cover {
   if (!f.match || f.verdict === "unsure" || f.verdict === "other") return "none";
-  if (f.match.by === "phase") return leftOut(s, f.match) ? "skipped" : "yes";
-  const rooms = f.lamps.map((id) => roomOf(s, id));
+  if (f.match.by === "phase" && leftOut(s, f.match)) return "skipped";
+  const rooms = f.lamps.map((id) => roomOf(s, id)), all = (list: string[]) => f.lamps.every((id) => list.includes(id)), o = s.options;
   if (!rooms.length || rooms.some((r) => !r || !s.rooms.some((x) => x.id === r))) return "none";
+  if (f.match.by === "phase") return s.features.evening && (!lights(f.match) || all(o.evening.on)) && (!darkens(f.match) || all(o.evening.off)) ? "yes" : "off";
+  if (f.match.by === "curve") return s.features.follow && all(o.follow.lamps) ? "yes" : "off";
   if (f.match.by === "motion") {
     if (rooms.some((r) => !devicesIn(inv, s, r!).some((d) => d.kind === "motion" || d.kind === "presence"))) return "none";
-    return s.features.motion && rooms.every((r) => s.options.motion.rooms.includes(r!)) ? "yes" : "off";
+    return s.features.motion && rooms.every((r) => o.motion.rooms.includes(r!)) && !f.lamps.some((id) => o.motion.without.includes(id)) ? "yes" : "off";
   }
   if (s.house.skip.work.includes("waking")) return "skipped";
-  return s.features.wake && f.lamps.every((id) => s.options.wake.lamps.includes(id)) ? "yes" : "off";
+  return s.features.wake && all(o.wake.lamps) ? "yes" : "off";
 }
+/** Whether it switches on at that time, and whether it switches off. "Night" means going off. */
+const lights = (m: { phase: Phase }) => m.phase !== "night";
+const darkens = (m: { phase: Phase; until?: Phase }) => m.phase === "night" || !!m.until;
 /** Whether a second question is needed before it can be switched off. */
 export const needsSecond = (inv: Inventory, s: Settings, f: Found) =>
   f.verdict === "more" || f.verdict === "unsure" || (f.verdict !== "other" && ["none", "skipped"].includes(cover(inv, s, f)));
@@ -331,24 +355,78 @@ export function takeOver(inv: Inventory, s: Settings, f: Found, alone = false) {
   if (!canDecide(f)) return;
   const d: Decision = { do: "replace", seen: f.fingerprint, lamps: s.others[f.id]?.lamps };
   if (cover(inv, s, f) === "off") {
-    const by = f.match!.by as "motion" | "wake", rooms = [...new Set(f.lamps.map((id) => roomOf(s, id)!))];
-    d.brought = { feature: s.features[by] ? undefined : by };
-    s.features[by] = true;
-    if (by === "motion") { d.brought.rooms = rooms.filter((r) => !s.options.motion.rooms.includes(r)); s.options.motion.rooms.push(...d.brought.rooms); }
-    else { d.brought.lamps = f.lamps.filter((id) => !s.options.wake.lamps.includes(id)); s.options.wake.lamps.push(...d.brought.lamps); s.options.wake.room ??= rooms[0]; }
-  }
+    const m = f.match!, by = m.by === "phase" ? "evening" : m.by === "curve" ? "follow" : m.by, o = s.options;
+    /** what is missing in a list goes in, and is remembered */
+    const add = (list: string[], ids: string[]) => { const fresh = [...new Set(ids)].filter((id) => !list.includes(id)); list.push(...fresh); return fresh; };
+    // said yes once more: what the first yes brought is not forgotten
+    const first = s.others[f.id]?.do === "replace" ? s.others[f.id]?.brought : undefined;
+    const got: NonNullable<Decision["brought"]> = (d.brought = {});
+    if (!s.features[by]) {
+      // it begins with exactly this one. What was suggested there before does not come along unasked.
+      Object.assign(got, { feature: by, before: structuredClone(o[by]) });
+      s.features[by] = true;
+      if (m.by === "motion") { o.motion.rooms = []; o.motion.without = []; }
+      else if (m.by === "wake") o.wake = { lamps: [] };
+      else if (m.by === "curve") o.follow = { lamps: [] };
+      else o.evening = { on: [], off: [], when: m.sun ? "dark" : "evening" };
+    }
+    if (m.by === "motion") {
+      const q = o.motion;
+      got.rooms = add(q.rooms, f.lamps.map((id) => roomOf(s, id)!));
+      // in a room that is new to it, TARS lights exactly what was lit before
+      got.without = add(q.without, got.rooms.flatMap((r) => devicesIn(inv, s, r)).filter((x) => isLamp(x, s) && !f.lamps.includes(x.id)).map((x) => x.id));
+      got.within = q.without.filter((id) => f.lamps.includes(id));
+      q.without = q.without.filter((id) => !f.lamps.includes(id));
+    } else if (m.by === "wake") { got.lamps = add(o.wake.lamps, f.lamps); o.wake.room ??= roomOf(s, f.lamps[0]); }
+    else if (m.by === "curve") got.follow = add(o.follow.lamps, f.lamps);
+    else {
+      if (lights(m)) got.on = add(o.evening.on, f.lamps);
+      if (darkens(m)) got.off = add(o.evening.off, f.lamps);
+    }
+    if (first) for (const [key, was] of Object.entries(first) as [keyof typeof got, unknown][]) {
+      if (Array.isArray(was)) Object.assign(got, { [key]: [...new Set([...was, ...((got[key] as string[] | undefined) ?? [])])] });
+      else if (got[key] === undefined) Object.assign(got, { [key]: was });
+    }
+  } else if (s.others[f.id]?.do === "replace" && s.others[f.id]!.brought) d.brought = s.others[f.id]!.brought;
   if (alone && cover(inv, s, f) !== "yes") d.alone = true;
   s.others[f.id] = d;
 }
-/** Keeps it after all, and takes back what was switched on only for it. */
-export function keep(s: Settings, f: Found) {
+/** The lists a yes can put something into, by where they are in the settings */
+const LISTS = [["rooms", "motion", "rooms"], ["without", "motion", "without"], ["lamps", "wake", "lamps"], ["on", "evening", "on"], ["off", "evening", "off"], ["follow", "follow", "lamps"]] as const;
+/** Keeps it after all, and takes back what was switched on only for it. What others need, and what the person has set up since, stays. */
+export function keep(inv: Inventory, s: Settings, f: Found) {
   const { brought, lamps } = s.others[f.id] ?? {};
-  if (brought) {
-    s.options.motion.rooms = s.options.motion.rooms.filter((r) => !brought.rooms?.includes(r));
-    s.options.wake.lamps = s.options.wake.lamps.filter((id) => !brought.lamps?.includes(id));
-    if (brought.feature) s.features[brought.feature] = false;
-  }
   s.others[f.id] = { do: "keep", lamps };
+  if (!brought) return;
+  const o = s.options, rest = inv.found.filter((x) => x.id !== f.id && canDecide(x) && s.others[x.id]?.do === "replace" && cover(inv, s, x) === "yes");
+  /** what another yes needs as well stays, and from now on belongs to that one: it takes it back when it is kept */
+  const heir = (key: (typeof LISTS)[number][0] | "within", id: string): boolean => {
+    const next = rest.find((x) => {
+      const by = x.match!.by, own = x.lamps.includes(id), m = x.match as { phase: Phase; until?: Phase };
+      if (key === "rooms") return by === "motion" && x.lamps.some((l) => roomOf(s, l) === id);
+      // the room stays because of that one, so what was dark there stays dark
+      if (key === "without") return by === "motion" && !own && x.lamps.some((l) => roomOf(s, l) === roomOf(s, id));
+      if (key === "within") return by === "motion" && own;
+      return own && (key === "lamps" ? by === "wake" : key === "follow" ? by === "curve" : by === "phase" && (key === "on" ? lights(m) : darkens(m)));
+    });
+    if (next) { const b = (s.others[next.id]!.brought ??= {}); b[key] = [...new Set([...(b[key] ?? []), id])]; }
+    return !!next;
+  };
+  for (const [key, feature, list] of LISTS) {
+    const all = o[feature] as unknown as Record<string, string[]>, gone = (brought[key] ?? []).filter((id) => !heir(key, id));
+    if (gone.length) all[list] = all[list].filter((id) => !gone.includes(id));
+  }
+  const back = (brought.within ?? []).filter((id) => !heir("within", id));
+  if (back.length) o.motion.without = [...new Set([...o.motion.without, ...back])];
+  const feature = brought.feature;
+  if (!feature) return;
+  const by = { motion: "motion", wake: "wake", evening: "phase", follow: "curve" }[feature as "motion"], next = rest.find((x) => x.match!.by === by);
+  // somebody else relies on it now, and takes it back when they are kept
+  if (next) { const d = s.others[next.id]!; d.brought = { ...d.brought, feature, before: brought.before }; return; }
+  const own = LISTS.some(([, x, list]) => x === feature && list !== "without" && (o[x] as unknown as Record<string, string[]>)[list].length > 0);
+  if (own) return; // the person has added something of their own since
+  s.features[feature] = false;
+  if (brought.before) Object.assign(o, { [feature]: brought.before });
 }
 /** What really happens at the start. "waiting": confirmed, but TARS doesn't do the same any more, so it stays on.
  *  "changed": it is not what the person said yes to any more. */

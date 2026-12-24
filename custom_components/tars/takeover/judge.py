@@ -231,7 +231,7 @@ def _reached(facts: Facts, trigger: Trigger) -> list[Switching]:
 
 def _match(
     home: Home, facts: Facts, triggers: list[Trigger], around: Around, lamps: list[str]
-) -> dict[str, str] | None:
+) -> dict[str, Any] | None:
     """A comparison of rooms, lamps and kind of trigger. Never a guess."""
     auto = [trigger for trigger in triggers if trigger.kind != "hand"]
     if not auto or not lamps:
@@ -304,7 +304,7 @@ def _phase_of(trigger: Trigger, do: str, at: int | None) -> str | None:
     return None
 
 
-def _match_phase(facts: Facts, auto: list[Trigger]) -> dict[str, str] | None:
+def _match_phase(facts: Facts, auto: list[Trigger]) -> dict[str, Any] | None:
     phases: set[str | None] = set()
     for trigger in auto:
         for switching in _reached(facts, trigger):
@@ -317,9 +317,14 @@ def _match_phase(facts: Facts, auto: list[Trigger]) -> dict[str, str] | None:
             phases.add(None if switching.waited is None else _phase_of(trigger, switching.do, trigger.at))
     if not phases or None in phases:
         return None
-    if phases == {"evening", "night"}:  # on in one, off in the other: TARS needs both
-        return {"by": "phase", "phase": "evening", "until": "night"}
-    return {"by": "phase", "phase": "evening" if "evening" in phases else "night"}
+    if phases == {"night"}:
+        return {"by": "phase", "phase": "night"}
+    match: dict[str, Any] = {"by": "phase", "phase": "evening"}
+    if "night" in phases:  # on in one, off in the other: TARS needs both
+        match["until"] = "night"
+    if any(trigger.kind == "sunset" for trigger in auto):
+        match["sun"] = True
+    return match
 
 
 # ------------------------------------------------------------------ what there is becomes the suggestion
@@ -635,7 +640,7 @@ def switches(
             "fingerprint": fingerprints[entity_id],
         }
         if verdict == "clash":
-            entry["match"] = {"by": "phase", "phase": "evening"}
+            entry["match"] = {"by": "curve"}
         if past.known:
             entry["runs"] = past.runs(entity_id)
         result.append(entry)

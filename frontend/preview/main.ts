@@ -51,6 +51,8 @@ class Preview extends LitElement {
     this.bridge = false;
     const inv = inventory(home, this.lang);
     const s = suggest(inv, this.lang);
+    // straight into the home: with everything it can do by itself
+    if (view === "home") for (const f of ["evening", "follow", "simulation", "guard"] as const) s.features[f] = true;
     this.store = new Store(inv, s, { page: "language", done: false }, (x) => this.saved(x));
     if (view === "home") this.enter(); else this.view = view;
     this.requestUpdate();

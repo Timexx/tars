@@ -228,6 +228,8 @@ async def busy(hass: HomeAssistant, world: World) -> World:
     study = world.settings["rooms"][1]["id"]
     world.settings["features"]["motion"] = True
     world.settings["options"]["motion"]["rooms"] = [study]
+    world.settings["features"]["timer"] = True
+    world.settings["options"]["timer"]["devices"] = [world.ids["switch.kettle"]]
     await world.save()
     world.tars.others.functions["motion"] = lambda finding: True
     await world.tars.automatic.async_switch([world.ids["light.reader"]], True, "motion")
@@ -263,7 +265,8 @@ async def test_everything_the_interface_needs(busy: World, admin: User) -> None:
     fairy = device(document, "switch.string")
     assert (fairy["name"], fairy["kind"], fairy["light"]) == ("Fairy lights", "plug", True)
     assert fairy["entities"]["power"] == "sensor.string_power"
-    assert device(document, "switch.kettle")["light"] is False
+    assert (device(document, "switch.kettle")["light"], device(document, "switch.kettle")["timer"]) == (False, True)
+    assert "timer" not in fairy
     assert "room" not in device(document, "light.spare")
     assert device(document, "light.reader")["can"] == "color"
     strip = device(document, "light.strip")
@@ -303,6 +306,7 @@ async def test_away_has_no_light(world: World, admin: User) -> None:
 async def test_automatic_needs_something_that_switches_and_a_room_that_wants_it(world: World, admin: User) -> None:
     lounge, study = (room["id"] for room in world.settings["rooms"][:2])
     world.settings["features"] |= {"motion": True, "wake": True}
+    # nothing in the lounge notices anybody, so nothing happens there by itself
     world.settings["options"]["motion"]["rooms"] = [lounge]
     world.settings["options"]["wake"] = {"room": study, "lamps": []}
     await world.save()
@@ -310,8 +314,12 @@ async def test_automatic_needs_something_that_switches_and_a_room_that_wants_it(
     def automatic() -> list[bool]:
         return [room["automatic"] for room in world.of(admin)["rooms"]]
 
-    assert automatic() == [False, False, False]  # nothing of TARS can switch yet
-    world.tars.others.functions["motion"] = lambda finding: True
+    assert automatic() == [False, False, False]
+    world.settings["options"]["motion"]["rooms"] = [lounge, study]
+    await world.save()
+    assert automatic() == [False, True, False]
+    world.settings["options"]["wake"] = {"room": study, "lamps": [world.ids["light.arc"]]}
+    await world.save()
     assert automatic() == [True, True, False]
     world.settings["features"] |= {"motion": False, "wake": False}
     await world.save()
@@ -321,7 +329,8 @@ async def test_automatic_needs_something_that_switches_and_a_room_that_wants_it(
 async def test_before_the_settings_and_without_tars(hass: HomeAssistant, tars: Tars, admin: User) -> None:
     empty = {
         "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "floors": [],
-        "rooms": [], "devices": [], "modes": {}, "day": None, "light": None, "why": {}, "messages": [],
+        "rooms": [], "devices": [], "modes": {}, "day": None, "light": None, "why": {}, "messages": [], "timers": {},
+        "wake": None, "air": {}, "band": None, "away": None, "guard": None,
     }  # fmt: skip
     assert home.home_of(tars, hass, admin) == empty
     assert home.home_of(None, hass, admin) == empty

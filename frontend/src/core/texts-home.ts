@@ -13,6 +13,7 @@ export const HOME = {
   "home.night": ["Good night.", "Gute Nacht."],
   "home.away": ["Have a good trip.", "Gute Reise."],
   "home.away.sub": ["TARS takes care while you are gone.", "TARS passt auf, solange ihr weg seid."],
+  "home.away.bye": ["See you soon.", "Bis bald."],
   "home.nobody": ["Nobody is home", "Niemand zu Hause"],
   "home.light.0": ["No light is on", "Kein Licht an"],
   "home.light.1": ["One light on", "Eine Lampe an"],

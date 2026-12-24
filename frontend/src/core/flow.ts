@@ -2,7 +2,7 @@ import { FEATURES, type Feature, type Settings } from "./model";
 import type { Place } from "./store";
 
 /** Features with something to ask. The others only need to be switched on. */
-export const ASKS = ["motion", "wake", "timer", "climate", "simulation", "guard", "guests"] as const satisfies readonly Feature[];
+export const ASKS = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "guests"] as const satisfies readonly Feature[];
 export type Ask = (typeof ASKS)[number];
 export type PageId =
   | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "others" | "overview" | "done";

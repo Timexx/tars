@@ -30,7 +30,8 @@ class SettingsStore:
     def __init__(self, hass: HomeAssistant) -> None:
         self._hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.settings", private=True, atomic_writes=True)
-        self._listeners: set[Callable[[], None]] = set()
+        # in the order in which they came: who reads something hears of it before those who ask them
+        self._listeners: dict[Callable[[], None], None] = {}
         self._lock = asyncio.Lock()
         self.revision = 0
         self._settings: Settings | None = None
@@ -123,8 +124,12 @@ class SettingsStore:
     @callback
     def async_listen(self, listener: Callable[[], None]) -> Callable[[], None]:
         """Call after every change. Returns how to stop."""
-        self._listeners.add(listener)
-        return lambda: self._listeners.discard(listener)
+        self._listeners[listener] = None
+
+        def stop() -> None:
+            self._listeners.pop(listener, None)
+
+        return stop
 
     @callback
     def _tell(self) -> None:

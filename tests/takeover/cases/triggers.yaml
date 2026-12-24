@@ -196,7 +196,7 @@
     - entity: automation.lantern_at_sunset
       verdict: clash
       lamps: [light.terrace_lantern]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
       also: 0
 
 - name: light at sunset, the trigger of the new editor
@@ -213,7 +213,7 @@
     - entity: automation.sofa_at_dusk
       verdict: clash
       lamps: [light.sofa_strip, light.arc_lamp]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
 
 - name: light when the sun is low
   why: "only light and every lamp written down; how TARS matches an elevation is not asked here"

@@ -11,6 +11,11 @@ const scene = (body: S, o: { wall?: string; floor?: string; glow?: string; x?: n
     <defs><radialGradient id=${id}><stop offset="0" stop-color=${glow}/><stop offset=".35" stop-color=${glow} stop-opacity=".55"/><stop offset="1" stop-color=${glow} stop-opacity="0"/></radialGradient></defs>
     <rect width="160" height="96" fill=${wall}/><rect y="78" width="160" height="18" fill=${floor}/><circle class="glow" cx=${x} cy=${y} r=${r} fill="url(#${id})"/>${body}`}</svg>`;
 };
+/** Light around a lamp. It falls off like a bell, so there is no circle to be seen. `fill` is for the shape that gets it. */
+const soft = (color: string) => {
+  const id = `h${++count}`;
+  return { fill: `url(#${id})`, defs: svg`<defs><radialGradient id=${id}>${[1, .82, .5, .22, .06, 0].map((o, i) => svg`<stop offset=${i / 5} stop-color=${color} stop-opacity=${o}/>`)}</radialGradient></defs>` };
+};
 const D = "#2a170a"; // furniture
 const N = { wall: "#1c1f33", floor: "#12131f", glow: "#ffb765" }; // outside at night
 
@@ -20,6 +25,17 @@ export const featureArt: Record<Feature, () => TemplateResult> = {
   motion: () => scene(svg`<path d="M104 24h30v54h-30z" fill=${D}/><circle cx="109" cy="52" r="1.6" fill="#ffcf8d"/><path d="M52 0v10" stroke=${D} stroke-width="1.6"/><path d="M41 19a11 9 0 0 1 22 0z" fill=${D}/><ellipse cx="52" cy="19.6" rx="8" ry="1.7" fill="#fff6e2"/>
     <rect x="84" y="12" width="9" height="12" rx="3" fill="#efe2cc"/><circle cx="88.500" cy="18" r="2.200" fill="#8d7a60"/><g class="wave" fill="none" stroke="#ffdcae" stroke-width="1.800" stroke-linecap="round"><path d="M80 27a11 11 0 0 0 17 0"/><path d="M76 32a17 17 0 0 0 25 0"/></g>
     <path d="M26 78V56h3v22zM18 56h19v3H18z" fill=${D}/>`, { x: 52, y: 22, r: 74, kind: "m-motion" }),
+  evening: () => {
+    const lit = soft("#ffb765"), chair = (x: number, d: number) => svg`<path d="M${x} 58h3v24h-3zM${x + 11 * d} 70h3v12h-3z"/><rect x=${d > 0 ? x : x - 11} y="68" width="14" height="3.500" rx="1.500"/>`;
+    return scene(svg`${lit.defs}<rect width="160" height="80" fill="#2b2b4a"/><path d="M0 80V52q40-12 80-5t80-6v39z" fill="#7a4038"/><path d="M0 80V62q50-9 90-2t70-5v25z" fill="#b8623a"/><path d="M0 80V71q46-7 84-2t76-3v14z" fill="#e0904f"/><path d="M0 13q40 22 80 12t80-8" fill="none" stroke="#120d14" stroke-width="1.400"/>
+      ${[[12, 19], [36, 26], [60, 27.500], [84, 24], [108, 20], [132, 17.500], [154, 16.500]].map(([x, y], i) => svg`<g class="bulb" style="--i:${i}"><circle class="halo" cx=${x} cy=${y + 4} r="21" fill=${lit.fill}/><circle cx=${x} cy=${y + 4} r="3.200" fill="#fff1d6"/></g>`)}
+      <g fill="#1a1013"><rect x="60" y="64" width="40" height="3.500" rx="1.700"/><path d="M78.500 66h3v16h-3zM70 80h20v2.500H70z"/>${chair(44, 1)}${chair(113, -1)}<path d="M77 64v-6h6v6z"/></g><circle class="halo" cx="80" cy="54" r="14" fill=${lit.fill}/><path d="M78.600 58q-1.200-4.500 1.700-7 2.700 2.500 1.400 7z" fill="#fff1d6"/>`, { floor: "#33201c", r: 1, kind: "m-choreo" });
+  },
+  follow: () => {
+    const sun = soft("#fff3dc");
+    return scene(svg`${sun.defs}<path class="arc" d="M18 70a62 54 0 0 1 124 0" fill="none" stroke="#efe2cc" stroke-width="1.600" stroke-dasharray="1 6" stroke-linecap="round" opacity=".6"/><g class="sun"><circle cx="80" cy="16" r="26" fill=${sun.fill} opacity=".6"/><circle cx="80" cy="16" r="8" fill="#fff3dc"/></g>
+      <path d="M80 48v30M70 78h20" stroke=${D} stroke-width="2.400"/><path class="shade" d="M69 32h22l7 17H62z" fill="#ffcf8d"/><g fill=${D}><rect x="106" y="62" width="34" height="12" rx="4"/><rect x="108" y="50" width="30" height="16" rx="5"/><rect x="102" y="57" width="7" height="21" rx="3.500"/><rect x="137" y="57" width="7" height="21" rx="3.500"/></g>`, { wall: "#6a4326", x: 80, y: 44, r: 74, kind: "m-follow" });
+  },
   wake: () => scene(svg`<g fill=${D}><rect x="22" y="58" width="84" height="16" rx="5"/><rect x="18" y="40" width="6" height="40" rx="3"/><rect x="103" y="52" width="5" height="28" rx="2.500"/></g><rect x="27" y="50" width="25" height="11" rx="5" fill="#efe2cc"/><path d="M56 60q5-10 18-10h20q10 0 10 10v3H56z" fill="#b87b46"/>
     <path d="M132 50v28M122 78h20" stroke=${D} stroke-width="2.400"/><path d="M122 32h20l6 18h-32z" fill="#ffdba6"/>`, { wall: "#7a4a2a", x: 132, y: 44, r: 86, glow: "#ffc98c", kind: "m-wake" }),
   timer: () => scene(svg`<rect x="20" y="22" width="74" height="42" rx="4" fill="#120c08"/><rect x="23" y="25" width="68" height="36" rx="2" fill="#3c5f78" class="tv"/><path d="M50 64h14v6H50zM40 70h34v3H40z" fill="#120c08"/><path d="M12 73h92v5H12z" fill=${D}/>
@@ -31,8 +47,8 @@ export const featureArt: Record<Feature, () => TemplateResult> = {
   guard: () => scene(svg`<path d="M26 44l38-24 38 24z" fill="#3a211d"/><path d="M32 44h64v38H32z" fill="#4a4036"/><path d="M57 58h14v24H57z" fill="#241c16"/><rect x="40" y="52" width="10" height="10" fill="#241c16"/><rect x="78" y="52" width="10" height="10" fill="#241c16"/>
     ${phone(112, 22, svg`<rect x="116" y="32" width="24" height="15" rx="3" fill="#ffb765"/><path d="M119 37h12M119 41.500h17" stroke="#6d3f1e" stroke-width="1.800" stroke-linecap="round"/><path d="M128 54l9 3v6q0 7-9 10-9-3-9-10v-6z" fill="#7a5a3c"/><path d="M124 63l3 3 6-6" fill="none" stroke="#fff3dc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`, 58)}
     <g class="wave" fill="none" stroke="#ffdcae" stroke-width="1.800" stroke-linecap="round"><path d="M58 53a8 8 0 0 1 12 0"/><path d="M54 48.500a14 14 0 0 1 20 0"/></g>`, { ...N, x: 64, y: 58, r: 50 }),
-  choreo: () => scene(svg`${[22, 51, 80, 109, 138].map((x, i) => svg`<g class="bulb" style="--i:${i}"><path d="M${x} 0v${[20, 30, 14, 34, 22][i]}" stroke=${D} stroke-width="1.500"/><circle class="halo" cx=${x} cy=${[26, 36, 20, 40, 28][i]} r="17" fill="#ffb765"/><circle cx=${x} cy=${[26, 36, 20, 40, 28][i]} r="6" fill="#fff1d6"/></g>`)}
-    <g fill=${D}><rect x="44" y="62" width="72" height="14" rx="5"/><rect x="40" y="50" width="8" height="28" rx="4"/><rect x="112" y="50" width="8" height="28" rx="4"/><rect x="48" y="49" width="64" height="16" rx="5"/></g>`, { wall: "#42240f", floor: "#2b1608", r: 1, kind: "m-choreo" }),
+  choreo: () => { const lit = soft("#ffb765"); return scene(svg`${lit.defs}${[22, 51, 80, 109, 138].map((x, i) => svg`<g class="bulb" style="--i:${i}"><path d="M${x} 0v${[20, 30, 14, 34, 22][i]}" stroke=${D} stroke-width="1.500"/><circle class="halo" cx=${x} cy=${[26, 36, 20, 40, 28][i]} r="27" fill=${lit.fill}/><circle cx=${x} cy=${[26, 36, 20, 40, 28][i]} r="6" fill="#fff1d6"/></g>`)}
+    <g fill=${D}><rect x="44" y="62" width="72" height="14" rx="5"/><rect x="40" y="50" width="8" height="28" rx="4"/><rect x="112" y="50" width="8" height="28" rx="4"/><rect x="48" y="49" width="64" height="16" rx="5"/></g>`, { wall: "#42240f", floor: "#2b1608", r: 1, kind: "m-choreo" }); },
   guests: () => scene(svg`<rect x="22" y="46" width="42" height="32" rx="5" fill="#a9623a"/><path d="M35 46v-6q0-3 3-3h10q3 0 3 3v6h-3v-6H38v6z" fill=${D}/><path d="M30 46h3v32h-3zM53 46h3v32h-3z" fill="#7d4526"/>
     ${phone(92, 16, svg`<g fill="#2a170a"><path d="M98 26h8v8h-8zM110 26h8v8h-8zM98 38h8v8h-8zM110 38h3v3h-3zM115 41h3v5h-3zM110 43h3v3h-3zM108 30h1v1h-1z"/></g><g fill="#f2e6d3"><path d="M100.500 28.500h3v3h-3zM112.500 28.500h3v3h-3zM100.500 40.500h3v3h-3z"/></g><rect x="97" y="52" width="22" height="7" rx="3.500" fill="#ffb765"/><rect x="97" y="62" width="22" height="7" rx="3.500" fill="#cbb693"/>`, 60)}
     <path d="M136 50v28M128 78h16" stroke=${D} stroke-width="2.200"/><path d="M129 36h14l5 14h-24z" fill="#ffcf8d"/>`, { x: 136, y: 46, r: 74 }),
@@ -57,7 +73,7 @@ export const stripArt = () => {
     <rect width="320" height="96" fill="#2a2320"/><rect y="78" width="320" height="18" fill="#1a1512"/><rect x="40" y="26" width="240" height="30" fill="url(#${id})" filter="url(#${id}b)" opacity=".95"/><rect x="40" y="46" width="240" height="6" rx="3" fill="url(#${id})"/><g fill="#120d0a"><rect x="84" y="62" width="152" height="18" rx="6"/><rect x="78" y="52" width="13" height="30" rx="5"/><rect x="229" y="52" width="13" height="30" rx="5"/></g>`}</svg>`;
 };
 /** Lamps one after the other, or all together */
-export const syncArt = (together: boolean) => html`<svg class="art sync ${together ? "all" : ""}" viewBox="0 0 160 70" aria-hidden="true">${svg`<rect width="160" height="70" fill="#33200f"/>${[20, 44, 68, 92, 116, 140].map((x, i) => svg`<g class="bulb" style="--i:${i}"><path d="M${x} 0v24" stroke="#1b0f06" stroke-width="1.500"/><circle class="halo" cx=${x} cy="32" r="15" fill="#ffb765"/><circle cx=${x} cy="32" r="6" fill="#fff1d6" class="core"/></g>`)}`}</svg>`;
+export const syncArt = (together: boolean) => { const lit = soft("#ffb765"); return html`<svg class="art sync ${together ? "all" : ""}" viewBox="0 0 160 70" aria-hidden="true">${svg`${lit.defs}<rect width="160" height="70" fill="#33200f"/>${[20, 44, 68, 92, 116, 140].map((x, i) => svg`<g class="bulb" style="--i:${i}"><path d="M${x} 0v24" stroke="#1b0f06" stroke-width="1.500"/><circle class="halo" cx=${x} cy="32" r="24" fill=${lit.fill}/><circle cx=${x} cy="32" r="6" fill="#fff1d6" class="core"/></g>`)}`}</svg>`; };
 
 /** A home without Hue: any lamp over any table */
 export const plainArt = () => scene(svg`<path d="M80 0v22" stroke=${D} stroke-width="1.800"/><path d="M62 38a18 16 0 0 1 36 0z" fill=${D}/><ellipse cx="80" cy="39" rx="13" ry="2.400" fill="#fff6e2"/><path d="M42 64h76v4H42zM50 68h4v14h-4zM106 68h4v14h-4z" fill=${D}/><path d="M72 64v-7h10v7zM82 59h3v3h-3z" fill="#efe2cc"/>`, { x: 80, y: 42, r: 78 });
@@ -72,10 +88,12 @@ export const artStyle = css`
   .m-motion .wave path, .wave path { animation: wave 2.4s ease-in-out infinite; } .wave path + path { animation-delay: .3s; }
   @keyframes wave { 0%, 100% { opacity: .15; } 45% { opacity: 1; } }
   .m-wake .glow { animation: dawn 6s ease-in-out infinite alternate; } @keyframes dawn { from { opacity: .15; } to { opacity: 1; } }
+  .m-follow .sun { transform-origin: 80px 70px; animation: sun 9s cubic-bezier(.45, 0, .55, 1) infinite alternate; } @keyframes sun { from { transform: rotate(-52deg); } to { transform: rotate(58deg); } }
+  .m-follow .shade { animation: shade 9s ease-in-out infinite alternate; } @keyframes shade { from { fill: #ffe9c9; } 45% { fill: #fff6e6; } to { fill: #ff9f4d; } } .m-follow .glow { animation: calm 9s ease-in-out infinite alternate; } @keyframes calm { from, 45% { opacity: 1; } to { opacity: .55; } }
   .hand { transform-origin: 128px 44px; animation: turn 9s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
   .win rect { fill: #241c16; animation: window 8s steps(1) infinite; } .win rect:nth-child(1), .win rect:nth-child(5) { animation-delay: -5s; } .win rect:nth-child(3) { animation-delay: -2.500s; }
   @keyframes window { 0%, 100% { fill: #ffc27a; } 55% { fill: #241c16; } }
-  .halo { opacity: .5; } .m-choreo .bulb, .sync .bulb { animation: bulb 3.6s ease-out infinite; animation-delay: calc(var(--i) * .16s); }
+  .halo { opacity: .8; } .m-choreo .bulb, .sync .bulb { animation: bulb 3.6s ease-out infinite; animation-delay: calc(var(--i) * .16s); }
   .sync.all .bulb { animation-delay: 0s; } @keyframes bulb { 0% { opacity: .12; } 12%, 70% { opacity: 1; } 90%, 100% { opacity: .12; } }
   .m-look .lens { animation: look 4s ease-in-out infinite; } @keyframes look { 0%, 100% { transform: none; } 25% { transform: translate(60px, 2px); } 50% { transform: translate(70px, 32px); } 75% { transform: translate(6px, 32px); } }
   .ring { transform-origin: 160px 80px; animation: ring 1.6s ease-out infinite; } @keyframes ring { 0% { transform: scale(.85); opacity: 1; } 100% { transform: scale(1.350); opacity: 0; } } .bridge.done .ring { animation: none; stroke: #7fd6a4; }

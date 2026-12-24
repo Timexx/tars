@@ -41,7 +41,7 @@ One YAML file per topic in `cases/`, each a list:
     - entity: automation.hallway_light       # or `outside: light.terrace_wall` for something unknown
       verdict: clash                         # clash, more, unsure, hand, safety, off, other
       lamps: [light.hallway_ceiling]         # certain ones only
-      match: {by: motion}                    # or {by: wake}, {by: phase, phase: evening, until: night}, or null
+      match: {by: motion}                    # or {by: wake}, {by: curve}, {by: phase, phase: evening, until: night, sun: true}, or null
       also: 0                                # how many other things would stop
       returns: false                         # comes back after a restart
       learned: [{what: after, minutes: 2}]   # without `from`

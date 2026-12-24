@@ -32,7 +32,7 @@
     - entity: automation.fire_place_light
       verdict: clash
       lamps: [light.fireplace_light]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
 
 - name: Rauchglaslampe
   why: "German: Rauchglas is smoked glass, not smoke"
@@ -61,7 +61,7 @@
     - entity: automation.gas_lantern_on
       verdict: clash
       lamps: [light.terrace_lantern]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
 
 - name: Schlossgarten
   why: "German: a Schloss is also a lock, this one is a garden lamp"

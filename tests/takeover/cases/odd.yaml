@@ -26,7 +26,7 @@
     - entity: automation.no_id_at_all
       verdict: clash
       lamps: [light.arc_lamp]
-      match: {by: phase, phase: evening}
+      match: {by: phase, phase: evening, sun: true}
 
 - name: two automations without an id
   why: "Reading: YAML without an id; each is its own entry"

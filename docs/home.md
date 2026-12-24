@@ -68,7 +68,9 @@ Everything is made of the same material. The pieces are in `ui/motion.ts`, nothi
 ## The parts
 
 **Overview.** Only what matters now: messages that need somebody, rooms with light on, what is running (music, climate,
-vacuum, a moving blind). Nothing on: one calm sentence.
+vacuum, a moving blind, whatever goes off by itself soon). Nothing on: one calm sentence. From the evening before until it
+is over, the waking light, with a switch to sleep in for once. While everybody is away, one card says whether TARS is
+watching, what has moved, and when the home looks lived in.
 
 **Rooms.** All rooms by floor. A card has the name, what is on, a switch and brightness: the card itself is the slider,
 its filling is the brightness in the colour of the light. A tap opens the room.
@@ -76,9 +78,13 @@ its filling is the brightness in the colour of the light. A tap opens the room.
 **A room.** Scenes in a row. Lamps by group ("Sofa corner"), each a tile with the same slider. A tap marks a lamp, several
 can be marked, the icon switches it. The dock at the bottom works on what is marked, or on the whole room: on and off,
 brightness, the colours used last, plus for a new one. A strip with several colours gets a wheel with one point per part.
-Then blinds, climate, other devices, and one line about what TARS does here by itself.
+Then blinds, climate, other devices, the waking light in its room, and one line about what TARS does here by itself.
 
-**Climate.** Temperature and humidity of every room with the last 24 hours, and everything that heats or cools.
+**A device** that may go off by itself (`timer`) has the usual times as buttons and a slider for every other. For something
+that is off it says "Switch on for". While the time runs: when it goes off, a line that ebbs away, longer, leave it on.
+
+**Climate.** Temperature and humidity of every room with the last 24 hours, and everything that heats or cools. Where TARS
+watches the air, a line shows what is good and where a whole day in this room was.
 
 **Technology.** What can't be reached, weak batteries, doors and windows, sockets and other devices. Administrators find
 the settings here.
