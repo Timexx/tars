@@ -38,7 +38,7 @@ quiet=$(ls tests/tars/test_feature_*.py tests/tars/test_evening_plan.py | grep -
 tests features-1 $quiet &
 tests features-2 tests/tars/test_feature_wake.py tests/tars/test_feature_climate.py tests/tars/test_feature_timer.py &
 tests features-3 tests/tars/test_feature_guard.py tests/tars/test_feature_simulation.py &
-tests day tests/tars/test_day.py &
+tests day tests/tars/test_day.py tests/release &
 tests reading tests/tars/test_takeover_read.py tests/tars/test_takeover_past.py tests/tars/test_takeover_decide.py tests/privacy &
 tests switching tests/tars/test_takeover_switch.py &
 tests cases-1 $cases -k "$some" &

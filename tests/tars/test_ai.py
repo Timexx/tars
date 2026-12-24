@@ -211,8 +211,11 @@ async def test_read(hass: HomeAssistant, house: House, opened: Tars, admin: str)
     home = result.data
     assert home["language"] == "English" and home["floors"] == ["Ground floor", "Upper floor"]
     assert home["room_kinds"]["bath"] == "Bathroom" and home["last_proposal"] is None
-    ceiling = next(device for device in home["devices"] if device["id"] == house.ids["ceiling"])
-    assert ceiling == {"id": house.ids["ceiling"], "name": "Ceiling", "kind": "light", "can": "color"}
+    # only the beginning of an id, which is enough to say which one is meant
+    short = min((device["id"] for device in home["devices"]), key=len)
+    assert 4 <= len(short) < 32 and house.ids["ceiling"] not in json.dumps(home)
+    ceiling = next(device for device in home["devices"] if house.ids["ceiling"].startswith(device["id"]))
+    assert ceiling == {"id": house.ids["ceiling"][: len(short)], "name": "Ceiling", "kind": "light", "can": "color"}
     assert home["now"]["tars"] == 1 and home["now"]["features"]["guests"] == {"on": False}
     assert set(home["features"]) == set(house.settings["features"])
     assert "turn_on" in home["features"]["evening"]["options"]
@@ -239,7 +242,7 @@ async def test_no_private_word_in_anything(hass: HomeAssistant, house: House, op
 
 async def test_check_stores_nothing(hass: HomeAssistant, house: House, opened: Tars, admin: str) -> None:
     result = await call(hass, admin, "tars_check", proposal=change(house, modes={"party": False}))
-    assert not result.error and result.data == {"problems": [], "changes": ["mode party off"]}
+    assert not result.error and result.data == {"problems": [], "changes": ["mode party can no longer be chosen"]}
     result = await call(hass, admin, "tars_check", proposal=change(house, names={"abc": "x"}))
     assert result.data["problems"] == ['names: there is no device "abc", use the ids of the devices']
     assert opened.ai.waiting is None
@@ -248,7 +251,11 @@ async def test_check_stores_nothing(hass: HomeAssistant, house: House, opened: T
 async def test_propose(hass: HomeAssistant, house: House, opened: Tars, admin: str) -> None:
     before = (opened.store.revision, opened.store.settings)
     result = await call(hass, admin, "tars_propose", proposal=change(house, modes={"party": False}))
-    assert not result.error and result.data["proposed"] and result.data["changes"] == ["mode party off"]
+    assert (
+        not result.error
+        and result.data["proposed"]
+        and result.data["changes"] == ["mode party can no longer be chosen"]
+    )
     first = opened.ai.waiting
     assert (first["way"], first["changes"]["modes"]) == ("mcp", {"party": False})
 
@@ -400,11 +407,12 @@ async def test_the_waiting_proposal_survives_a_restart(house: House, panel: Pane
 
 async def test_the_text_to_copy(house: House, panel: Panel, flat: Tars) -> None:
     text = (await panel.ask("tars/ai", copy=True))["text"]
-    assert text.startswith("Help me set up TARS") and "Here is my home:" in text and house.ids["desk"] in text
+    assert text.startswith("Help me set up TARS") and "Here is my home:" in text
+    assert house.ids["desk"][:4] in text and house.ids["desk"] not in text
     home = json.loads(text.partition("Here is my home:\n")[2])
     assert home == {key: value for key, value in flat.ai.home(flat.store.settings).items() if key != "last_proposal"}
     short = (await panel.ask("tars/ai", copy=False))["text"]
-    assert "tars_propose" in short and house.ids["desk"] not in short and "tars_propose" not in text
+    assert "tars_propose" in short and house.ids["desk"][:4] not in short and "tars_propose" not in text
 
     house.settings["language"] = "de"
     await house.save()
@@ -455,6 +463,17 @@ async def test_opening_adds_a_narrow_entrance(
     assert await panel.ask("tars/ai/close") == {"entrance": "closed", "ours": False}
     assert mcp_entries(hass) == []
     assert await panel.ask("tars/ai/close") == {"entrance": "closed", "ours": False}
+
+
+def test_the_home_is_short_enough_to_be_pasted() -> None:
+    home = {
+        "devices": [{"id": f"{n:04x}", "name": f"Lamp {n}", "kind": "light"} for n in range(150)],
+        "now": {"hidden": []},
+    }
+    text = ai._lines(home)
+    assert json.loads(text) == home
+    # one device in one line
+    assert len(text.splitlines()) < 160 and len(text) < 9000
 
 
 async def test_no_half_open_dialog_stays_behind(

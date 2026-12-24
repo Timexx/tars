@@ -62,10 +62,12 @@ NOT_YET: Final = (
     "TARS is not set up yet. Ask the person to open TARS in Home Assistant and choose a language, then try again."
 )
 LANGUAGE_NAMES: Final = {"en": "English", "de": "German"}
+# characters in one line of the home, for copying
+WIDE: Final = 180
 
 EXAMPLE: Final = """{
   "tars": 1,
-  "say": "Short: what this is and why, at most 300 characters",
+  "say": "What this is and why, and what you had to guess, at most 500 characters",
   "rooms": [{"name": "Living room", "floor": "Ground floor", "kind": "living", "devices": ["<id>", "<id>"]}],
   "names": {"<id>": "Reading lamp"},
   "lamps": {"<id of a socket>": true},
@@ -80,75 +82,108 @@ EXAMPLE: Final = """{
 GUIDE: Final[tuple[tuple[str, str, str], ...]] = (
     (
         "",
-        "Help me set up TARS for my home. TARS runs the light and a few other things in Home Assistant, by the time of "
-        "day and by what happens.",
+        "Help me set up TARS for my home. TARS runs the light and a few other things in Home Assistant, by the "
+        "time of day and by what happens.",
         "Hilf mir, TARS für mein Zuhause einzurichten. TARS steuert das Licht und ein paar andere Dinge in Home "
         "Assistant, nach der Tageszeit und nach dem, was passiert.",
     ),
     (
         "",
-        "You can only propose. Nothing changes until I have looked at your proposal in TARS and accepted it, so never "
-        "say that something is set up, saved or switched.",
-        "Du kannst nur vorschlagen. Es ändert sich nichts, bis ich deinen Vorschlag in TARS angesehen und übernommen "
-        "habe. Sag also nie, etwas sei eingerichtet, gespeichert oder geschaltet.",
+        "You can only propose. Nothing changes until I have looked at your proposal in TARS and accepted it, so "
+        "never say that something is set up, saved or switched.",
+        "Du kannst nur vorschlagen. Es ändert sich nichts, bis ich deinen Vorschlag in TARS angesehen und "
+        "übernommen habe. Sag also nie, etwas sei eingerichtet, gespeichert oder geschaltet.",
     ),
     (
         "",
-        "Talk with me in English, in everyday words, without technical terms. Ask one thing at a time, in this order: "
-        "rooms, devices, my day, features. Suggest an answer from what is there, so that I only have to correct it.",
-        "Sprich Deutsch mit mir, in Alltagsworten, ohne Fachbegriffe, und duze mich. Frag immer nur eine Sache, in "
-        "dieser Reihenfolge: Räume, Geräte, mein Tag, Funktionen. Schlag aus dem, was da ist, eine Antwort vor, sodass "
-        "ich nur noch korrigieren muss.",
+        "Talk with me in English, in everyday words, without technical terms and without ids. Ask about one topic "
+        "at a time, in this order: rooms; devices (where they belong, other names, which ones I don't want to "
+        "see); my day (getting up, evening, going to bed, days off, and when I want quiet from messages); "
+        "features. Suggest an answer from what is there, so that I only have to correct it. Tell me what you had "
+        "to guess.",
+        "Sprich Deutsch mit mir, in Alltagsworten, ohne Fachbegriffe und ohne ids, und duze mich. Frag immer nur "
+        "zu einem Thema, in dieser Reihenfolge: Räume; Geräte (wohin sie gehören, andere Namen, welche ich nicht "
+        "sehen will); mein Tag (Aufstehen, Abend, Schlafen, freie Tage und wann ich Ruhe vor Meldungen will); "
+        "Funktionen. Schlag aus dem, was da ist, eine Antwort vor, sodass ich nur noch korrigieren muss. Sag mir, "
+        "was du raten musstest.",
     ),
     (
         "",
-        "Never ask for passwords, keys or anything about people. You don't see who is at home or what devices do right "
-        "now, and you don't need to. Messages, guests and existing automations I set up in TARS myself.",
-        "Frag nie nach Passwörtern, Schlüsseln oder etwas über Personen. Du siehst nicht, wer zu Hause ist oder was "
-        "die Geräte gerade tun, und brauchst das auch nicht. Meldungen, Besuch und vorhandene Automationen richte ich "
-        "selbst in TARS ein.",
+        "Never ask for passwords, keys or anything about people. You don't see who is at home or what devices do "
+        "right now, and you don't need to. Who gets messages, who my guests are and what happens to existing "
+        "automations I set up in TARS myself.",
+        "Frag nie nach Passwörtern, Schlüsseln oder etwas über Personen. Du siehst nicht, wer zu Hause ist oder "
+        "was die Geräte gerade tun, und brauchst das auch nicht. Wer Meldungen bekommt, wer zu Besuch kommt und "
+        "was mit vorhandenen Automationen passiert, stelle ich selbst in TARS ein.",
     ),
     (
         "tools",
-        "Read my home with tars_read first. Check a proposal with tars_check, then hand it over with tars_propose. "
-        "Then tell me to open TARS in Home Assistant, where it waits. A new proposal takes the place of the one "
-        "before.",
+        "Read my home with tars_read first. Check a proposal with tars_check, then hand it over with "
+        "tars_propose. Then tell me to open TARS in Home Assistant, where it waits. A new proposal takes the "
+        "place of the one before.",
         "Lies zuerst mit tars_read mein Zuhause. Prüfe einen Vorschlag mit tars_check und übergib ihn dann mit "
         "tars_propose. Sag mir dann, dass ich TARS in Home Assistant öffne, dort wartet er. Ein neuer Vorschlag "
         "ersetzt den vorherigen.",
     ),
     (
         "copy",
-        "At the end, answer with one proposal as a JSON object in a code block. I paste your whole answer into TARS, "
-        "which tells me if something does not fit.",
+        "At the end, answer with one proposal as a JSON object in a code block. I paste your whole answer into "
+        "TARS, which tells me if something does not fit.",
         "Antworte zum Schluss mit genau einem Vorschlag als JSON-Objekt in einem Codeblock. Ich füge deine ganze "
         "Antwort in TARS ein, das mir sagt, falls etwas nicht passt.",
     ),
     (
         "",
-        'A proposal is one JSON object like this. Everything except "tars" is optional, and what is missing stays as '
-        "it is:",
-        'Ein Vorschlag ist ein JSON-Objekt wie dieses. Alles außer "tars" ist freiwillig, und was fehlt, bleibt wie es '
-        "ist:",
+        'A proposal is one JSON object like this. Everything except "tars" is optional. What is missing stays as '
+        "it is, also inside of a feature. A list you give takes the place of the whole old list:",
+        'Ein Vorschlag ist ein JSON-Objekt wie dieses. Alles außer "tars" ist freiwillig. Was fehlt, bleibt wie '
+        "es ist, auch innerhalb einer Funktion. Eine Liste, die du angibst, ersetzt die ganze alte Liste:",
     ),
     ("", EXAMPLE, EXAMPLE),
     (
         "",
+        '- "now" is how TARS is set up today, in the form of a proposal.\n'
+        '- "say" is for me: in English, what you suggest and why, without ids.\n'
         "- Say which device by its id, never by its name. Say rooms and floors by name.\n"
-        '- "rooms" is the whole list: a room that is not in it is gone, a device in none of them has no room. Keep the '
-        "name of a room that stays: a renamed room is a new one and loses what was set for it.\n"
-        '- "hidden" is the whole list of hidden devices.\n'
-        '- "kind" is one of the room_kinds, "floor" one of the floors.\n'
-        '- "day" holds only the times that change. They come in the order early (first light), waking, active, day, '
-        "evening, winddown, night. A time after midnight belongs to the night before.\n"
+        '- "rooms" is the whole list, in the order I see: a room that is not in it is gone, a device in none of '
+        'them has no room. A room without "devices" keeps those it has. To rename a room, give the new "name" and '
+        'the present one as "was", then it keeps everything that is set for it.\n'
+        '- "kind" is one of the room_kinds and only counts for a new room, "floor" is one of the floors. Leave '
+        '"floor" out if there are none.\n'
+        '- "names" gives devices another name. "lamps" says in which sockets there is a lamp, so that TARS treats '
+        'them as light. "hidden" is the whole list of devices I don\'t want to see in TARS.\n'
+        '- "day" holds the times that change, for workdays and for days off. In their order: early (dim light for '
+        "whoever is up before the others), waking (getting up), active (bright light for bathroom and breakfast), "
+        "day (daylight is enough), evening (cosy light), winddown (dimmer and calmer), night (going to bed). A "
+        "time that passes the next one needs that one moved as well. A time after midnight belongs to the night "
+        'before. "free_days" are written mon to sun. The evening before a day off already goes by the times for '
+        "days off.\n"
+        '- "modes" are what I can choose in TARS: holiday (at home with time off, every day like a day off), away '
+        "(everybody is travelling), guests (somebody stays overnight), party. true: I can choose it. It switches "
+        "nothing on.\n"
+        '- "quiet": from when to when ordinary messages make no sound. Danger and urgent ones always do.\n'
         '- "features": "on" and the options listed for each feature.',
+        '- "now" ist, wie TARS heute eingestellt ist, in der Form eines Vorschlags.\n'
+        '- "say" ist für mich: auf Deutsch, was du vorschlägst und warum, ohne ids.\n'
         "- Ein Gerät nennst du über seine id, nie über den Namen. Räume und Etagen nennst du beim Namen.\n"
-        '- "rooms" ist die ganze Liste: Ein Raum, der fehlt, ist weg, ein Gerät in keinem davon hat keinen Raum. Lass '
-        "Räume, die bleiben, so heißen: Ein umbenannter Raum ist ein neuer und verliert, was für ihn eingestellt war.\n"
-        '- "hidden" ist die ganze Liste der ausgeblendeten Geräte.\n'
-        '- "kind" ist eine der room_kinds, "floor" eine der Etagen.\n'
-        '- "day" enthält nur die Zeiten, die sich ändern. Sie kommen in der Reihenfolge early (erstes Licht), waking '
-        "(Aufstehen), active, day, evening, winddown, night. Eine Zeit nach Mitternacht gehört zur Nacht davor.\n"
+        '- "rooms" ist die ganze Liste, in der Reihenfolge, die ich sehe: Ein Raum, der fehlt, ist weg, ein Gerät '
+        'in keinem davon hat keinen Raum. Ein Raum ohne "devices" behält seine. Um einen Raum umzubenennen, gib '
+        'den neuen Namen als "name" und den jetzigen als "was" an, dann behält er alles, was für ihn eingestellt '
+        "ist.\n"
+        '- "kind" ist eine der room_kinds und zählt nur bei einem neuen Raum, "floor" ist eine der Etagen. Gibt '
+        'es keine Etagen, lass "floor" weg.\n'
+        '- "names" gibt Geräten einen anderen Namen. "lamps" sagt, in welchen Steckdosen eine Lampe steckt, dann '
+        'behandelt TARS sie als Licht. "hidden" ist die ganze Liste der Geräte, die ich in TARS nicht sehen will.\n'
+        '- "day" enthält die Zeiten, die sich ändern, für Arbeitstage (work) und freie Tage (free). In ihrer '
+        "Reihenfolge: early (gedämpftes Licht für alle, die früher wach sind), waking (Aufstehen), active (helles "
+        "Licht für Bad und Frühstück), day (Tageslicht reicht), evening (gemütliches Licht), winddown (dunkler "
+        "und ruhiger), night (Schlafen). Eine Zeit, die an der nächsten vorbeirückt, braucht auch für die nächste "
+        'eine neue. Eine Zeit nach Mitternacht gehört zur Nacht davor. "free_days" schreibst du mon, tue, wed, '
+        "thu, fri, sat, sun. Der Abend vor einem freien Tag läuft schon nach den Zeiten für freie Tage.\n"
+        '- "modes" ist, was ich in TARS auswählen kann: holiday (zu Hause und frei, jeder Tag wie ein freier '
+        "Tag), away (alle sind verreist), guests (jemand übernachtet), party. true heißt: Ich kann es auswählen. "
+        "Eingeschaltet wird damit nichts.\n"
+        '- "quiet": von wann bis wann normale Meldungen keinen Ton machen. Gefahr und Eiliges klingelt immer.\n'
         '- "features": "on" und die Optionen, die bei jeder Funktion stehen.',
     ),
 )
@@ -216,7 +251,7 @@ class Ai:
         """The home as an AI may see it: names of rooms and devices, what is set, what can be set."""
         inventory = async_inventory(self.hass)
         areas = {area["id"]: area["name"] for area in inventory["areas"]}
-        return {
+        home = {
             "language": LANGUAGE_NAMES[settings["language"]],
             "floors": [floor["name"] for floor in settings["floors"]],
             "room_kinds": {kind: label for kind, label, _ in proposal.ROOM_KINDS},
@@ -228,6 +263,7 @@ class Ai:
             },
             "last_proposal": self._last(),
         }
+        return proposal.shorten(home, proposal.short_ids(inventory))
 
     def _last(self) -> dict[str, Any] | None:
         """What became of what was proposed last."""
@@ -242,8 +278,7 @@ class Ai:
             return guide(language)
         home = self.home(self.store.settings)
         del home["last_proposal"]
-        data = json.dumps(home, ensure_ascii=False, indent=1)
-        return f"{guide(language, 'copy')}\n\n{HOME_HEADING[language]}\n{data}"
+        return f"{guide(language, 'copy')}\n\n{HOME_HEADING[language]}\n{_lines(home)}"
 
     # ------------------------------------------------------------------ proposals
 
@@ -414,6 +449,22 @@ class Ai:
     def _tell(self) -> None:
         for listener in list(self._listeners):
             listener()
+
+
+def _lines(value: Any, depth: int = 0) -> str:
+    """JSON a person can still look at, and short enough to be pasted: what fits stands in one line."""
+    flat = json.dumps(value, ensure_ascii=False)
+    if len(flat) <= WIDE or not isinstance(value, dict | list) or not value:
+        return flat
+    pad = " " * (depth + 1)
+    if isinstance(value, dict):
+        parts = [
+            f"{pad}{json.dumps(key, ensure_ascii=False)}: {_lines(item, depth + 1)}" for key, item in value.items()
+        ]
+        return "{\n" + ",\n".join(parts) + "\n" + " " * depth + "}"
+    if all(isinstance(item, str) for item in value):
+        return flat
+    return "[\n" + ",\n".join(f"{pad}{_lines(item, depth + 1)}" for item in value) + "\n" + " " * depth + "]"
 
 
 def _shape(entry: ConfigEntry) -> dict[str, Any]:

@@ -23,14 +23,14 @@ from .settings import MAX_ITEMS, MAX_ROOMS, Settings, check
 
 VERSION: Final = 1
 MOST_BYTES: Final = 200_000
-MOST_SAID: Final = 300
+MOST_SAID: Final = 500
 MOST_NAME: Final = 80
 # so many braces that begin nothing are looked at: an answer in words has a few, and each one costs time
 MOST_BROKEN: Final = 50
 # the blocks of the page on which the person says yes. Each can be left out.
 PARTS: Final = ("rooms", "day", "features")
 FIELDS: Final = ("tars", "say", "rooms", "names", "lamps", "hidden", "day", "modes", "quiet", "features")
-ROOM_FIELDS: Final = ("name", "floor", "kind", "devices")
+ROOM_FIELDS: Final = ("name", "was", "floor", "kind", "devices")
 # the kinds of rooms the setup offers, as ROOM_TYPES in frontend/src/setup/page.ts: kind, name, icon
 ROOM_KINDS: Final = (
     ("living", "Living room", "mdi:sofa"),
@@ -50,7 +50,7 @@ ICON_OF: Final = {kind: icon for kind, _, icon in ROOM_KINDS}
 KIND_OF: Final = {icon: kind for kind, _, icon in ROOM_KINDS}
 NO_KIND_ICON: Final = "mdi:home-outline"
 DAYS: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-PLANS: Final = {"work": "workdays", "free": "days off"}
+PLANS: Final = {"work": "times on workdays", "free": "times on days off"}
 # what no AI may touch, and why
 NEVER: Final = {
     "others": "what happens to existing automations is decided by the person in TARS",
@@ -78,16 +78,18 @@ class Option:
 # every feature: what it does, and what of it can be proposed, see docs/features.md
 FEATURE_HELP: Final[dict[str, tuple[str, dict[str, Option]]]] = {
     "motion": (
-        "Light on when somebody comes, off when the room has been empty for a while.",
+        "Light goes on when somebody comes and off when the room has been empty for a while.",
         {
             "rooms": Option("rooms", "rooms with a motion or presence sensor where this happens"),
-            "minutes": Option("number", "minutes without motion until the light goes off", low=1, high=240),
+            "minutes": Option(
+                "number", "minutes without motion until the light goes off, the same for all rooms", low=1, high=240
+            ),
             "without": Option("lamps", "lamps of these rooms that stay out of it"),
             "dark": Option("rooms", "rooms without a light sensor that are dark in daytime as well"),
         },
     ),
     "evening": (
-        "Lamps go on in the evening and off when the night begins.",
+        "Switches the chosen lamps on by itself every evening, and off when the night begins.",
         {
             "turn_on": Option("lamps", "lamps that go on in the evening", field="on"),
             "turn_off": Option("lamps", "lamps that go off when the night begins", field="off"),
@@ -95,11 +97,12 @@ FEATURE_HELP: Final[dict[str, tuple[str, dict[str, Option]]]] = {
         },
     ),
     "follow": (
-        "Lamps that are on get warmer and calmer with the day.",
+        "Lamps that are on get warmer and dimmer towards the night. It never switches one on. "
+        "Lamps that can only dim do not get warmer.",
         {"lamps": Option("lamps", "lamps that do so no matter who switched them on")},
     ),
     "wake": (
-        "Light slowly gets brighter until the time of waking.",
+        'Light instead of an alarm: it slowly gets brighter until the time "waking", on workdays and days off.',
         {
             "room": Option("room", "the room where somebody is woken"),
             "lamps": Option("lamps", "the lamps that wake"),
@@ -118,11 +121,11 @@ FEATURE_HELP: Final[dict[str, tuple[str, dict[str, Option]]]] = {
         },
     ),
     "simulation": (
-        "Light at believable times while everybody is away.",
+        'Light at believable times while everybody is away. Works while the person has set TARS to "away".',
         {"lamps": Option("lamps", "lamps that can be seen from outside")},
     ),
     "guard": (
-        "Says when something moves while everybody is away.",
+        'Tells the person when something moves while everybody is away. Works while TARS is set to "away".',
         {
             "sensors": Option("sensors", "motion, presence, door and window sensors that count"),
             "robot": Option("flag", "ignore motion sensors while a vacuum robot drives"),
@@ -202,6 +205,30 @@ def tidy(value: Any, depth: int = 0) -> Any:
     if isinstance(value, list):
         return [tidy(item, depth + 1) for item in value]
     return value
+
+
+# ------------------------------------------------------------------ devices by the beginning of their id
+
+LONG_ID: Final = re.compile(r"[0-9a-f]{32}")
+SHORT_ID: Final = re.compile(r"[0-9a-f]{4,32}")
+
+
+def short_ids(inventory: dict[str, Any]) -> dict[str, str]:
+    """As much of each id as it takes to tell the devices apart. An AI has to write them again and again."""
+    ids = [device["id"] for device in inventory["devices"]]
+    if not ids or not all(LONG_ID.fullmatch(each) for each in ids):
+        return {}
+    length = next(n for n in range(4, 33) if len({each[:n] for each in ids}) == len(set(ids)))
+    return {each: each[:length] for each in ids}
+
+
+def shorten(value: Any, short: dict[str, str]) -> Any:
+    """The same with short ids, wherever one stands by itself."""
+    if isinstance(value, str):
+        return short.get(value, value)
+    if isinstance(value, dict):
+        return {short.get(key, key): shorten(item, short) for key, item in value.items()}
+    return [shorten(item, short) for item in value] if isinstance(value, list) else value
 
 
 # ------------------------------------------------------------------ reading a pasted answer
@@ -337,7 +364,15 @@ class _Draft:
     def device(self, where: str, given: Any) -> str | None:
         if isinstance(given, str) and given in self.devices:
             return given
-        self.problem(where, f"there is no device {_quote(given)}, use the ids of the devices")
+        same = []
+        if isinstance(given, str) and SHORT_ID.fullmatch(given):
+            same = [device for device in self.devices if device.startswith(given)]
+        if len(same) == 1:
+            return same[0]
+        if same:
+            self.problem(where, f"{_quote(given)} fits {len(same)} devices, use more of the id")
+        else:
+            self.problem(where, f"there is no device {_quote(given)}, use the ids of the devices")
         return None
 
     def device_list(self, where: str, given: list[Any]) -> list[tuple[int, str]]:
@@ -382,6 +417,11 @@ class _Draft:
                     self.problem(spot, f"{_quote(device)} is in two places, a device has one room")
                 else:
                     moved[device] = room["id"]
+        # a renamed room must not take the name of another one
+        had = Counter(_fold(room["name"]) for room in self.before["rooms"])
+        for name, times in Counter(_fold(room["name"]) for room in rooms).items():
+            if times > max(1, had[name]):
+                self.problem("rooms", f"{times} rooms are called {_quote(name)}, give each its own name")
         self._move(rooms, moved, keeping)
 
     def _room(
@@ -395,17 +435,27 @@ class _Draft:
         if "kind" in item and not (isinstance(kind, str) and kind in ICON_OF):
             self.problem(f"{where}.kind", f"there is no kind {_quote(kind)}, use: {_listed(ICON_OF)}")
             kind = None
-        same = [room for room in self.before["rooms"] if _fold(room["name"]) == _fold(name)]
+        # the name it has now: the one it gets, or the one a renamed room had
+        called = name
+        if "was" in item:
+            if not (called := self.name(f"{where}.was", item["was"])):
+                return None
+            if not any(_fold(room["name"]) == _fold(called) for room in self.before["rooms"]):
+                there = _listed(room["name"] for room in self.before["rooms"])
+                self.problem(f"{where}.was", f"there is no room {_quote(called)}, the rooms are: {there}")
+                return None
+        same = [room for room in self.before["rooms"] if _fold(room["name"]) == _fold(called)]
         if len(same) > 1:
             same = [room for room in same if floor and room.get("floor") == floor]
             if len(same) != 1:
-                self.problem(f"{where}.name", f"two rooms are called {_quote(name)}, name their floor or rename one")
+                self.problem(f"{where}.name", f"two rooms are called {_quote(called)}, name their floor or rename one")
                 return None
         if same:
             if any(room["id"] == same[0]["id"] for room in rooms):
-                self.problem(f"{where}.name", f"the room {_quote(name)} is there twice")
+                self.problem(f"{where}.name", f"the room {_quote(called)} is there twice")
                 return None
-            return copy.deepcopy(same[0]) | ({"floor": floor} if floor else {})
+            renamed = {"name": name} if _fold(name) != _fold(called) else {}
+            return copy.deepcopy(same[0]) | renamed | ({"floor": floor} if floor else {})
         if any(_fold(room["name"]) == _fold(name) for room in rooms):
             self.problem(f"{where}.name", f"two rooms are called {_quote(name)}, give each its own name")
             return None
@@ -816,11 +866,16 @@ def words(before: Settings, after: Settings, inventory: dict[str, Any], proposal
     """For the AI: a few short phrases. Only about what it may see."""
     found = [
         *_room_words(before, after),
-        *_device_words(before, after, {device["id"] for device in inventory["devices"]}),
+        *_device_words(before, after, _seen_names(after, inventory)),
         *_day_words(before, after),
-        *_feature_words(before, after, proposal.get("features", {})),
+        *_feature_words(before, after, proposal.get("features", {}), _seen_names(after, inventory)),
     ]
     return found or ["nothing would change"]
+
+
+def _seen_names(settings: Settings, inventory: dict[str, Any]) -> dict[str, str]:
+    placed = settings["devices"]
+    return {device["id"]: placed.get(device["id"], {}).get("name") or device["name"] for device in inventory["devices"]}
 
 
 def _room_words(before: Settings, after: Settings) -> list[str]:
@@ -831,6 +886,9 @@ def _room_words(before: Settings, after: Settings) -> list[str]:
         found.append(f"new rooms: {_listed(added)}")
     if gone := [room["name"] for key, room in old.items() if key not in new]:
         found.append(f"rooms that go away: {_listed(gone)}")
+    if renamed := [f"{old[key]['name']} is now {room['name']}" for key, room in new.items()
+                   if key in old and old[key]["name"] != room["name"]]:  # fmt: skip
+        found.append(f"renamed: {_listed(renamed)}")
     if moved := [
         room["name"] for key, room in new.items() if key in old and room.get("floor") != old[key].get("floor")
     ]:
@@ -838,21 +896,25 @@ def _room_words(before: Settings, after: Settings) -> list[str]:
     return found
 
 
-def _device_words(before: Settings, after: Settings, known: set[str]) -> list[str]:
-    changes: Counter[str] = Counter()
-    for device in known:
+def _device_words(before: Settings, after: Settings, names: dict[str, str]) -> list[str]:
+    """Which ones, so that a wrong id is noticed."""
+    rooms = {room["id"]: room["name"] for room in after["rooms"]}
+    changes: dict[str, list[str]] = {}
+    for device, name in names.items():
         old, new = before["devices"].get(device, {}), after["devices"].get(device, {})
         if old.get("room") != new.get("room"):
-            changes["get another room" if new.get("room") else "lose their room"] += 1
+            changes.setdefault(
+                f"now in {rooms[new['room']]}" if new.get("room") in rooms else "without a room", []
+            ).append(name)
         if old.get("name") != new.get("name"):
-            changes["get a new name"] += 1
+            changes.setdefault("devices with another name", []).append(name)
         if bool(old.get("lamp")) != bool(new.get("lamp")):
-            changes["sockets count as a lamp" if new.get("lamp") else "sockets count as no lamp any more"] += 1
+            changes.setdefault(
+                "sockets that count as a lamp" if new.get("lamp") else "sockets that count as no lamp", []
+            ).append(name)
         if bool(old.get("hidden")) != bool(new.get("hidden")):
-            changes["get hidden" if new.get("hidden") else "are shown again"] += 1
-    return [
-        f"devices that {what}: {n}" if not what.startswith("sockets") else f"{what}: {n}" for what, n in changes.items()
-    ]
+            changes.setdefault("hidden from now on" if new.get("hidden") else "shown again", []).append(name)
+    return [f"{what}: {_some(some)}" for what, some in changes.items()]
 
 
 def _day_words(before: Settings, after: Settings) -> list[str]:
@@ -868,27 +930,53 @@ def _day_words(before: Settings, after: Settings) -> list[str]:
         if times:
             found.append(f"{label}: {_listed(times)}")
     if old["freeDays"] != new["freeDays"]:
-        found.append(f"days off: {_listed(DAYS[day] for day in new['freeDays'])}")
-    found += [f"mode {mode} {'on' if on else 'off'}" for mode, on in new["modes"].items() if old["modes"][mode] != on]
+        found.append(f"these days are off now: {_listed(DAYS[day] for day in new['freeDays'])}")
+    found += [
+        f"mode {mode} {'can' if on else 'can no longer'} be chosen"
+        for mode, on in new["modes"].items()
+        if old["modes"][mode] != on
+    ]
     quiet = after["messages"]["quiet"]
     if before["messages"]["quiet"] != quiet:
         found.append(f"quiet hours {_clock(quiet['from'])} to {_clock(quiet['to'])}")
     return found
 
 
-def _feature_words(before: Settings, after: Settings, proposed: dict[str, Any]) -> list[str]:
+def _feature_words(before: Settings, after: Settings, proposed: dict[str, Any], names: dict[str, str]) -> list[str]:
+    rooms = {room["id"]: room["name"] for room in (*before["rooms"], *after["rooms"])}
     found = []
     for feature, on in after["features"].items():
         if before["features"][feature] != on:
             found.append(f"{feature} switched {'on' if on else 'off'}")
+        starts = on and not before["features"][feature]
         old, new = before["options"].get(feature, {}), after["options"].get(feature, {})
         # only what was proposed: what else changes may be none of an AI's business
         options = FEATURE_HELP[feature][1]
-        changed = [
-            key
-            for key in proposed.get(feature, {})
-            if key in options and old.get(options[key].field or key) != new.get(options[key].field or key)
-        ]
-        if changed:
-            found.append(f"{feature}: {_listed(changed)} changed")
+        # a feature that goes on works with everything that was chosen for it before
+        for key in options if starts else proposed.get(feature, {}):
+            if key not in options:
+                continue
+            was, now = old.get(options[key].field or key), new.get(options[key].field or key)
+            if starts and isinstance(now, list):
+                called = rooms if options[key].what == "rooms" else names
+                found.append(f"{feature} works with {key}: {_some([called[x] for x in now if x in called])}")
+                continue
+            if was == now:
+                continue
+            if options[key].what == "room":
+                found.append(f"{feature}: {key} is now {rooms.get(now, now)}")
+            elif not isinstance(now, list):
+                found.append(f"{feature}: {key} is now {json.dumps(now)}")
+            else:
+                called = rooms if options[key].what == "rooms" else names
+                for word, some in (
+                    ("added", [x for x in now if x not in was]),
+                    ("taken out", [x for x in was if x not in now]),
+                ):
+                    if some := [called[x] for x in some if x in called]:
+                        found.append(f"{feature}: {word} in {key}: {_some(some)}")
     return found
+
+
+def _some(names: list[str]) -> str:
+    return _listed(names) if len(names) <= 6 else f"{_listed(names[:5])} and {len(names) - 5} more"

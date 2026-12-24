@@ -195,7 +195,7 @@ def test_half_characters_are_dropped(settings: dict[str, Any], inventory: dict[s
 
 def test_texts_are_cut_to_their_length(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
     assert made(settings, inventory, names={"desk_lamp": "a" * 200})["devices"]["desk_lamp"]["name"] == "a" * 80
-    assert proposal.said({"say": "<b>b</b>" * 100}) == ("<b>b</b>" * 100)[:300]
+    assert proposal.said({"say": "<b>b</b>" * 100}) == ("<b>b</b>" * 100)[:500]
 
 
 def test_the_size_counts_for_objects_as_well(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
@@ -559,9 +559,77 @@ def test_what_would_change_in_words(settings: dict[str, Any], inventory: dict[st
     said = words(settings, apply(settings, inventory, changes), inventory, changes)
     assert "new rooms: Office" in said
     assert any(each.startswith("rooms that go away: Dining area, Kitchen") for each in said)
-    assert "workdays: waking 06:30" in said
-    assert "mode party on" in said
+    assert "times on workdays: waking 06:30" in said
+    assert "mode party can be chosen" in said
     assert "quiet hours 23:00 to 06:30" in said
     assert "follow switched on" in said
-    assert "motion: rooms, minutes changed" in said
+    # which rooms, and not only that something is different
+    assert any(each.startswith("motion: minutes is now ") for each in said)
+    assert any(
+        each.startswith("motion: added in rooms: ") or each.startswith("motion: taken out in rooms: ") for each in said
+    )
     assert not any("guests" in each or "sam" in each.lower() for each in said)
+
+
+def test_the_words_name_what_they_mean(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    lamp = next(
+        d["id"] for d in inventory["devices"] if d["kind"] == "light" and settings["devices"][d["id"]].get("room")
+    )
+    assert not settings["features"]["evening"] or settings["features"].update(evening=False) is None
+    settings["options"]["evening"] |= {"on": [lamp], "off": []}
+    changes = {"tars": 1, "names": {lamp: "Beacon"}, "features": {"evening": {"on": True}}}
+    said = words(settings, apply(settings, inventory, changes), inventory, changes)
+    assert "devices with another name: Beacon" in said
+    # what was chosen before begins to work now, so it is said as well
+    assert "evening works with turn_on: Beacon" in said and "evening works with turn_off: none" in said
+
+
+def test_a_renamed_room_keeps_everything(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    rooms = [{"name": room["name"]} for room in settings["rooms"]]
+    first, second = settings["rooms"][0], settings["rooms"][1]
+    result = made(settings, inventory, rooms=[{"name": "Den", "was": first["name"]}, *rooms[1:]])
+    # only its name is another one: the same id, so everything that hangs on it stays
+    assert result == settings | {"rooms": [first | {"name": "Den"}, *settings["rooms"][1:]]}
+    changes = {"tars": 1, "rooms": [{"name": "Den", "was": first["name"]}, *rooms[1:]]}
+    assert words(settings, result, inventory, changes) == [f"renamed: {first['name']} is now Den"]
+    # a feature speaks of it by its new name
+    named = made(settings, inventory, **changes | {"features": {"climate": {"rooms": ["Den"]}}} | {"tars": 1})
+    assert first["id"] in named["options"]["climate"]["rooms"]
+
+    def why(*given: dict[str, Any]) -> str:
+        return " ".join(wrong(settings, inventory, rooms=[*given]))
+
+    assert "there is no room" in why({"name": "Den", "was": "Nowhere"}, *rooms[1:])
+    assert "is there twice" in why({"name": "Den", "was": first["name"]}, *rooms)
+    assert "2 rooms are called" in why({"name": second["name"], "was": first["name"]}, *rooms[1:])
+    assert "has to be a name" in why({"name": "Den", "was": 5}, *rooms[1:])
+
+
+# ------------------------------------------------------------------ short ids
+
+
+def with_ids(value: Any, ids: dict[str, str]) -> Any:
+    return json.loads(json.dumps(proposal.shorten(value, ids)))
+
+
+def test_the_beginning_of_an_id_is_enough(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    long = {device["id"]: f"{number:08x}{'0' * 24}" for number, device in enumerate(inventory["devices"], 1)}
+    settings, inventory = with_ids(settings, long), with_ids(inventory, long)
+    short = proposal.short_ids(inventory)
+    assert {len(each) for each in short.values()} == {8}
+    lamp = long["desk_lamp"]
+    # what is set now says the same with short ones
+    now = proposal.shorten(present(settings, inventory), short)
+    assert lamp not in json.dumps(now) and apply(settings, inventory, now) == settings
+    assert made(settings, inventory, names={short[lamp]: "Reading lamp"})["devices"][lamp]["name"] == "Reading lamp"
+    # never a guess
+    assert "use more of the id" in wrong(settings, inventory, names={lamp[:6]: "x"})[0]
+    assert "there is no device" in wrong(settings, inventory, names={lamp[:3]: "x"})[0]
+    assert "there is no device" in wrong(settings, inventory, names={"ffff": "x"})[0]
+    # the same device under two of its names is still there twice
+    assert "is there twice" in " ".join(wrong(settings, inventory, hidden=[lamp, short[lamp]]))
+
+
+def test_other_ids_stay_as_they_are(inventory: dict[str, Any]) -> None:
+    assert proposal.short_ids(inventory) == {}
+    assert proposal.short_ids({"devices": []}) == {}

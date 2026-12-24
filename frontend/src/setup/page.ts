@@ -230,7 +230,7 @@ export class TarsPage extends LitElement {
     const card = (way: "self" | "ai", art: TemplateResult) => html`<button class="pic tap" @click=${() => this.go({ way, page: way === "ai" ? "ai" : "hue" })}><span class="im">${art}</span><span class="tx"><b>${this.t(`way.${way}`)}</b><small>${this.t(`way.${way}.sub`)}</small></span></button>`;
     return html`${this.head(this.t("way.title"), this.t("way.lead"))}<div class="pics two">${card("self", wayArt.self())}${card("ai", wayArt.ai())}</div>`;
   }
-  private ai() { return html`<tars-ai .store=${this.store} .ai=${this.act.ai} .inSettings=${this.inSettings} @next=${() => this.emit("next")}></tars-ai>`; }
+  private ai() { return html`<tars-ai .store=${this.store} .ai=${this.act.ai} .inSettings=${this.inSettings} @next=${() => { this.emit("next"); this.later("next", () => this.say(this.t("review.done"), true), 120); }}></tars-ai>`; }
   /** A proposal waits wherever the person is right now. */
   private proposed() {
     const p = this.store.proposal, t = this.t;

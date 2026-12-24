@@ -10,11 +10,11 @@ export interface Proposal { id: string; way: "mcp" | "copy"; at: string; say: st
 /** The way in for an AI. `ours`: TARS has opened it, so it can close it as well */
 export interface Entrance { entrance: "open" | "closed" | "unavailable"; ours: boolean }
 
-export interface RoomChange { room: Room; fresh: boolean; /** its new floor */ floor?: string; came: { id: string; from?: string }[]; stay: number }
+export interface RoomChange { room: Room; fresh: boolean; /** the name it had */ was?: string; /** its new floor */ floor?: string; came: { id: string; from?: string }[]; stay: number }
 export interface TimeChange { phase: Phase; was?: number; is?: number }
 type Options = Settings["options"];
 export type Kind = "rooms" | "devices" | "room" | "minutes" | "percent" | "flag" | "when";
-export interface OptionChange { feature: keyof Options; option: string; kind: Kind; added: string[]; gone: string[]; was?: unknown; is?: unknown }
+export interface OptionChange { feature: keyof Options; option: string; kind: Kind; added: string[]; gone: string[]; /** what it had already and works with as soon as the feature goes on */ stay: string[]; was?: unknown; is?: unknown }
 export interface FeatureChange { feature: Feature; /** switched on or off. Missing: it stays as it is */ on?: boolean; options: OptionChange[] }
 export interface Review {
   rooms: { changed: RoomChange[]; gone: Room[]; order: boolean; names: { id: string; was?: string; is?: string }[]; homeless: { id: string; from?: string }[]; lamps: string[]; sockets: string[]; hidden: string[]; shown: string[]; /** what guests can switch only from now on */ guests: string[] };
@@ -71,10 +71,11 @@ export function review(inv: Inventory, a: Settings, b: Settings): Review {
     const left = moved.filter((m) => m.from === room.id).map((m) => m.id);
     // a device that leaves a room leaves its groups, anything else about a room that stays is not for an AI
     if (!same(was?.groups.map((g) => ({ ...g, devices: without(g.devices, left) })) ?? [], room.groups)) unseen.push("rooms.groups");
-    if (was && (was.name !== room.name || was.icon !== room.icon)) unseen.push("rooms.name");
+    if (was && was.icon !== room.icon) unseen.push("rooms.icon");
+    const other = was && was.name !== room.name ? was.name : undefined;
     const floor = room.floor !== was?.floor && room.floor ? room.floor : undefined;
     if (was && was.floor && !room.floor) unseen.push("rooms.floor");
-    if (!was || came.length || floor) changed.push({ room, fresh: !was, floor, came, stay: ids.filter((id) => inRoom(b, id, now) === room.id && !at(b, id).hidden).length - came.filter((c) => !at(b, c.id).hidden).length });
+    if (!was || came.length || floor || other) changed.push({ room, fresh: !was, was: other, floor, came, stay: ids.filter((id) => inRoom(b, id, now) === room.id && !at(b, id).hidden).length - came.filter((c) => !at(b, c.id).hidden).length });
   }
   const stay = (list: Room[], other: Map<string, Room>) => list.filter((r) => other.has(r.id)).map((r) => r.id);
   const flag = (k: "lamp" | "hidden", on: boolean) => ids.filter((id) => !!at(b, id)[k] === on && !!at(a, id)[k] !== on);
@@ -94,11 +95,12 @@ export function review(inv: Inventory, a: Settings, b: Settings): Review {
       const f = feature as keyof Options, table = OPTIONS[f] as Record<string, Kind | "fixed" | "open">, x = a.options[f] as Record<string, unknown>, y = b.options[f] as Record<string, unknown>;
       for (const option of new Set([...Object.keys(table), ...Object.keys(x), ...Object.keys(y)])) {
         const kind = table[option] ?? "fixed", was = x[option], is = y[option];
-        if (same(was, is)) continue;
+        // a feature that goes on begins to work with everything that was chosen for it before
+        if (same(was, is) && (!on || kind === "fixed" || kind === "open" || is === undefined)) continue;
         if (kind === "fixed") unseen.push(`${f}.${option}`);
         else if (kind === "open") { if (!same(is, Object.fromEntries(Object.entries(was as Options["guests"]["open"]).filter(([r]) => now.has(r)).map(([r, o]) => [r, o.filter((y2) => now.has(y2))])))) unseen.push(`${f}.${option}`); }
-        else if (kind === "rooms" || kind === "devices") { const added = without(is as string[], was as string[]), gone = without(was as string[], is as string[]); if (added.length || gone.length) options.push({ feature: f, option, kind, added, gone }); }
-        else options.push({ feature: f, option, kind, added: [], gone: [], was, is });
+        else if (kind === "rooms" || kind === "devices") { const added = without(is as string[], was as string[]), gone = without(was as string[], is as string[]); const stay = on ? without(is as string[], added) : []; if (added.length || gone.length || stay.length) options.push({ feature: f, option, kind, added, gone, stay }); }
+        else options.push({ feature: f, option, kind, added: [], gone: [], stay: [], was, is });
       }
     }
     return on === undefined && !options.length ? [] : [{ feature, on, options }];

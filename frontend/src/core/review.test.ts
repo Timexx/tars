@@ -23,6 +23,10 @@ describe("a proposal shows everything it changes", () => {
     expect(r.rooms.homeless.map((x) => x.id).sort()).toEqual(bath.sort());
     expect(r.features.flatMap((f) => f.options).some((o) => o.gone.includes("bathroom"))).toBe(true);
   });
+  it("shows a room with another name as the same room", () => {
+    const old = start().rooms[0].name, r = after((s) => { s.rooms[0].name = "Den"; });
+    expect([r.rooms.gone, r.rooms.changed.map((c) => [c.fresh, c.was, c.room.name]), r.unseen]).toEqual([[], [[false, old, "Den"]], []]);
+  });
   it("says when guests could switch more than before", () => {
     const lamp = lampIn(start(), "living_room");
     expect(after((s) => { s.devices[lamp].room = "study"; }).rooms.guests).toEqual([lamp]);
@@ -46,7 +50,14 @@ describe("a proposal shows everything it changes", () => {
   });
   it("shows features and each of their options", () => {
     const r = after((s) => { s.features.guard = !s.features.guard; s.options.guard.sensors = []; s.options.guard.calm = 77; s.options.motion.minutes = 9; });
-    expect(r.features.map((f) => [f.feature, f.on === undefined, f.options.map((o) => o.option)])).toEqual([["motion", true, ["minutes"]], ["guard", false, ["sensors", "calm"]]]);
+    expect(r.features.map((f) => [f.feature, f.on === undefined, f.options.map((o) => o.option)])).toEqual([["motion", true, ["minutes"]], ["guard", false, ["sensors", "robot", "calm"]]]);
+  });
+  it("shows everything a feature works with as soon as it goes on", () => {
+    const had = start().options.follow.lamps; expect(had.length).toBeGreaterThan(1); expect(start().features.follow).toBe(false);
+    const on = after((s) => { s.features.follow = true; s.options.follow.lamps = [...had.slice(1), "new"]; }).features;
+    expect(on).toMatchObject([{ feature: "follow", on: true, options: [{ option: "lamps", added: ["new"], gone: [had[0]], stay: had.slice(1) }] }]);
+    // nobody needs that for one that stays on or goes off
+    expect(after((s) => { s.features.motion = false; }).features).toEqual([{ feature: "motion", on: false, options: [] }]);
   });
 });
 
@@ -55,7 +66,7 @@ describe("what can't be shown is never silent", () => {
     ["others", (s) => { s.others.x = { do: "replace" }; }], ["huePaired", (s) => { s.huePaired = !s.huePaired; }], ["backup", (s) => { s.backup = !s.backup; }], ["language", (s) => { s.language = "de"; }],
     ["floors", (s) => { s.floors = []; }], ["messages.people", (s) => { s.messages.people.somebody = ["danger"]; }], ["house.curve", (s) => { s.house.curve.night.level = 100; }], ["house.hold", (s) => { s.house.hold = s.house.hold === "hour" ? "night" : "hour"; }],
     ["guests.wifi", (s) => { s.options.guests.wifi = "x"; }], ["guests.open", (s) => { s.options.guests.open.study = ["kitchen"]; }], ["choreo.moments", (s) => { s.options.choreo.moments = [{ id: "x" } as never]; }],
-    ["rooms.groups", (s) => { s.rooms[0].groups.push({ id: "g", name: "G", devices: [] }); }], ["rooms.name", (s) => { s.rooms[0].name = "Other"; }], ["devices.at", (s) => { Object.values(s.devices)[0].at = [1, 2]; }],
+    ["rooms.groups", (s) => { s.rooms[0].groups.push({ id: "g", name: "G", devices: [] }); }], ["rooms.icon", (s) => { s.rooms[0].icon = "mdi:other"; }], ["devices.at", (s) => { Object.values(s.devices)[0].at = [1, 2]; }],
     ["something", (s) => { (s as unknown as Record<string, unknown>).something = 1; }], ["house.something", (s) => { (s.house as unknown as Record<string, unknown>).something = 1; }], ["motion.something", (s) => { (s.options.motion as unknown as Record<string, unknown>).something = 1; }],
   ];
   it.each(cases)("%s", (name, change) => { expect(after(change).unseen).toEqual([name]); });

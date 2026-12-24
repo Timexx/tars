@@ -12,10 +12,12 @@ export function proposed(store: Store, way: Proposal["way"], lang: Lang): Propos
   const taken = lamps.filter((d) => s.devices[d.id].room === from).slice(0, 2).map((d) => d.id), loose = store.inv.devices.find((d) => !s.devices[d.id]?.room), gone = s.rooms.length > 4 ? s.rooms.findIndex((r) => /upper_hall|landing|flur_oben/.test(r.id)) : -1;
   if (taken.length) { s.rooms.push({ id: "reading_nook", name: de ? "Leseecke" : "Reading nook", icon: "mdi:sofa", floor: s.floors.at(-1)?.id, groups: [] }); for (const d of [...taken, ...(loose ? [loose.id] : [])]) s.devices[d] = { ...s.devices[d], room: "reading_nook" }; for (const r of s.rooms) for (const g of r.groups) g.devices = g.devices.filter((d) => !taken.includes(d)); }
   if (gone >= 0) { const [r] = s.rooms.splice(gone, 1); for (const p of Object.values(s.devices)) if (p.room === r.id) delete p.room; for (const l of [s.options.motion.rooms, s.options.motion.dark, s.options.climate.rooms]) if (l.includes(r.id)) l.splice(l.indexOf(r.id), 1); }
+  const study = s.rooms.find((r) => /study|arbeits/i.test(`${r.id} ${r.name}`)); if (study) study.name = de ? "Lesezimmer" : "Library";
+  s.features.evening = true;
   if (loose) s.devices[loose.id].name = de ? "Leselicht" : "Reading light";
   s.house.plan.work.waking += 30; s.house.plan.work.evening -= 45; if (!s.house.freeOwn) s.house.plan.free = { ...s.house.plan.work };
   s.house.modes.holiday = !s.house.modes.holiday; s.messages.quiet.from = 1290;
-  s.features.follow = !s.features.follow; s.features.guard = !s.features.guard; s.options.motion.minutes += 2; s.options.follow.lamps = lamps.slice(0, 3).map((d) => d.id);
+  s.features.guard = !s.features.guard; s.options.motion.minutes += 2; s.options.follow.lamps = lamps.slice(0, 3).map((d) => d.id);
   const r = review(store.inv, store.s, s), name = taken.map((id) => nameOf(s, store.inv.devices.find((d) => d.id === id)!));
   return { id: `p${++count}`, way, at: new Date().toISOString(), settings: s, parts: PARTS.filter((p) => shows(r, p)),
     say: de ? `Ihr lest abends gern: ${name.join(" und ")} werden eure Leseecke. Morgens beginnt das Licht später, weil euer Wecker jetzt um kurz vor sieben klingelt.` : `You like to read in the evening: ${name.join(" and ")} become your reading nook. In the morning the light begins later, as your alarm now goes off shortly before seven.` };

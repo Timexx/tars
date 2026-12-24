@@ -31,7 +31,7 @@ One JSON object, made to be written by an AI and read by a person. Names instead
 ```json
 {
   "tars": 1,
-  "say": "Short: what this is and why, at most 300 characters",
+  "say": "What this is and why, and what you had to guess, at most 500 characters",
   "rooms": [{ "name": "Living room", "floor": "Ground floor", "kind": "living", "devices": ["<id>", "<id>"] }],
   "names": { "<id>": "Reading lamp" },
   "lamps": { "<id of a socket>": true },
@@ -45,13 +45,14 @@ One JSON object, made to be written by an AI and read by a person. Names instead
 
 - `rooms` is the whole list when it is there: a room that is not in it is gone, a device that is in none has no room. A room that keeps its name keeps its id,
   its icon, its groups and everything that hangs on it. A room that says nothing about `devices` keeps them. `kind` is one of the kinds the setup offers
-  and gives the icon of a new room. Names are compared without caring for capital letters. If two rooms have the same name, their `floor` has to tell them apart.
+  and gives the icon of a new room. For a room that is there already it changes nothing. `was` is the present name of a room that gets another one: it stays the same room. Names are compared without caring for capital letters. If two rooms have the same name, their `floor` has to tell them apart.
 - A room that goes away also leaves the options of the features (motion, climate, wake, guests). Light moments stay, they are the person's work.
 - `day`: only the times that change. The phases come in their order, times after midnight belong to the night before.
 - `features`: `on` and the options of docs/features.md, with rooms by name and devices by id. The two lists of `evening` are called `turn_on` and `turn_off`,
   because `on` switches the feature itself. A list replaces the present one, but keeps what the AI could not see, such as a hidden lamp.
   `choreo`, `guests` and `sound` can only be switched on or off, for the first two as a wish: the person sets them up. `simulation`, `guard` and `wake` may
   be proposed like any other.
+- The ids of Home Assistant are 32 characters long. An AI gets, and may use, only as much of the beginning as it takes to tell the devices apart, at least 4.
 - Unknown fields, unknown devices and names that fit twice are **problems**, never guesses. All problems are told at once, each with where it is and what would be right, in
   English, so that the AI can correct itself: `rooms[2].devices[0]: there is no device "abc"`.
 - At most 200 kB of text. An answer pasted by hand may have words or a code fence around the object.
