@@ -141,8 +141,11 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
     for feature in tars.features.values():
         home |= feature.shown(partial(may, user))
     # what TARS suggests to those who decide, until they have answered
-    if user.is_admin and tars.store.started and tars.start_page.possible and not tars.start_page.asked:
-        home["offer"] = "start_page"
+    if user.is_admin and tars.store.started:
+        if tars.ai.waiting:
+            home["offer"] = "proposal"
+        elif tars.start_page.possible and not tars.start_page.asked:
+            home["offer"] = "start_page"
     # messages belong to the home, not to one device: who may see nothing of it gets none
     if user.is_admin or devices or user.permissions.access_all_entities(POLICY_READ):
         home["messages"] = [
@@ -478,7 +481,7 @@ class Watch:
         self._stops.append(bus.async_listen(EVENT_USER_UPDATED, self.changed))
         if tars := self.tars:
             sources = (tars.store, tars.mode, tars.day, tars.hold, tars.automatic, tars.messages, tars.others)
-            sources += (tars.start_page, *tars.features.values())
+            sources += (tars.start_page, tars.ai, *tars.features.values())
             self._stops += [source.async_listen(self.changed) for source in sources]
 
     @callback

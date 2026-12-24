@@ -87,14 +87,16 @@ claim that something is done: it is done when the person has accepted it in TARS
 
 ## The page
 
-In the setup after "With my AI", and in the settings under "AI access".
+`<tars-ai>` in `setup/ai.ts`: in the setup after "With my AI", and in the settings under "AI access".
 
-1. What the AI sees and what it never sees. Then "Open the entrance" or "Copy it myself instead".
-2. Open: the address, the text for the AI, and "The app of your AI asks you to sign in to Home Assistant. Do that only in an app you trust." Below it, a calm line that waits: "As soon as
-   your AI has a proposal, you see it here."
-3. The proposal, wherever the person is in the setup or the settings: a card "Your AI has a proposal", with its `say`. It opens the review.
-4. The review: one block for each part with what changes, in the words of the pages people know. Rooms as small cards with their devices, new ones and moved devices marked; the day as the ribbon,
-   before and after; features as a list with on and off. Each block can be left out with a switch. Below: "Accept" and "Decline", and "You can undo this."
-5. After the yes the setup goes on with the next page that is still open, so the person sees everything once more in peace.
+1. What the AI sees and what TARS never tells it, always in sight before anything is opened or copied. Then "Open the entrance" or "Copy it myself instead". Without the MCP server of
+   Home Assistant only copying is offered.
+2. Open: the address, that the AI asks to sign in to Home Assistant (only in an app one trusts), and the text for it. Below it a calm line that waits. An entrance TARS has opened can be
+   closed right there.
+3. The proposal waits wherever the person is, in the setup, in the settings and on the overview of the home: a card "Your AI has a proposal". It opens the review.
+4. The review has one block for each part with what changes, in the words of the pages people know: new rooms, rooms that go away, devices with the room they come from, the day as a band before and
+   after, features that go on or off and each of their options. A switch leaves a block out. Below: "Accept" and "Decline", and "You can undo it afterwards."
+5. After the yes the setup goes on with the next page, so the person sees everything once more in peace. In the settings the undo is offered at once.
 
-Both languages, 320, 390, 811 and 1280 px, and a way back everywhere.
+**Nothing goes unsaid.** `core/review.ts` compares the settings before and after. The compiler asks for a decision whenever the settings get a new field: shown, or never to be touched by an AI. If something
+changes that can't be shown, the proposal can't be accepted at all. If lamps come within the reach of guests, the review says so by name.

@@ -44,7 +44,7 @@ export class TarsHome extends LitElement {
   path = "";
   call!: Call;
   ask!: Ctx["ask"];
-  settings?: () => void;
+  settings?: (page?: string) => void;
   /** opens the sidebar of Home Assistant, where it is hidden */
   menu?: () => void;
   wide = false;

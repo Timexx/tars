@@ -45,6 +45,8 @@ Phone: one column. From 900 px on two halves: on the left the large statement, a
 8. **Motion** is part of every new thing from the beginning, see below. Off with "reduce motion".
 9. **Every text in English and German**, in `core/texts*.ts`, after [voice.md](voice.md).
 10. **Undo instead of asking.** Whatever switches more than one thing says what happened and offers a way back.
+11. **At most one question at a time.** What waits for an administrator stands on the overview: first the proposal of their AI ([ai.md](ai.md)), which it only
+    points to, then whether Home Assistant should open with TARS.
 
 ## How it moves
 

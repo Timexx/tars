@@ -66,7 +66,7 @@ export class TarsApp extends LitElement {
     if (!home.started) return html`<div class="mid"><h1 class="h">${t("home.unready")}</h1>${home.admin ? html`<button class="btn pri" @click=${() => navigate("/tars-settings")}>${t("home.setup")}</button>` : html`<p class="lead">${t("home.unready.sub")}</p>`}</div>`;
     return html`<tars-home .home=${home} .visits=${this._visits} .states=${hass.states} .path=${(this.route?.path ?? "").replace(/^\/|\/$/g, "")}
       .call=${(domain: string, service: string, data: object, ids: string[]) => this.hass!.callService(domain, service, data, { entity_id: ids }, false)}
-      .ask=${(m: { type: string }) => this.hass!.connection.sendMessagePromise(m)} .settings=${home.admin ? () => navigate("/tars-settings") : undefined}
+      .ask=${(m: { type: string }) => this.hass!.connection.sendMessagePromise(m)} .settings=${home.admin ? (page = "") => navigate(`/tars-settings${page && `/${page}`}`) : undefined}
       .menu=${this.narrow ? () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) : undefined}
       @go=${(e: CustomEvent<string>) => navigate(e.detail ? `/tars/${e.detail}` : "/tars")}></tars-home>${nothing}`;
   }

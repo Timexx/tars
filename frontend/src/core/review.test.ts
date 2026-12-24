@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { inventory } from "../../preview/homes";
+import { suggest, type Settings } from "./model";
+import { review, same, shows } from "./review";
+
+const inv = inventory("house", "en"), start = () => { const s = suggest(inv, "en"); s.features.guests = true; s.options.guests.rooms = ["study"]; return s; };
+const after = (change: (s: Settings) => void) => { const s = start(); change(s); return review(inv, start(), s); };
+const lampIn = (s: Settings, room: string) => inv.devices.find((d) => d.kind === "light" && s.devices[d.id]?.room === room)!.id;
+
+describe("a proposal shows everything it changes", () => {
+  it("says nothing about what stays", () => {
+    const r = after(() => {});
+    expect([r.unseen, shows(r, "rooms"), shows(r, "day"), shows(r, "features")]).toEqual([[], false, false, false]);
+    // the order of fields and a missing one are no change
+    expect(same({ a: 1, b: undefined, c: [1, { d: 2 }] }, { c: [1, { d: 2 }], a: 1 })).toBe(true);
+  });
+  it("shows where a device comes from, new rooms, and rooms that go", () => {
+    const s = start(), lamp = lampIn(s, "living_room"), bath = Object.keys(s.devices).filter((d) => s.devices[d].room === "bathroom");
+    const r = after((s) => { s.rooms.push({ id: "nook", name: "Nook", icon: "mdi:sofa", groups: [] }); s.devices[lamp].room = "nook"; for (const x of s.rooms) for (const g of x.groups) g.devices = g.devices.filter((d) => d !== lamp); s.rooms = s.rooms.filter((x) => x.id !== "bathroom"); for (const d of bath) delete s.devices[d].room; for (const f of ["motion", "climate"] as const) s.options[f].rooms = s.options[f].rooms.filter((x) => x !== "bathroom"); s.options.motion.dark = s.options.motion.dark.filter((x) => x !== "bathroom"); });
+    expect(r.unseen).toEqual([]);
+    expect(r.rooms.changed).toMatchObject([{ fresh: true, room: { name: "Nook" }, came: [{ id: lamp, from: "living_room" }], stay: 0 }]);
+    expect(r.rooms.gone.map((x) => x.id)).toEqual(["bathroom"]);
+    expect(r.rooms.homeless.map((x) => x.id).sort()).toEqual(bath.sort());
+    expect(r.features.flatMap((f) => f.options).some((o) => o.gone.includes("bathroom"))).toBe(true);
+  });
+  it("says when guests could switch more than before", () => {
+    const lamp = lampIn(start(), "living_room");
+    expect(after((s) => { s.devices[lamp].room = "study"; }).rooms.guests).toEqual([lamp]);
+    const plug = inv.devices.find((d) => d.kind === "plug")!.id;
+    expect(after((s) => { s.devices[plug] = { ...s.devices[plug], room: "study", lamp: true }; }).rooms.guests).toEqual([plug]);
+    expect(after((s) => { s.devices[lamp].room = "study"; s.features.guests = false; }).rooms.guests).toEqual([]);
+  });
+  it("shows names, hidden devices and sockets with a lamp", () => {
+    const [x, y] = inv.devices.map((d) => d.id), r = after((s) => { s.devices[x].name = "New"; s.devices[y].hidden = true; s.rooms.reverse(); });
+    expect(r.rooms).toMatchObject({ names: [{ id: x, is: "New" }], hidden: [y], order: true });
+  });
+  it("shows the day: once for all days, or for each kind", () => {
+    const later = (s: Settings, ...kinds: ("work" | "free")[]) => { for (const k of kinds) s.house.plan[k].evening += 30; };
+    // as long as days off have no times of their own
+    const plain = start(); plain.house.freeOwn = false; plain.house.plan.free = { ...plain.house.plan.work }; plain.house.skip.free = [...plain.house.skip.work];
+    const both = structuredClone(plain); later(both, "work", "free");
+    expect(review(inv, plain, both).day.plans.map((p) => p.kind)).toEqual(["all"]);
+    const r = after((s) => { later(s, "free"); s.house.freeOwn = true; s.house.freeDays = [0]; s.house.modes.party = !s.house.modes.party; s.messages.quiet.from = 1200; });
+    expect(r.day.plans.map((p) => [p.kind, p.times.map((t) => t.phase)])).toEqual([["free", ["evening"]]]);
+    expect([r.day.days?.is, r.day.modes.length, r.day.quiet?.is.from, r.unseen]).toEqual([[0], 1, 1200, []]);
+  });
+  it("shows features and each of their options", () => {
+    const r = after((s) => { s.features.guard = !s.features.guard; s.options.guard.sensors = []; s.options.guard.calm = 77; s.options.motion.minutes = 9; });
+    expect(r.features.map((f) => [f.feature, f.on === undefined, f.options.map((o) => o.option)])).toEqual([["motion", true, ["minutes"]], ["guard", false, ["sensors", "calm"]]]);
+  });
+});
+
+describe("what can't be shown is never silent", () => {
+  const cases: [string, (s: Settings) => void][] = [
+    ["others", (s) => { s.others.x = { do: "replace" }; }], ["huePaired", (s) => { s.huePaired = !s.huePaired; }], ["backup", (s) => { s.backup = !s.backup; }], ["language", (s) => { s.language = "de"; }],
+    ["floors", (s) => { s.floors = []; }], ["messages.people", (s) => { s.messages.people.somebody = ["danger"]; }], ["house.curve", (s) => { s.house.curve.night.level = 100; }], ["house.hold", (s) => { s.house.hold = s.house.hold === "hour" ? "night" : "hour"; }],
+    ["guests.wifi", (s) => { s.options.guests.wifi = "x"; }], ["guests.open", (s) => { s.options.guests.open.study = ["kitchen"]; }], ["choreo.moments", (s) => { s.options.choreo.moments = [{ id: "x" } as never]; }],
+    ["rooms.groups", (s) => { s.rooms[0].groups.push({ id: "g", name: "G", devices: [] }); }], ["rooms.name", (s) => { s.rooms[0].name = "Other"; }], ["devices.at", (s) => { Object.values(s.devices)[0].at = [1, 2]; }],
+    ["something", (s) => { (s as unknown as Record<string, unknown>).something = 1; }], ["house.something", (s) => { (s.house as unknown as Record<string, unknown>).something = 1; }], ["motion.something", (s) => { (s.options.motion as unknown as Record<string, unknown>).something = 1; }],
+  ];
+  it.each(cases)("%s", (name, change) => { expect(after(change).unseen).toEqual([name]); });
+});

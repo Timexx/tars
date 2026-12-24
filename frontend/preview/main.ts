@@ -1,6 +1,6 @@
 // Design preview: the real assistant and settings with a played Home Assistant around them.
 import type { Paired } from "../src/core/bridge";
-import { aiText, readAnswer } from "../src/core/ai";
+import { playAi, proposed } from "./ai";
 import "@fontsource-variable/geist/wght.css";
 import { LitElement, css, html, nothing } from "lit";
 import { fitting } from "../src/core/compose";
@@ -37,7 +37,6 @@ class Preview extends LitElement {
   private store!: Store;
   private home: HomeId | "empty" = "flat";
   private bridge = false;
-  private from: "pause" | "samba" = "pause";
   private world?: World;
   private path = "";
   /** The home as it was set up, with devices that answer. */
@@ -64,6 +63,7 @@ class Preview extends LitElement {
     if (view === "home" && spare) { s.features.guests = true; s.options.guests.rooms = [spare.id]; s.options.guests.shared = s.rooms.filter((r) => r !== spare && /living|kitchen|wohn|küche/i.test(`${r.id} ${r.name}`)).map((r) => r.id); }
     this.store = new Store(inv, s, { page: "language", done: false }, (x) => this.saved(x));
     this.store.front = { on: false, asked: view === "settings" };
+    this.store.hears(null, { entrance: "closed", ours: false });
     if (view === "home") this.enter(); else this.view = view;
     this.requestUpdate();
   }
@@ -78,15 +78,8 @@ class Preview extends LitElement {
     for (const r of s.rooms) for (const g of r.groups) { const i = old.groups.findIndex((x) => g.id.startsWith(x.id)); if (i >= 0 && g.name === old.groups[i].name) g.name = fresh.groups[i].name; }
   }
   private act: Actions = {
-    aiAccess: false,
     blink: () => {},
-    openAiAccess: async () => { await new Promise((r) => setTimeout(r, 1700)); return (this.act.aiAccess = true); },
-    aiText: (copy) => aiText(this.store.inv, this.store.s, copy, "http://homeassistant.local:8123/api/mcp/tars"),
-    readAnswer: (text) => readAnswer(this.store.inv, this.store.s, text),
-    example: () => {
-      const s = suggest(this.store.inv, this.store.s.language), rooms = s.rooms.length ? s.rooms : [{ id: "x", name: say(s.language)("type.living") }];
-      return `tars: 1\n${rooms.map((r, i) => `${r.name} = ${[...this.store.inv.devices.filter((d) => (r.id === "x" ? d.kind === "light" : s.devices[d.id].room === r.id)), ...(i === 0 ? this.store.inv.devices.filter((d) => !s.devices[d.id].room && r.id !== "x") : [])].map((d) => d.id).join(", ")}`).join("\n")}\nend`;
-    },
+    ai: playAi(() => this.store),
     pairBridge: (left) => {
       let end!: (how: Paired) => void, seconds = 30;
       const done = new Promise<Paired>((r) => (end = r)), clock = setInterval(() => { if (--seconds > 0) left(seconds); else stop("late"); }, 1000), stop = (how: Paired) => { clearInterval(clock); end(how); };
@@ -103,8 +96,8 @@ class Preview extends LitElement {
       look: async (lamps) => Object.fromEntries(lamps.map((l, i) => { const can = this.store.inv.devices.find((d) => d.id === l)?.can; return [l, fitting(i % 3 === 0 ? { bri: 45, rgb: [255, 140, 58] } : { bri: 30 + i * 6, kelvin: 2400 }, can)]; })),
     },
     testMessage: () => new Promise((r) => setTimeout(() => r(true), 500)),
-    open: () => { this.from = "pause"; this.view = "ha"; },
-    leave: () => { this.from = this.store.place.page === "ai" ? "samba" : "pause"; this.view = "ha"; },
+    open: () => { this.view = "ha"; },
+    leave: () => { this.view = "ha"; },
   };
 
   /** For looking at one place directly: ?home=house&lang=en&path=room/kitchen&trouble */
@@ -116,6 +109,8 @@ class Preview extends LitElement {
     this.path = q.get("path") ?? "";
     this.begin(home, q.get("view") === "settings" ? "settings" : "home"); if (q.has("trouble")) this.enter(true);
     // &page=moments&moment=arrive_living_room opens a page of the settings
+    // &proposal: an AI has suggested something already
+    if (q.has("proposal")) this.store.hears(proposed(this.store, "mcp", this.lang));
     const page = q.get("page");
     if (page) void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page, moment: q.get("moment") ?? "" } })));
   }
@@ -128,8 +123,8 @@ class Preview extends LitElement {
   /** Home Assistant with its sidebar: this is how people find their way back. */
   private ha() {
     const t = say(this.store.s.language), item = (i: IconName, text: string, on = false) => html`<span class="it ${on ? "on" : ""}">${icon(i)}${text}</span>`;
-    return html`<div class="ha"><aside><b>Home Assistant</b>${item("dashboard", this.w("overview"), this.from === "pause")}${item("flash", this.w("energy"))}<button class="it tars" @click=${() => (this.view = "setup")}>${icon("home")}${this.w("setup")}</button>${item("cog", this.w("hasettings"), this.from === "samba")}</aside>
-      <section><div class="card"><h2>${this.from === "samba" ? "Samba share" : t("pause.title")}</h2><p class="note">${this.from === "samba" ? this.w("played") : t("pause.text")}</p><button class="btn pri" @click=${() => (this.view = "setup")}>${t("pause.resume")}</button></div>
+    return html`<div class="ha"><aside><b>Home Assistant</b>${item("dashboard", this.w("overview"), true)}${item("flash", this.w("energy"))}<button class="it tars" @click=${() => (this.view = "setup")}>${icon("home")}${this.w("setup")}</button>${item("cog", this.w("hasettings"))}</aside>
+      <section><div class="card"><h2>${t("pause.title")}</h2><p class="note">${t("pause.text")}</p><button class="btn pri" @click=${() => (this.view = "setup")}>${t("pause.resume")}</button></div>
       <button class="notice" @click=${() => (this.view = "setup")}>${icon("bell")}<span>${this.w("notice")}</span></button></section></div>`;
   }
   private live() {

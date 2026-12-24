@@ -44,13 +44,13 @@ export class TarsSetup extends LitElement {
   }
   render() {
     const { s, place } = this.store, t = say(s.language), page = place.page, pages = this.pages, at = pages.indexOf(page), mine = chapter(page);
-    const inChapter = pages.filter((p) => chapter(p) === mine), k = CHAPTERS.indexOf(mine), last = page === "done", open = last && !!this.act.front && !!this.store.front && !this.store.front.asked, start = page === "language", asks = page === "way" || (page === "hue" && !this.store.inv.hue); // answered on the page itself
+    const inChapter = pages.filter((p) => chapter(p) === mine), k = CHAPTERS.indexOf(mine), last = page === "done", open = last && !!this.act.front && !!this.store.front && !this.store.front.asked, start = page === "language", asks = page === "way" || (page === "hue" && !this.store.inv.hue) || (page === "ai" && !!this.store.proposal); // answered on the page itself
     const next = page === "overview" ? t("overview.start") : last ? t("done.open") : t("nav.next");
     return html`<div class="frame ${SHORT.includes(page) ? "short" : ""}">
         <nav><span></span>
           <div class="prog" role="progressbar" aria-valuemin="1" aria-valuemax=${pages.length} aria-valuenow=${at + 1} aria-valuetext=${t(`chapter.${mine}`)}><div>${CHAPTERS.map((_, i) => html`<i><b style="width:${i < k || last ? 100 : i > k ? 0 : ((inChapter.indexOf(page) + 1) / inChapter.length) * 100}%"></b></i>`)}</div><span>${t(`chapter.${mine}`)}</span></div>
           ${last || start ? html`<span></span>` : html`<button class="later" @click=${() => this.act.leave()}>${t("nav.pause")}</button>`}</nav>
-        <main tabindex="-1"><tars-page .store=${this.store} .act=${this.act} .page=${page} @go=${(e: CustomEvent<Partial<Place>>) => this.go(e.detail)}></tars-page></main>
+        <main tabindex="-1"><tars-page .store=${this.store} .act=${this.act} .page=${page} @go=${(e: CustomEvent<Partial<Place>>) => this.go(e.detail)} @next=${() => this.step(1)}></tars-page></main>
         <footer ?hidden=${open}><button class="btn back" @click=${() => this.back()}>${t("nav.back")}</button>${asks || open ? nothing : html`${this._start === "backup" || this._start === "failed" ? html`<p class="oops" role="alert">${t(this._start === "backup" ? "overview.nobackup" : "overview.notstarted")}</p>` : nothing}<button class="btn pri" ?disabled=${this._start === "busy"} @click=${() => (last ? this.dispatchEvent(new Event("finished")) : page === "overview" ? this.start() : this.step(1))}>${this._start === "busy" ? html`<i class="spin"></i>${t(s.backup ? "overview.backingup" : "overview.starting")}` : next}</button>`}</footer>
       </div>`;
   }

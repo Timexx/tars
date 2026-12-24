@@ -6,8 +6,9 @@ import { Sync, type Connection, type News } from "./sync";
 /** Home Assistant as far as saving goes: one document, one revision, everybody hears about changes. */
 class Home {
   revision = 0; settings: Settings | null = null; place = { page: "language", done: false }; saves = 0; online = true; slow = 0;
+  proposal: any = null; ai = { entrance: "open", ours: true };
   listeners = new Set<(e: any) => void>(); ready = new Set<() => void>();
-  state() { return structuredClone({ revision: this.revision, settings: this.settings, place: this.place }); }
+  state() { return structuredClone({ revision: this.revision, settings: this.settings, place: this.place, proposal: this.proposal, ai: this.ai }); }
   tell() { for (const l of this.listeners) l(this.state()); }
   save(settings: Settings, revision: number) {
     if (revision !== this.revision) throw { code: "conflict" };
@@ -22,6 +23,11 @@ class Home {
         if (m.type === "tars/get") return { inventory: inventory("flat", "en"), ...this.state() };
         if (m.type === "tars/save") { this.save(m.settings, m.revision); return { revision: this.revision }; }
         if (m.type === "tars/place") { this.place = { ...this.place, page: m.page }; this.tell(); return null; }
+        if (m.type === "tars/proposal/accept") {
+          if (!this.proposal) throw { code: "not_found" };
+          if (m.proposal !== this.proposal.id || m.revision !== this.revision) throw { code: "conflict" };
+          const next = this.proposal.settings; this.proposal = null; this.save(next, m.revision); return { revision: this.revision };
+        }
         throw new Error(m.type);
       },
       subscribeMessage: async (cb: any) => { this.listeners.add(cb); return async () => { this.listeners.delete(cb); }; },
@@ -85,5 +91,42 @@ describe("settings stay the same everywhere", () => {
     const home = new Home(), a = await device(home);
     a.sync.close(); await later();
     expect([home.listeners.size, home.ready.size]).toEqual([0, 0]);
+  });
+});
+
+describe("the proposal of an AI", () => {
+  const waiting = async () => {
+    const home = new Home(), a = await device(home);
+    a.store.go({ page: "why" }); await later(); a.news.length = 0;
+    const b = await device(home);
+    const settings = structuredClone(home.settings!); settings.options.motion.minutes = 33;
+    home.proposal = { id: "p1", way: "mcp", at: "", say: "Hello", settings, parts: ["features"] }; home.tell();
+    return { home, a, b };
+  };
+  it("is there at once, on every device", async () => {
+    const { a, b } = await waiting();
+    expect([a.store.proposal?.say, b.store.proposal?.id, a.store.ai.entrance]).toEqual(["Hello", "p1", "open"]);
+    // it changes nothing by being there
+    expect(minutes(a.store.s)).not.toBe(33);
+  });
+  it("is taken over once, can be undone, and nobody here is told that somebody else did it", async () => {
+    const { home, a, b } = await waiting(), before = minutes(a.store.s), labels: string[] = [];
+    a.store.addEventListener("change", (e) => labels.push((e as CustomEvent<string>).detail));
+    expect(await a.sync.accept("p1", ["features"], "Accepted")).toBe("ok"); await later();
+    expect([minutes(a.store.s), minutes(b.store.s), a.store.proposal, home.saves, a.news, b.news]).toEqual([33, 33, undefined, 2, [], ["elsewhere"]]);
+    expect(labels.filter(Boolean)).toEqual(["Accepted"]);
+    a.store.undo(); await later();
+    expect([minutes(home.settings), minutes(b.store.s)]).toEqual([before, before]);
+  });
+  it("is not taken over when it is another one by now, or the settings are", async () => {
+    const { home, a, b } = await waiting(), before = minutes(a.store.s);
+    home.proposal = { ...home.proposal, id: "p2" };
+    expect(await a.sync.accept("p1", ["features"], "x")).toBe("changed");
+    expect([minutes(home.settings), a.store.proposal?.id]).toEqual([before, "p2"]);
+    home.listeners.clear(); b.store.change((s) => { s.options.motion.minutes = 7; }); await later();
+    expect(await a.sync.accept("p2", ["features"], "x")).toBe("changed");
+    expect([minutes(home.settings), minutes(a.store.s)]).toEqual([7, 7]);
+    home.online = false;
+    expect(await a.sync.accept("p2", ["features"], "x")).toBe("failed");
   });
 });

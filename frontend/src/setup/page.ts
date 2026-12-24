@@ -6,6 +6,9 @@ import {
   type DayPlan, type Device, type Found, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
 } from "../core/model";
 import type { Mode } from "../core/curve";
+import { PHASE_COLOR } from "../core/ribbon";
+import "./ai";
+import type { AiActions } from "./ai";
 import type { Ask, PageId } from "../core/flow";
 import { Follow } from "../core/follow";
 import type { Place, Store } from "../core/store";
@@ -30,9 +33,8 @@ import type { Pairing } from "../core/bridge";
 /** What only the surroundings can do. The preview plays it, the integration does it. */
 export interface Actions {
   blink(device: string): void;
-  openAiAccess(): Promise<boolean>;
-  aiText(copy: boolean): string;
-  readAnswer(text: string): Settings | undefined;
+  /** setting up with an AI. Missing where it can't be done. */
+  ai?: AiActions;
   /** Waits for the button on the bridge. `left` hears how many seconds remain. */
   pairBridge(left: (seconds: number) => void): Pairing & { press?(): void };
   /** TARS takes its scenes off the bridge and forgets the key. */
@@ -48,18 +50,15 @@ export interface Actions {
   /** A new yes to one that didn't work, or that somebody switched on again. */
   tryAgain?(found: string): Promise<boolean>;
   /** what works here already. Without it, everything does. */
-  can?: { hue: boolean; mcp: boolean };
+  can?: { hue: boolean };
   /** plays a light moment with the real lamps. Missing until there are some. */
   live?: Live;
   leave(): void;
   /** a page of Home Assistant where something for TARS is set: its network, or the password of the Wi-Fi for guests */
   open?(where: "network" | "password"): void;
-  aiAccess: boolean;
-  /** only in the preview: an answer to try things out with */
-  example?(): string;
 }
 
-type Sheet = "" | "room" | "new" | "merge" | "move" | "device" | "group" | "samba" | "sure" | "look";
+type Sheet = "" | "room" | "new" | "merge" | "move" | "device" | "group" | "sure" | "look";
 /** An example of a day off, for people who have no times of their own for it yet. */
 const later = (plan: DayPlan): DayPlan => ([["night", 60], ["winddown", 60], ["evening", 30], ["day", 90], ["active", 90], ["waking", 90], ["early", 60]] as [Phase, number][]).reduce((p, [phase, by]) => movePhase(p, { phase, to: p[phase] + by }), plan);
 const ROOM_TYPES: [Key, string][] = [
@@ -67,14 +66,13 @@ const ROOM_TYPES: [Key, string][] = [
   ["type.child", "mdi:baby-face-outline"], ["type.study", "mdi:desk"], ["type.bath", "mdi:shower"], ["type.hall", "mdi:door"],
   ["type.stairs", "mdi:stairs"], ["type.laundry", "mdi:washing-machine"], ["type.garage", "mdi:garage-variant"], ["type.outside", "mdi:flower-outline"],
 ];
-const PHASE_COLOR: Record<Phase, string> = { early: "#7a4c44", waking: "#e0935f", active: "#f0cf9b", day: "#cfe0e2", evening: "#e08a55", winddown: "#7b3f3a", night: "#262b47" };
 const mouse = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 export class TarsPage extends LitElement {
   static properties = {
     store: { attribute: false }, page: { type: String }, act: { attribute: false }, inSettings: { type: Boolean }, moment: {},
     _sheet: { state: true }, _room: { state: true }, _sel: { state: true }, _toast: { state: true }, _looked: { state: true }, _free: { state: true },
-    _ai: { state: true }, _aiMsg: { state: true }, _copied: { state: true }, _pair: { state: true }, _left: { state: true }, _how: { state: true }, _held: { state: true }, _phone: { state: true }, _front: { state: true }, _lost: { state: true }, _again: { state: true }, _over: { state: true }, _drag: { state: true }, _demo: { state: true }, _typed: { state: true },
+    _pair: { state: true }, _left: { state: true }, _how: { state: true }, _held: { state: true }, _phone: { state: true }, _front: { state: true }, _lost: { state: true }, _again: { state: true }, _over: { state: true }, _drag: { state: true }, _demo: { state: true }, _typed: { state: true },
   };
   store!: Store;
   page: PageId = "language";
@@ -91,9 +89,6 @@ export class TarsPage extends LitElement {
   private _toast: { text: string; undo: boolean } | null = null;
   private _looked = false;
   private _free = false;
-  private _ai: "ask" | "wait" | "on" | "copy" = "ask";
-  private _aiMsg: { ok: boolean; text: string } | null = null;
-  private _copied = false;
   private _pair: "" | "wait" = "";
   private _left = 30;
   /** how the last try to pair ended, if it did not work */
@@ -151,7 +146,6 @@ export class TarsPage extends LitElement {
       this.stopDemo(); this.giveUp(); this._how = "";
       if (this.page === "hue") this.askBridge();
       if (this.page === "devices") this.later("demo", () => this.startDemo(), 900);
-      if (this.page === "ai") this._ai = this.act.aiAccess ? "on" : this.act.can?.mcp === false ? "copy" : "ask";
     }
   }
   private later(key: string, fn: () => void, ms: number) { clearTimeout(this._timers[key]); this._timers[key] = window.setTimeout(fn, ms); }
@@ -236,32 +230,11 @@ export class TarsPage extends LitElement {
     const card = (way: "self" | "ai", art: TemplateResult) => html`<button class="pic tap" @click=${() => this.go({ way, page: way === "ai" ? "ai" : "hue" })}><span class="im">${art}</span><span class="tx"><b>${this.t(`way.${way}`)}</b><small>${this.t(`way.${way}.sub`)}</small></span></button>`;
     return html`${this.head(this.t("way.title"), this.t("way.lead"))}<div class="pics two">${card("self", wayArt.self())}${card("ai", wayArt.ai())}</div>`;
   }
-  private async copy(text: string) {
-    try { await navigator.clipboard.writeText(text); } catch { this.renderRoot.querySelector<HTMLTextAreaElement>("textarea[readonly]")?.select(); }
-    this._copied = true;
-    this.later("copy", () => (this._copied = false), 2500);
-  }
-  private ai() {
-    const t = this.t, st = this._ai;
-    const text = (copy: boolean) => html`<textarea class="field code" readonly rows="6" .value=${this.act.aiText(copy)}></textarea><button class="btn ${copy ? "" : "pri"}" @click=${() => this.copy(this.act.aiText(copy))}>${icon(this._copied ? "check" : "copy")}${t(this._copied ? "ai.copied" : "ai.copy")}</button>`;
-    const extras = html`<section><button class="r" @click=${() => this.open("samba")}><span class="disc">${icon("addon")}</span><span class="t"><b>${t("ai.extras")}</b><small>${t("ai.extras.sub")}</small></span>${icon("chevron")}</button></section>`;
-    if (st === "ask" || st === "wait") {
-      const list = (title: Key, ok: boolean, ...lines: Key[]) => html`<div class="card sees"><span class="lab">${t(title)}</span><ul>${lines.map((l) => html`<li class=${ok ? "ok" : "no"}>${icon(ok ? "check" : "close", 18)}${t(l)}</li>`)}</ul></div>`;
-      return html`${this.head(t("ai.title"), t("ai.lead"))}<div class="half">${list("ai.sees", true, "ai.sees.1", "ai.sees.2")}${list("ai.never", false, "ai.never.1", "ai.never.2")}</div>
-        <div class="stack"><button class="btn pri" ?disabled=${st === "wait"} @click=${async () => { this._ai = "wait"; this._ai = (await this.act.openAiAccess()) ? "on" : "ask"; }}>${st === "wait" ? html`<i class="spin"></i>${t("ai.enabling")}` : t("ai.enable")}</button>
-        <button class="btn" ?disabled=${st === "wait"} @click=${() => (this._ai = "copy")}>${t("ai.copyway")}</button></div>`;
-    }
-    if (st === "on") return html`${this.head(t("ai.title.on"), t("ai.on.lead"))}<div class="stack">${text(false)}</div><p class="hint calm">${icon("home")}<span>${t("ai.cloud")}</span></p>${extras}`;
-    const check = (v: string) => {
-      const next = this.act.readAnswer(v);
-      if (next) { this.store.replace(next, ""); this._aiMsg = { ok: true, text: t("ai.ok", next.rooms.length, Object.values(next.devices).filter((d) => d.room).length) }; } else this._aiMsg = { ok: false, text: t("ai.bad") };
-    };
-    const field = () => this.renderRoot.querySelector<HTMLTextAreaElement>("#answer")!;
-    return html`${this.head(t("ai.title.copy"))}<section class="stack"><h2 class="lab">${t("ai.step1")}</h2>${text(true)}</section>
-      <section class="stack"><h2 class="lab">${t("ai.step2")}</h2><textarea id="answer" class="field code" rows="4" placeholder=${t("ai.paste")} @paste=${() => this.later("paste", () => check(field().value), 60)}></textarea>
-        ${this._aiMsg ? html`<p class="hint ${this._aiMsg.ok ? "calm" : ""}" role="status">${icon(this._aiMsg.ok ? "check" : "alert")}<span>${this._aiMsg.text}</span></p>` : nothing}
-        <button class="btn ${this._aiMsg?.ok ? "" : "pri"}" @click=${() => check(field().value)}>${t("ai.check")}</button>
-        ${this.act.example ? html`<button class="btn" @click=${() => { field().value = this.act.example!(); }}>${t("ai.example")}</button>` : nothing}</section>${extras}`;
+  private ai() { return html`<tars-ai .store=${this.store} .ai=${this.act.ai} .inSettings=${this.inSettings} @next=${() => this.emit("next")}></tars-ai>`; }
+  /** A proposal waits wherever the person is right now. */
+  private proposed() {
+    const p = this.store.proposal, t = this.t;
+    return !p || !this.act.ai || this.moment || ["ai", "language", "done"].includes(this.page) ? nothing : html`<button class="r waits" @click=${() => this.go(this.inSettings ? { page: "ai" } : { page: "ai", way: "ai" })}><span class="disc on">${icon("ai")}</span><span class="t"><b>${t("review.waits")}</b><small>${p.say ? t("review.said", p.say) : t("review.waits.sub")}</small></span>${icon("chevron")}</button>`;
   }
 
   // ------------------------------------------------------------------ rooms
@@ -793,23 +766,19 @@ export class TarsPage extends LitElement {
   // ------------------------------------------------------------------ frame
 
   private sheetHead(title: string, sub = "") { return html`<div class="sh"><h2>${title}${sub ? html`<small>${sub}</small>` : nothing}</h2><button class="round" aria-label=${this.t("nav.close")} @click=${this.close}>${icon("close")}</button></div>`; }
-  private sambaSheet() {
-    const t = this.t;
-    return html`${this.sheetHead(t("ai.samba.title"))}<p>${t("ai.samba.text")}</p><p class="hint calm">${icon("menu")}<span>${t("ai.samba.back")}</span></p><button class="btn pri" @click=${() => { this.close(); this.act.leave(); }}>${t("ai.samba.open")}</button><button class="btn" @click=${this.close}>${t("nav.cancel")}</button>`;
-  }
   private content() {
     const p = this.page;
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
     return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, others: () => this.others(), overview: () => this.overview(), front: () => this.front(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
   private sheetBody() {
-    return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), samba: () => this.sambaSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
+    return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
   }
   render() {
     if (!this.store) return nothing;
     this.pending = undefined;
     const sheet = !!this._sheet, demo = this._demo && this.inv.devices.find((d) => d.id === this._demo!.id), drag = this._drag && this.inv.devices.find((d) => d.id === this._drag!.id);
-    return html`<div class="wrap" ?inert=${sheet}><div class="pg ${this.page.replace(":", " ")}">${this.content()}</div></div>
+    return html`<div class="wrap" ?inert=${sheet}><div class="pg ${this.page.replace(":", " ")}">${this.proposed()}${this.content()}</div></div>
       ${this.bar()}
       <div class="scrim ${sheet ? "on" : ""}" @click=${this.close}></div>
       <div class="sheet ${this._sheet} ${sheet ? "on" : ""}" role="dialog" aria-modal="true" tabindex="-1" ?inert=${!sheet}><div>${this.sheetBody()}</div></div>
@@ -827,6 +796,7 @@ export class TarsPage extends LitElement {
     /* the editor for light moments fills the window instead of growing */
     @media ${WORK} { :host([fill]), :host([fill]) .wrap, :host([fill]) .pg { height: 100%; } :host([fill]) .pg { grid-template-rows: minmax(0, 1fr); align-content: stretch; } }
     header { display: grid; gap: 12px; max-width: 46em; } h2.lab { font-weight: 400; }
+    .waits { background: linear-gradient(110deg, rgba(255, 183, 101, .24), rgba(255, 170, 90, .1)); box-shadow: var(--edge), 0 0 34px rgba(255, 178, 104, .12); } .waits .t small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .big { display: flex; align-items: center; justify-content: space-between; min-height: 76px; padding: 0 24px; border-radius: 26px; background: var(--card); box-shadow: var(--edge); transition: background-color .3s, color .3s, transform .24s var(--spring); }
     .big b { font-size: 24px; font-weight: 450; letter-spacing: -.03em; } .big i { opacity: 0; } .big[aria-checked="true"] { background: var(--text); color: var(--ink); } .big[aria-checked="true"] i { opacity: 1; }
     .many { container-type: inline-size; } .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr)); gap: 12px; }

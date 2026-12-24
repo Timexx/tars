@@ -1,5 +1,8 @@
 // The drawn day. Morning and evening, where much happens, get more room than noon and night.
-import { DAY_START } from "./model";
+import { DAY_START, type Phase } from "./model";
+
+/** The light of each time, for bands and dots. */
+export const PHASE_COLOR: Record<Phase, string> = { early: "#7a4c44", waking: "#e0935f", active: "#f0cf9b", day: "#cfe0e2", evening: "#e08a55", winddown: "#7b3f3a", night: "#262b47" };
 
 /** [until o'clock, width of one hour] */
 const HOURS: [number, number][] = [[5, 0.6], [10, 2.2], [17, 0.6], [24, 1.4], [27, 0.6]];

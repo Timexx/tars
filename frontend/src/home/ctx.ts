@@ -28,5 +28,5 @@ export interface Ctx {
   /** opens a visit, or the page to invite somebody into a room */
   host?: (at: { visit?: string; room?: string }) => void;
   /** opens the settings. Missing for people who may not change them. */
-  settings?: () => void;
+  settings?: (page?: string) => void;
 }

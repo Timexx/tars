@@ -1,7 +1,6 @@
 // <tars-panel>: setup and settings, for administrators. The home itself is <tars-app> in app.ts, both are in one file.
 import { LitElement, css, html, nothing } from "lit";
 import { navigate } from "./app";
-import { aiText, readAnswer } from "./core/ai";
 import { pair } from "./core/bridge";
 import type { Lang } from "./core/model";
 import { tendBar, type Bar } from "./core/sidebar";
@@ -18,9 +17,10 @@ import { style } from "./ui/style";
 interface Hass extends Bar { connection: Connection; language: string; user?: { is_admin: boolean } }
 
 export class TarsPanel extends LitElement {
-  static properties = { hass: { attribute: false }, narrow: { type: Boolean }, _view: { state: true }, _news: { state: true }, _problem: { state: true } };
+  static properties = { hass: { attribute: false }, narrow: { type: Boolean }, route: { attribute: false }, _view: { state: true }, _news: { state: true }, _problem: { state: true } };
   hass?: Hass;
   narrow = false;
+  route?: { path: string };
   private _view: "wait" | "setup" | "settings" | "problem" = "wait";
   private _news?: News;
   private timer = 0;
@@ -38,6 +38,8 @@ export class TarsPanel extends LitElement {
       if (this.sync !== sync) { sync.close(); return; }
       // "done" stays open until the person has seen that TARS is ready
       this._view = store.place.done && store.place.page !== "done" ? "settings" : "setup";
+      // the card about a proposal on the home page leads right to it
+      if (this._view === "settings" && this.route?.path === "/ai") void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page: "ai" } })));
     } catch { if (this.sync === sync) this._view = "problem"; }
   }
   private hear(n: News) {
@@ -48,12 +50,18 @@ export class TarsPanel extends LitElement {
   /** To the home, once there is one. Before that to the overview of Home Assistant. */
   private leave() { navigate(this.sync?.store?.place.done ? "/tars" : "/"); }
   private act: Actions = {
-    aiAccess: false,
-    can: { hue: false, mcp: false },
+    can: { hue: false },
     blink: (device) => { void this.hass!.connection.sendMessagePromise({ type: "tars/blink", devices: [device] }).catch(() => {}); },
-    openAiAccess: async () => false,
-    aiText: (copy) => aiText(this.sync!.store.inv, this.sync!.store.s, copy),
-    readAnswer: (text) => readAnswer(this.sync!.store.inv, this.sync!.store.s, text),
+    // an AI works on what Home Assistant has, so everything has to be there first
+    ai: {
+      address: `${location.origin}/api/mcp/tars`,
+      text: async (copy) => ((await this.sync!.settled()) ? (await this.hass!.connection.sendMessagePromise<{ text: string }>({ type: "tars/ai", copy })).text : ""),
+      open: async () => (await this.sync!.settled()) && this.asks({ type: "tars/ai/open" }),
+      close: () => this.asks({ type: "tars/ai/close" }),
+      paste: async (text) => { await this.sync!.settled(); return this.hass!.connection.sendMessagePromise({ type: "tars/proposal/paste", text }); },
+      accept: (proposal, parts, label) => this.sync!.accept(proposal, parts, label),
+      decline: (proposal) => this.asks({ type: "tars/proposal/decline", proposal }),
+    },
     pairBridge: (left) => pair(this.hass!.connection, left),
     unpairBridge: () => this.asks({ type: "tars/hue/unpair" }),
     bridge: () => this.hass!.connection.sendMessagePromise({ type: "tars/hue/state" }),

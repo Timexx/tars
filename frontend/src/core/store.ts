@@ -1,5 +1,6 @@
 import type { Inventory, Settings, Standing } from "./model";
 import type { PageId } from "./flow";
+import type { Entrance, Proposal } from "./review";
 
 export interface Place {
   page: PageId;
@@ -17,6 +18,10 @@ export class Store extends EventTarget {
   standing: Record<string, Standing> = {};
   /** missing where it can't be changed */
   front?: Front;
+  /** what an AI suggests, until somebody has said yes or no to it */
+  proposal?: Proposal;
+  /** the way in for an AI */
+  ai: Entrance = { entrance: "unavailable", ours: false };
   constructor(
     readonly inv: Inventory,
     public s: Settings,
@@ -47,6 +52,18 @@ export class Store extends EventTarget {
   /** Somebody else changed it. Older steps no longer fit, so they can't be undone here any more. */
   adopt(s: Settings) {
     this.s = s; this.past = [];
+    this.dispatchEvent(new CustomEvent("change", { detail: "" }));
+  }
+  /** Home Assistant has saved a proposal somebody said yes to. It can be undone here like any step. */
+  accepted(s: Settings, label: string) {
+    this.past = [...this.past.slice(-19), { s: this.s, label }];
+    this.s = s;
+    this.dispatchEvent(new CustomEvent("change", { detail: label }));
+  }
+  /** News about an AI. */
+  hears(proposal: Proposal | null | undefined, ai: Entrance = this.ai) {
+    if (JSON.stringify([proposal ?? undefined, ai]) === JSON.stringify([this.proposal, this.ai])) return;
+    this.proposal = proposal ?? undefined; this.ai = ai;
     this.dispatchEvent(new CustomEvent("change", { detail: "" }));
   }
   /** News from Home Assistant about the replacements. */

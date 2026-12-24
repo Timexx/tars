@@ -517,6 +517,16 @@ async def test_everybody_may_see_the_home(hass: HomeAssistant, busy: World, admi
         assert document == busy.of(admin) | {"admin": False, "offer": None}
 
 
+async def test_a_proposal_waits_for_administrators_only(hass: HomeAssistant, busy: World, admin: User) -> None:
+    assert busy.tars.ai.propose({"tars": 1, "say": "Secretword", "quiet": {"from": "21:00"}}, "copy")[0] == []
+    # before the question about the start page, and without what is in it
+    assert busy.of(admin)["offer"] == "proposal"
+    assert "Secretword" not in json.dumps(busy.of(admin))
+    assert busy.of(await person(hass, GROUP_ID_USER))["offer"] is None
+    busy.tars.ai.decline()
+    assert busy.of(admin)["offer"] != "proposal"
+
+
 async def test_somebody_without_rights_sees_no_device(hass: HomeAssistant, busy: World, admin: User) -> None:
     document = busy.of(await only(hass))
     assert (document["devices"], document["modes"], document["why"], document["messages"]) == ([], {}, {}, [])
