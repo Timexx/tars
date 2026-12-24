@@ -178,7 +178,8 @@ export interface Settings {
     simulation: { lamps: string[] };
     guard: { sensors: string[]; robot: boolean; calm: number };
     choreo: { moments: Moment[] };
-    guests: { rooms: string[]; shared: string[]; wifi: string };
+    /** `rooms` where they sleep · `shared`: rooms whose light a visit may be given · `open`: rooms without a door in between, by the room for guests */
+    guests: { rooms: string[]; shared: string[]; open: Record<string, string[]>; wifi: string };
   };
   /** what the person decided about things that already switch light. Without an entry they stay on. */
   others: Record<string, Decision>;
@@ -317,7 +318,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       simulation: { lamps: list.filter((r) => /sofa|bed|pot/.test(r.icon)).flatMap((r) => lampsIn(r.id).slice(0, /sofa/.test(r.icon) ? 3 : 2).map((d) => d.id)) },
       guard: { sensors: [...sensors, ...has("contact")].map((d) => d.id), robot: inv.devices.some((d) => d.kind === "vacuum"), calm: 10 },
       choreo: { moments: [] },
-      guests: { rooms: [], shared: [], wifi: "" },
+      guests: { rooms: [], shared: [], open: {}, wifi: "" },
     },
     others: {},
     backup: true,

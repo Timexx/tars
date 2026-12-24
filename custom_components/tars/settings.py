@@ -193,6 +193,8 @@ OPTIONS = {
     vol.Required("guests"): {
         vol.Required("rooms"): IDS,
         vol.Required("shared"): IDS,
+        # rooms without a door between them and a room for guests, by that room
+        vol.Required("open"): vol.All({ID: IDS}, vol.Length(max=MAX_ROOMS)),
         vol.Required("wifi"): _text(32),
     },
 }

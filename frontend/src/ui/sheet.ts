@@ -6,23 +6,25 @@ import { still } from "./motion";
 import { style } from "./style";
 
 export class TarsSheet extends LitElement {
-  static properties = { heading: {}, sub: {}, label: {}, _out: { state: true } };
+  static properties = { heading: {}, sub: {}, label: {}, back: {}, _out: { state: true } };
   heading = "";
   sub = "";
   /** what the close button says to people who can't see it */
   label = "";
+  /** what the button to the page before says. Without it there is none. Fires `back`. */
+  back = "";
   private _out = false;
-  private back?: HTMLElement;
+  private from?: HTMLElement;
   private keys = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); this.shut(); } };
   connectedCallback() {
     super.connectedCallback();
     let on = document.activeElement as HTMLElement | null;
     while (on?.shadowRoot?.activeElement) on = on.shadowRoot.activeElement as HTMLElement;
-    this.back = on ?? undefined;
+    this.from = on ?? undefined;
     this.addEventListener("keydown", this.keys);
     void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".sheet")?.focus({ preventScroll: true }));
   }
-  disconnectedCallback() { super.disconnectedCallback(); this.removeEventListener("keydown", this.keys); this.back?.focus?.({ preventScroll: true }); }
+  disconnectedCallback() { super.disconnectedCallback(); this.removeEventListener("keydown", this.keys); this.from?.focus?.({ preventScroll: true }); }
   shut() {
     if (this._out) return;
     this._out = true;
@@ -30,6 +32,8 @@ export class TarsSheet extends LitElement {
     this.dispatchEvent(new Event("leaving"));
     window.setTimeout(() => this.dispatchEvent(new Event("close")), still() ? 0 : 260);
   }
+  /** A new page in the same sheet begins at the top, for everybody. */
+  top() { const body = this.renderRoot.querySelector<HTMLElement>(".body"); if (body) body.scrollTop = 0; this.renderRoot.querySelector<HTMLElement>(".sheet")?.focus({ preventScroll: true }); }
   /** Pull it away. Only from the head, or when the content is at its beginning. */
   private pull(e: PointerEvent) {
     if (e.pointerType === "mouse" || !e.isPrimary) return;
@@ -52,7 +56,7 @@ export class TarsSheet extends LitElement {
   render() {
     return html`<div class="veil ${this._out ? "out" : ""}" @click=${this.shut}></div>
       <div class="sheet ${this._out ? "out" : ""}" role="dialog" aria-modal="true" aria-label=${this.heading} tabindex="-1" @pointerdown=${this.pull}>
-        <div class="head"><h2>${this.heading}${this.sub ? html`<small>${this.sub}</small>` : nothing}</h2><button class="round" aria-label=${this.label} @click=${this.shut}>${icon("close")}</button></div>
+        <div class="head">${this.back ? html`<button class="round" aria-label=${this.back} @click=${() => this.dispatchEvent(new Event("back"))}>${icon("back")}</button>` : nothing}<h2>${this.heading}${this.sub ? html`<small>${this.sub}</small>` : nothing}</h2><button class="round" aria-label=${this.label} @click=${this.shut}>${icon("close")}</button></div>
         <div class="body"><slot></slot></div><slot name="foot"></slot></div>`;
   }
   static styles = [style, css`
@@ -60,7 +64,7 @@ export class TarsSheet extends LitElement {
     .veil { position: absolute; inset: 0; background: rgba(10, 9, 8, .62); animation: dim .4s var(--out); transition: opacity .3s; } .veil.out { opacity: 0 !important; } @keyframes dim { from { opacity: 0; } }
     .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(88%, 760px); display: flex; flex-direction: column; background: var(--sheet); box-shadow: var(--edge), 0 -20px 60px rgba(0, 0, 0, .5); border-radius: 28px 28px 0 0; animation: up .56s var(--out); transition: transform .5s var(--out); touch-action: pan-y; }
     .sheet::before { content: ""; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--faint); } .sheet.out { transform: translateY(100%) !important; transition: transform .26s cubic-bezier(.4, 0, 1, 1); } @keyframes up { from { transform: translateY(100%); } }
-    .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 26px 16px 14px 22px; } h2 { font-size: 26px; font-weight: 450; letter-spacing: -.03em; line-height: 1.15; padding-top: 6px; overflow-wrap: anywhere; } h2 small { display: block; margin-top: 4px; font-size: 15px; letter-spacing: 0; color: var(--dim); }
+    .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 26px 16px 14px 22px; } .head > .round:first-child { margin-left: -6px; } h2 { flex: 1; font-size: 26px; font-weight: 450; letter-spacing: -.03em; line-height: 1.15; padding-top: 6px; overflow-wrap: anywhere; } h2 small { display: block; margin-top: 4px; font-size: 15px; letter-spacing: 0; color: var(--dim); }
     .body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px calc(24px + env(safe-area-inset-bottom)); }
     @media (min-width: 900px) {
       .sheet { left: auto; top: 14px; right: 14px; bottom: 14px; width: min(440px, calc(100% - 28px)); max-height: none; border-radius: 28px; animation-name: side; } .sheet::before { display: none; } .sheet.out { transform: translateX(calc(100% + 20px)) !important; } @keyframes side { from { transform: translateX(calc(100% + 20px)); } }

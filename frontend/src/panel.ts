@@ -66,6 +66,7 @@ export class TarsPanel extends LitElement {
       look: (lamps) => this.hass!.connection.sendMessagePromise({ type: "tars/moment/look", lamps }),
     },
     leave: () => this.leave(),
+    open: (where) => navigate(where === "network" ? "/config/network" : "/config/integrations/integration/tars"),
   };
   private asks(message: { type: string; [key: string]: unknown }) { return this.hass!.connection.sendMessagePromise(message).then(() => true, () => false); }
   render() {

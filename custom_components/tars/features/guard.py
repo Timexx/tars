@@ -176,6 +176,8 @@ class Guard(Feature):
                 for device in self.options["sensors"]
                 if (found := self.things.device(device))
                 and found["kind"] in KINDS
+                # nothing is reported from a room with a visit
+                and not self.tars.automatic.guest_room(found["room"])
                 and (entity_id := self.things.entity(device))
             }
             since = self.tars.mode.attributes["since"]

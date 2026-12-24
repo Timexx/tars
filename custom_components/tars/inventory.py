@@ -543,19 +543,23 @@ class Reader:
 @callback
 def _outside(hass: HomeAssistant) -> dict[str, bool]:
     """What the network looks like, without any address."""
-    https = (hass.config.external_url or "").lower().startswith("https://")
-    if not https:
-        try:  # only answers if the cloud is loaded and remote access is on
-            get_url(hass, require_cloud=True)
-            https = True
-        except NoURLAvailableError:
-            pass
-    return {"https": https, "proxy": _behind_proxy(hass)}
+    cloud = False
+    try:  # only answers if the cloud is loaded and remote access is on
+        get_url(hass, require_cloud=True)
+        cloud = True
+    except NoURLAvailableError:
+        pass
+    https = cloud or (hass.config.external_url or "").lower().startswith("https://")
+    # "proxy": whether visitors arrive as themselves. Behind a proxy that is not set up, all of them look like the
+    # proxy, and one who guesses wrongly would lock out everybody.
+    return {"https": https, "proxy": cloud or _arrive_as_themselves(hass)}
 
 
 @callback
-def _behind_proxy(hass: HomeAssistant) -> bool:
-    """Whether a proxy is set up. There is no official way to ask, so a change in Home Assistant may cost only this."""
+def _arrive_as_themselves(hass: HomeAssistant) -> bool:
+    """A proxy that is set up, or a certificate of Home Assistant's own, so nothing is in between. There is no official
+    way to ask, so a change in Home Assistant may cost only this.
+    """
     try:
         from homeassistant.components.http.config import DATA_STORE, ActiveConfigType
 
@@ -564,7 +568,8 @@ def _behind_proxy(hass: HomeAssistant) -> bool:
         # pending settings only count while the server is on trial with them
         trial = store.active_config_type is ActiveConfigType.PENDING and store.pending
         config = store.pending if trial else store.stable
-        return bool(config.get("use_x_forwarded_for") and config.get("trusted_proxies"))
+        proxied = bool(config.get("use_x_forwarded_for") and config.get("trusted_proxies"))
+        return proxied or bool(config.get("ssl_certificate"))
     except ImportError, AttributeError:
         return False
 

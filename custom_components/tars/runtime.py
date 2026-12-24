@@ -14,6 +14,7 @@ from .features.climate import Climate
 from .features.evening import Evening
 from .features.follow import Follow
 from .features.guard import Guard
+from .features.guests import Guests
 from .features.leaving import Leaving
 from .features.motion import Motion
 from .features.simulation import Simulation
@@ -31,9 +32,10 @@ from .layers.status import StatusLayer
 from .store import Memory, SettingsStore
 from .takeover.others import Others
 
-# by hand comes first: it has to know who used a lamp before anything else reacts to it
+# by hand comes first: it has to know who used a lamp before anything else reacts to it. Then guests: which rooms
+# belong to a visit has to be known before anything switches.
 FEATURES: tuple[type[Feature], ...] = (
-    ByHand, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate,
+    ByHand, Guests, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate,
 )  # fmt: skip
 # which of them does what an automation did, by the kind of `match`, see docs/features.md
 SERVES = {"motion": "motion", "wake": "wake", "phase": "evening", "curve": "follow"}

@@ -8,7 +8,7 @@ const ent = (entity_id: string, state: string, attributes: Record<string, unknow
 const states = (...list: Ent[]): States => Object.fromEntries(list.map((e) => [e.entity_id, e]));
 const device = (id: string, more: Partial<HomeDevice> = {}): HomeDevice => ({ id, name: id, kind: "light", room: "r", light: true, entities: { main: `light.${id}` }, ...more });
 const room = (more: Partial<HomeRoom> = {}): HomeRoom => ({ id: "r", name: "Room", icon: "mdi:sofa", groups: [], scenes: [], automatic: false, tones: [], ...more });
-const home = (devices: HomeDevice[], more: Partial<Home> = {}): Home => ({ name: "Demo", language: "en", started: true, admin: true, floors: [], rooms: [room()], devices, modes: {}, day: null, light: null, why: {}, messages: [], moments: [], timers: {}, wake: null, air: {}, band: null, away: null, guard: null, ...more });
+const home = (devices: HomeDevice[], more: Partial<Home> = {}): Home => ({ name: "Demo", language: "en", started: true, admin: true, floors: [], rooms: [room()], devices, modes: {}, day: null, light: null, why: {}, messages: [], moments: [], timers: {}, wake: null, air: {}, band: null, away: null, guard: null, guests: null, ...more });
 const WARM = cssOf([255, 190, 122]);
 
 const modes = (supported_color_modes: string[], more: Record<string, unknown> = {}) => ({ supported_color_modes, ...more });

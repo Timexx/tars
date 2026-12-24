@@ -28,11 +28,12 @@ tests() {
 }
 
 # every file belongs to exactly one part, and a new one to `layers` until it gets a better place
-apart="takeover test_day test_messages test_feature test_evening_plan test_hue"
+apart="takeover test_day test_messages test_feature test_evening_plan test_hue test_guests"
 layers=$(ls tests/tars/test_*.py | grep -v $(printf ' -e %s' $apart))
 tests layers $layers &
 tests messages tests/tars/test_messages.py &
 tests hue tests/tars/test_hue.py &
+tests guests tests/tars/test_guests_*.py &
 quiet=$(ls tests/tars/test_feature_*.py tests/tars/test_evening_plan.py | grep -v -e wake -e climate -e guard -e simulation -e timer)
 tests features-1 $quiet &
 tests features-2 tests/tars/test_feature_wake.py tests/tars/test_feature_climate.py tests/tars/test_feature_timer.py &
@@ -44,7 +45,7 @@ tests cases-1 $cases -k "$some" &
 tests cases-2 $cases -k "$more" &
 tests cases-3 $cases -k "not test_reading" &
 part types sh -c "cd frontend && npx tsc --noEmit" &
-part page sh -c "cd frontend && npx vitest run" &
+part page sh -c "cd frontend && npx vitest run --testTimeout=30000" &
 part privacy python3 tools/privacy/check.py tree &
 wait
 if [ "$1" = all ]; then

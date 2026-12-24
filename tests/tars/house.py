@@ -81,7 +81,7 @@ class House:
             "simulation": {"lamps": []},
             "guard": {"sensors": [], "robot": True, "calm": 10},
             "choreo": {"moments": []},
-            "guests": {"rooms": [], "shared": [], "wifi": ""},
+            "guests": {"rooms": [], "shared": [], "open": {}, "wifi": ""},
         }
 
     # ------------------------------------------------------------------ building

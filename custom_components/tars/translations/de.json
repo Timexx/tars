@@ -10,6 +10,28 @@
       "single_instance_allowed": "TARS ist schon da. Du findest es in der Seitenleiste."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "WLAN für Besuch",
+        "description": "Besuch bekommt dieses Passwort aufs Handy, um ins WLAN zu kommen. Den Namen des Netzes legst du in TARS fest. Hier gehört nur das Passwort eines Gästenetzes hin.",
+        "data": {
+          "wifi_password": "Passwort des Gäste-WLANs"
+        }
+      },
+      "stored": {
+        "title": "WLAN für Besuch",
+        "description": "Ein Passwort ist gespeichert. Es wird nicht mehr angezeigt. Lass das Feld leer, um es zu behalten.",
+        "data": {
+          "wifi_password": "Neues Passwort",
+          "remove_wifi_password": "Gespeichertes Passwort entfernen"
+        }
+      }
+    },
+    "error": {
+      "wifi_password": "Ein WLAN-Passwort hat 8 bis 63 Zeichen."
+    }
+  },
   "entity": {
     "sensor": {
       "day_phase": {

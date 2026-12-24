@@ -112,6 +112,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "away": None,
         "guard": None,
         "moments": [],
+        "guests": None,
     }
     if tars is None or (settings := tars.store.settings) is None:
         return home
@@ -134,7 +135,9 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
     # messages belong to the home, not to one device: who may see nothing of it gets none
     if user.is_admin or devices or user.permissions.access_all_entities(POLICY_READ):
         home["messages"] = [
-            {key: item[key] for key in ("id", "level", "title", "message", "at")} for item in tars.messages.items
+            {key: item[key] for key in ("id", "level", "title", "message", "at")}
+            for item in tars.messages.items
+            if user.is_admin or not item.get("admins")
         ]
     return home
 

@@ -1,2 +1,5 @@
 # Every binary file in the repository, looked at by a person before it was added.
 # sha256  path
+37a850f31ec2018f267af881011e296b41589a8e2cf548eda0d85ba53c840d76  frontend/src/guest/icons/icon-180.png
+d26a6a883a0061c79458d03583ac0ae5938b0d59c23b8c6b3032ec1fc7277b7e  frontend/src/guest/icons/icon-192.png
+00632c9453f44cbd4abff271a40a7e34135dc0523bca2f8bf03c8e3219ff80aa  frontend/src/guest/icons/icon-512.png

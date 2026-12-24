@@ -123,7 +123,10 @@ class Wake(Feature):
         return [
             lamp
             for lamp in self.options["lamps"]
-            if (device := self.things.device(lamp)) is not None and device["lamp"]
+            if (device := self.things.device(lamp)) is not None
+            and device["lamp"]
+            # a room with a visit belongs to the guest
+            and not self.tars.automatic.guest_room(device["room"])
         ]
 
     def _next(self) -> tuple[str, float] | None:
@@ -161,7 +164,10 @@ class Wake(Feature):
             return
         self._done = day
         room = self.options.get("room")
-        lamps = {lamp for each in {*self.rooms(), room} if each for lamp in self.things.lamps(each)}
+        theirs = self.tars.automatic.guest_room
+        lamps = {
+            lamp for each in {*self.rooms(), room} if each and not theirs(each) for lamp in self.things.lamps(each)
+        }
         # a lamp of the room is on: somebody is up
         if any((state := self.things.state(lamp)) and state.state == STATE_ON for lamp in lamps):
             self.async_review()

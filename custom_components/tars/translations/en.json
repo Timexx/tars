@@ -10,6 +10,28 @@
       "single_instance_allowed": "TARS is already there. You find it in the sidebar."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Wi-Fi for guests",
+        "description": "Guests get this password on their phone, so that they can use the Wi-Fi. The name of the network is set in TARS. Only the password of a guest network belongs here.",
+        "data": {
+          "wifi_password": "Password of the guest Wi-Fi"
+        }
+      },
+      "stored": {
+        "title": "Wi-Fi for guests",
+        "description": "A password is stored. It is not shown again. Leave the field empty to keep it.",
+        "data": {
+          "wifi_password": "New password",
+          "remove_wifi_password": "Remove the stored password"
+        }
+      }
+    },
+    "error": {
+      "wifi_password": "A Wi-Fi password has 8 to 63 characters."
+    }
+  },
   "entity": {
     "sensor": {
       "day_phase": {

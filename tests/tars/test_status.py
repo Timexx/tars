@@ -361,3 +361,13 @@ def test_every_sentence_in_both_languages() -> None:
             part.split("}")[0] for part in german.split("{")[1:]
         )
         assert "!" not in english + german
+
+
+@pytest.mark.parametrize(
+    ("language", "sentence"), [("en", "Your guests ask for help"), ("de", "Eure Gäste bitten um Hilfe")]
+)
+async def test_everybody_reads_that_guests_ask_and_nobody_their_name(home: Home, language: str, sentence: str) -> None:
+    await home.save(language)
+    await home.messages.async_notify("urgent", "Robin needs help", title="Study", admins=True)
+    assert home.now_says == (sentence, "urgent", [sentence])
+    assert "Robin" in home.messages.items[0]["message"]  # administrators still see who it is

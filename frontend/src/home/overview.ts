@@ -11,6 +11,7 @@ import { deviceSub, gone } from "./device";
 import { dismiss, messageCard, messageStyle } from "./messages";
 import { grid } from "./parts";
 import "./rooms";
+import { visitRows, visitStyle } from "./visits";
 import { wakeIsNear, wakeRow, wakeStyle } from "./watch";
 
 export class TarsOverview extends LitElement {
@@ -29,13 +30,14 @@ export class TarsOverview extends LitElement {
     this.lit = this.rooms.of(home.rooms.filter((r) => roomNow(home, states, r).on)).filter((x) => place.has(x.item.id)).sort((a, b) => place.get(a.item.id)! - place.get(b.item.id)!);
     this.running = this.busy.of(home.devices.filter((d) => busy(d, states) || (home.timers[d.id] && !gone(states[d.entities.main]))));
     this.news = this.told.of(home.messages.filter((m) => m.level !== "quiet" && m !== hot)).sort((a, b) => Date.parse(b.item.at) - Date.parse(a.item.at)).slice(0, 2);
-    this.glide.expect([...this.news.map((x) => `msg:${x.item.id}`), ...this.lit.map((x) => `room:${x.item.id}`), ...this.running.map((x) => `dev:${x.item.id}`)]);
+    this.glide.expect([...this.news.map((x) => `msg:${x.item.id}`), ...(home.guests ?? []).map((g) => `visit:${g.room}`), ...this.lit.map((x) => `room:${x.item.id}`), ...this.running.map((x) => `dev:${x.item.id}`)]);
   }
   render() {
     const { home, t, hand } = this.ctx, lit = this.lit, running = this.running, told = this.news;
     const wakes = wakeIsNear(this.ctx) ? html`<section>${wakeRow(this.ctx)}</section>` : nothing;
     return html`<div class="wrap cascade">${home.wake?.now ? wakes : nothing}${home.away ? html`<tars-watch .ctx=${this.ctx}></tars-watch>` : nothing}
       ${told.length ? html`<section class="grid">${repeat(told, (x) => x.item.id, ({ item: m, going }) => messageCard(this.ctx, m, going, () => dismiss(this.ctx, [m.id])))}</section>` : nothing}
+      ${home.guests?.length ? html`<section class="grid">${visitRows(this.ctx)}</section>` : nothing}
       ${lit.length ? html`<section><div class="top2"><h2 class="lab">${t("home.light")}</h2><button class="more" @click=${() => this.ctx.go("rooms")}>${t("home.allrooms")}${icon("chevron", 18)}</button></div>
         <div class="grid">${repeat(lit, (x) => x.item.id, ({ item: r, going }) => html`<tars-room-card data-k=${`room:${r.id}`} class=${going ? "going" : ""} .ctx=${this.ctx} .room=${home.rooms.find((x) => x.id === r.id)!}></tars-room-card>`)}</div></section>`
         : home.rooms.length ? html`<button class="r calm" @click=${() => this.ctx.go("rooms")}><span class="disc">${icon("bulb")}</span><span class="t"><b>${t("home.calm")}</b><small>${t("home.calm.sub", home.rooms.length)}</small></span>${icon("chevron", 20)}</button>`
@@ -44,7 +46,7 @@ export class TarsOverview extends LitElement {
         ${d.kind === "media" ? html`<button class="round" aria-label=${t("dev.pause")} @click=${() => void hand.do("media_player.media_pause", [d.entities.main], {}, "paused")}>${icon("pause", 20)}</button>` : icon("chevron", 20)}</div>`)}</div></section>` : nothing}
       ${home.wake?.now ? nothing : wakes}</div>`;
   }
-  static styles = [style, grid, messageStyle, motion, wakeStyle, css`
+  static styles = [style, grid, messageStyle, motion, wakeStyle, visitStyle, css`
     :host { display: block; } .wrap { display: grid; gap: 24px; } tars-watch:not([shown]) { display: none; } section > .lab { margin-bottom: 12px; } .top2 { margin-bottom: 4px; }
     .more { display: flex; align-items: center; gap: 2px; min-height: 44px; font-size: 15px; color: var(--dim); margin-right: -4px; } .calm { min-height: 76px; background: var(--card); }
     .run { background: var(--card); box-shadow: var(--edge); border-radius: 22px; min-height: 76px; padding-right: 12px; } .run > svg { color: var(--dim); } .open { flex: 1; display: flex; align-items: center; gap: 12px; align-self: stretch; }

@@ -15,6 +15,17 @@ NAMES: Final[dict[str, tuple[str, str]]] = {
     "away": ("Away", "Verreist"),
     "guests": ("Guests", "Besuch"),
     "party": ("Party", "Party"),
+    # secure guest access: the welcome on a guest's phone, and messages to the hosts
+    "guests_hello": ("Hello, {name}.", "Hallo, {name}."),
+    "guests_welcome": ("Welcome.", "Willkommen."),
+    "guests_remote": (
+        "Your phone becomes the remote for your room.",
+        "Dein Handy wird zur Fernbedienung für dein Zimmer.",
+    ),
+    "guests_who": ("Who are you?", "Wer bist du?"),
+    "guests_go": ("Let's go", "Los geht's"),
+    "guests_phone": ("{name}'s phone is connected.", "Das Handy von {name} ist verbunden."),
+    "guests_help": ("Your guest would like help.", "Euer Besuch hätte gern Hilfe."),
     "test_message": ("This is how messages from TARS arrive.", "So kommen Meldungen von TARS an."),
 }
 

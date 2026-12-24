@@ -13,10 +13,11 @@ import type { Actions } from "../src/setup/page";
 import { icon, type IconName } from "../src/ui/icons";
 import { style } from "../src/ui/style";
 import "../src/home/home";
+import "./guest";
 import { inventory, type HomeId } from "./homes";
 import { World } from "./world";
 
-type View = "start" | "setup" | "ha" | "home" | "settings";
+type View = "start" | "setup" | "ha" | "home" | "settings" | "guest";
 const W = {
   title: ["Setting up TARS", "TARS einrichten"], sub: ["Draft 1, to click through", "Entwurf 1 zum Durchklicken"],
   lead: ["Everything here is invented: homes, names and devices. Nothing is really switched.", "Alles hier ist erfunden: Wohnungen, Namen und Geräte. Es wird nichts wirklich geschaltet."],
@@ -25,6 +26,7 @@ const W = {
   empty: ["Home without rooms", "Zuhause ohne Räume"], emptySub: ["Home Assistant is brand new, everything is created here", "Home Assistant ist ganz neu, alles wird hier angelegt"],
   live: ["Straight into the home", "Direkt ins Zuhause"], liveSub: ["The everyday page, after the setup", "Die Seite für jeden Tag, nach der Einrichtung"],
   settings: ["Straight to the settings", "Direkt zu den Einstellungen"], settingsSub: ["The way back later, without AI", "Der Weg für später, ohne KI"],
+  guest: ["The phone of a guest", "Das Handy eines Gastes"], guestSub: ["Arriving, evening, waking and goodbye", "Ankommen, Abend, Wecken und Abschied"],
   overview: ["Overview", "Übersicht"], energy: ["Energy", "Energie"], hasettings: ["Settings", "Einstellungen"], store: ["Apps", "Apps"], setup: ["Set up TARS", "TARS einrichten"], notice: ["Continue setting up TARS", "Einrichtung von TARS fortsetzen"], played: ["This is a played Home Assistant page.", "Das ist eine nachgestellte Seite von Home Assistant."],
 } as const;
 
@@ -44,9 +46,12 @@ class Preview extends LitElement {
     this.world = new World(this.home === "empty" ? "flat" : this.home, this.lang, this.store.s);
     if (trouble) this.world.trouble();
     this.world.addEventListener("change", () => this.requestUpdate()); this.world.play();
+    // ?guests: somebody is here already
+    const spare = this.store.s.options.guests.rooms[0];
+    if (spare && new URLSearchParams(location.search).has("guests")) this.world.hosts.begin(spare, ["Robin", "Kim"]);
     this.view = "home"; this.requestUpdate();
   }
-  private w(k: keyof typeof W) { return W[k][(this.store && this.view !== "start" ? this.store.s.language : this.lang) === "de" ? 1 : 0]; }
+  private w(k: keyof typeof W) { return W[k][(this.store && this.view !== "start" && this.view !== "guest" ? this.store.s.language : this.lang) === "de" ? 1 : 0]; }
 
   private begin(home: HomeId | "empty", view: View = "setup") {
     this.home = home;
@@ -55,6 +60,8 @@ class Preview extends LitElement {
     const s = suggest(inv, this.lang);
     // straight into the home: with everything it can do by itself
     if (view === "home" || view === "settings") for (const f of ["evening", "follow", "simulation", "guard", "choreo"] as const) s.features[f] = true;
+    const spare = s.rooms.find((r) => /study|arbeits|gäste|guest/i.test(`${r.id} ${r.name}`));
+    if (view === "home" && spare) { s.features.guests = true; s.options.guests.rooms = [spare.id]; s.options.guests.shared = s.rooms.filter((r) => r !== spare && /living|kitchen|wohn|küche/i.test(`${r.id} ${r.name}`)).map((r) => r.id); }
     this.store = new Store(inv, s, { page: "language", done: false }, (x) => this.saved(x));
     if (view === "home") this.enter(); else this.view = view;
     this.requestUpdate();
@@ -94,6 +101,7 @@ class Preview extends LitElement {
       look: async (lamps) => Object.fromEntries(lamps.map((l, i) => { const can = this.store.inv.devices.find((d) => d.id === l)?.can; return [l, fitting(i % 3 === 0 ? { bri: 45, rgb: [255, 140, 58] } : { bri: 30 + i * 6, kelvin: 2400 }, can)]; })),
     },
     testMessage: () => new Promise((r) => setTimeout(() => r(true), 500)),
+    open: () => { this.from = "pause"; this.view = "ha"; },
     leave: () => { this.from = this.store.place.page === "ai" ? "samba" : "pause"; this.view = "ha"; },
   };
 
@@ -112,7 +120,7 @@ class Preview extends LitElement {
   private start() {
     const card = (home: HomeId | "empty", i: IconName, title: string, sub: string, view: View = "setup") => html`<button class="r" @click=${() => this.begin(home, view)}><span class="disc on">${icon(i)}</span><span class="t"><b>${title}</b><small>${sub}</small></span>${icon("chevron")}</button>`;
     return html`<div class="start"><div><p class="note">${this.w("sub")}</p><h1 class="h">${this.w("title")}</h1><p class="lead">${this.w("lead")}</p>
-      <div class="stack">${card("house", "home", this.w("house"), this.w("houseSub"))}${card("flat", "bulb", this.w("flat"), this.w("flatSub"))}${card("empty", "plus", this.w("empty"), this.w("emptySub"))}${card("house", "blink", this.w("live"), this.w("liveSub"), "home")}${card("house", "cog", this.w("settings"), this.w("settingsSub"), "settings")}</div>
+      <div class="stack">${card("house", "home", this.w("house"), this.w("houseSub"))}${card("flat", "bulb", this.w("flat"), this.w("flatSub"))}${card("empty", "plus", this.w("empty"), this.w("emptySub"))}${card("house", "blink", this.w("live"), this.w("liveSub"), "home")}${card("house", "cog", this.w("settings"), this.w("settingsSub"), "settings")}<button class="r" @click=${() => (this.view = "guest")}><span class="disc on">${icon("phone")}</span><span class="t"><b>${this.w("guest")}</b><small>${this.w("guestSub")}</small></span>${icon("chevron")}</button></div>
       <div class="seg">${(["de", "en"] as const).map((l) => html`<button role="radio" aria-checked=${this.lang === l} @click=${() => (this.lang = l)}>${l === "de" ? "Deutsch" : "English"}</button>`)}</div></div></div>`;
   }
   /** Home Assistant with its sidebar: this is how people find their way back. */
@@ -124,11 +132,12 @@ class Preview extends LitElement {
   }
   private live() {
     const w = this.world!;
-    return html`<tars-home .home=${w.home} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${() => (this.view = "settings")} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
+    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${() => (this.view = "settings")} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
   }
   render() {
     const v = this.view;
     return html`${v === "start" ? this.start() : v === "setup" ? html`<tars-setup .store=${this.store} .act=${this.act} @back=${() => (this.view = "start")} @finished=${() => this.enter()}></tars-setup>` : v === "ha" ? this.ha() : v === "home" && this.world ? this.live() : nothing}
+      ${v === "guest" ? html`<tars-guest-preview bar .lang=${this.lang} .show=${"setup"}></tars-guest-preview>` : nothing}
       ${v === "settings" ? html`<tars-settings .store=${this.store} .act=${this.act} @close=${() => this.enter()}></tars-settings>` : nothing}
       ${v === "start" ? nothing : html`<button class="out" aria-label=${this.w("sub")} title=${this.w("sub")} @click=${() => (this.view = "start")}>${icon("grid", 18)}</button>`}`;
   }
@@ -142,3 +151,5 @@ class Preview extends LitElement {
   `];
 }
 customElements.define("tars-preview", Preview);
+// ?view=guest is the page for guests, see guest.ts
+if (new URLSearchParams(location.search).get("view") === "guest") document.querySelector("tars-preview")?.replaceWith(document.createElement("tars-guest-preview"));

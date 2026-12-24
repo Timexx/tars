@@ -3,6 +3,7 @@ import type { Home } from "../core/home";
 import type { States } from "../core/live";
 import type { Lang } from "../core/model";
 import type { Say } from "../core/texts";
+import type { Visits } from "../guest/types";
 
 /** Everything a part of the page needs. A new one arrives whenever something changed, so parts only draw. */
 export interface Ctx {
@@ -20,6 +21,10 @@ export interface Ctx {
   told(text: string, back?: () => unknown): void;
   /** asks Home Assistant something over the signed-in connection */
   ask<T>(message: { type: string; [key: string]: unknown }): Promise<T>;
+  /** who is staying here. Missing for people who may not invite, and while guest access is off. */
+  visits?: Visits;
+  /** opens a visit, or the page to invite somebody into a room */
+  host?: (at: { visit?: string; room?: string }) => void;
   /** opens the settings. Missing for people who may not change them. */
   settings?: () => void;
 }

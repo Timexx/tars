@@ -9,6 +9,7 @@ import { lengthOf, resolve, type Cue } from "../src/core/moment";
 import { say } from "../src/core/texts";
 import { FIRST, rgbOf, type Place, type Rgb, type Tone } from "../src/core/tone";
 import { HOMES, inventory, type HomeId } from "./homes";
+import { Hosts } from "./hosts";
 
 /** How long a command takes, how long a blind needs for its whole way, and the robot to come home. */
 const LATENCY = 250, TRAVEL = 6000, HOMEWARD = 3000, LIFE = 4000;
@@ -94,6 +95,7 @@ export class World extends EventTarget {
     this.inv = inventory(id, lang);
     this.settings = settings ?? suggest(this.inv, lang);
     furnish(id, this.inv, this.settings, lang);
+    this.hosts = new Hosts(this.settings, () => !!this.home?.modes.away?.on, () => { this.tell({ guests: this.settings.features.guests ? this.hosts.rooms : null }); this.publish(); });
     for (const d of this.inv.devices) this.create(d);
     for (const s of HOMES[id].scenes) this.write(`scene.${s.id}`, "unknown", { entity_id: Object.keys(s.lights).map((l) => this.mainOf(l)), id: s.id, friendly_name: s.name[lang] });
     const { location, persons } = HOMES[id];
@@ -253,7 +255,7 @@ export class World extends EventTarget {
     const modes: Home["modes"] = {};
     for (const [mode, used] of Object.entries(s.house.modes) as [ModeName, boolean][]) if (used) modes[mode] = { entity: `switch.tars_${mode}`, on: false };
     const message: HomeMessage = { id: "message_1", level: "normal", title: this.de("Recycling", "Altpapier"), message: this.de("Paper is collected tomorrow.", "Morgen wird das Altpapier abgeholt."), at: new Date(this.born - 40 * 60_000).toISOString() };
-    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, away: null, guard: null };
+    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, away: null, guard: null, guests: s.features.guests ? [] : null };
   }
 
   /** The mean of a day in the rooms where TARS watches the air */
@@ -565,7 +567,10 @@ export class World extends EventTarget {
     if (m.type === "call_service") return this.call(m.domain, m.service, m.service_data ?? {}, [m.target?.entity_id ?? m.service_data?.entity_id ?? []].flat()).then(() => ({ context: {} }) as T);
     try { const answer = this.answer(message) as T; this.publish(); return Promise.resolve(answer); } catch (error) { return Promise.reject(error); }
   };
+  /** Who is staying here, for those who may invite. */
+  readonly hosts: Hosts;
   private answer(m: Data): unknown {
+    if (typeof m.type === "string" && m.type.startsWith("tars/guests/")) return this.hosts.ask(m as { type: string });
     if (m.type === "tars/home/moment") { this.moment(m); return null; }
     if (m.type === "tars/home/tones") {
       const room = this.home.rooms.find((r) => r.id === m.room), tones = m.tones as Place[] | undefined;

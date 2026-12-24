@@ -34,8 +34,8 @@ CLEAR = "clear_notification"
 
 # what a button sends back as the action of the event mobile_app_notification_action, and what is written on it
 type Buttons = Sequence[tuple[str, str]]
-# level, quiet hours, title, message, tag, buttons
-type Content = tuple[str, bool, str | None, str, str | None, Buttons]
+# level, quiet hours, title, message, tag, buttons, url
+type Content = tuple[str, bool, str | None, str, str | None, Buttons, str | None]
 
 
 def is_quiet(quiet: dict[str, int], now: datetime) -> bool:
@@ -55,6 +55,7 @@ def payload(
     message: str,
     tag: str | None,
     buttons: Buttons = (),
+    url: str | None = None,
 ) -> dict[str, Any]:
     """What goes to a notify action of the Home Assistant companion app. `quiet`: the quiet hours are on."""
     silent = level == "quiet" or (level == "normal" and quiet)
@@ -87,6 +88,10 @@ def payload(
         # A button there works on a locked phone as well, whoever holds it. So they open TARS, which asks to unlock.
         data["clickAction"] = PAGE
         data["actions"] = [{"action": "URI", "title": label, "uri": PAGE} for _, label in buttons]
+    if url and platform == "ios":
+        data["url"] = url
+    elif url and platform == "android":
+        data["clickAction"] = url
     result: dict[str, Any] = {"message": message}
     if title:
         result["title"] = title
@@ -115,8 +120,12 @@ class MessagesLayer(Layer):
         people: list[str] | None = None,
         tag: str | None = None,
         buttons: Buttons = (),
+        url: str | None = None,
+        admins: bool = False,
     ) -> dict[str, list[str]]:
-        """Keep the message and send it. Returns which persons were reached and which were not."""
+        """Keep the message and send it. Returns which persons were reached and which were not. `url`: what a tap on it
+        opens. `admins`: it names a guest, so only administrators get it, here and on their phones.
+        """
         if (settings := self.store.settings) is None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_ready")
         chosen: dict[str, list[str]] = settings["messages"]["people"]
@@ -126,6 +135,8 @@ class MessagesLayer(Layer):
             wanted = list(dict.fromkeys(self._person(person) for person in people))
             if level != "danger":
                 wanted = [person for person in wanted if level in chosen.get(person, [])]
+        if admins:
+            wanted = [person for person in wanted if await self._is_admin(person)]
 
         item = {
             "id": ulid_now(),
@@ -137,12 +148,14 @@ class MessagesLayer(Layer):
             "failed": [],
             "sent": [],
         }
+        if admins:
+            item["admins"] = True
         self._keep(item)
         if level == "quiet":
             return {"sent": [], "failed": []}
 
         quiet = is_quiet(settings["messages"]["quiet"], dt_util.now())
-        content = (level, quiet, title, message, tag, buttons)
+        content = (level, quiet, title, message, tag, buttons, url)
         # before it is sent: it may be over while the slowest phone has not answered yet
         self._on_phones(tag, wanted)
         sent, failed = await self._async_send({person: phones_of(self.hass, person) for person in wanted}, content)
@@ -174,7 +187,8 @@ class MessagesLayer(Layer):
         if people := on_phones.pop(tag, None):
             self.memory.async_set(ON_PHONES, on_phones)
             await self._async_send(
-                {person: phones_of(self.hass, person) for person in people}, ("quiet", False, None, CLEAR, tag, ())
+                {person: phones_of(self.hass, person) for person in people},
+                ("quiet", False, None, CLEAR, tag, (), None),
             )
 
     @callback
@@ -218,6 +232,13 @@ class MessagesLayer(Layer):
                 self.memory.async_set(MEMORY, items)
                 self.async_tell()
 
+    async def _is_admin(self, person: str) -> bool:
+        entry = er.async_get(self.hass).async_get(person)
+        state = self.hass.states.get(entry.entity_id if entry else person)
+        user_id = state.attributes.get("user_id") if state else None
+        user = await self.hass.auth.async_get_user(user_id) if user_id else None
+        return user is not None and user.is_admin
+
     def _person(self, given: str) -> str:
         """The id the settings use, for a person given by id or entity id."""
         registry = er.async_get(self.hass)
@@ -253,8 +274,8 @@ class MessagesLayer(Layer):
         return sent, [person for person in people if person not in sent]
 
     async def _async_send_to(self, phone: Phone, content: Content) -> bool:
-        level, quiet, title, message, tag, buttons = content
-        what = payload(level, quiet, phone.platform, title, message, tag, buttons)
+        level, quiet, title, message, tag, buttons, url = content
+        what = payload(level, quiet, phone.platform, title, message, tag, buttons, url)
         if message == CLEAR:
             what = {"message": CLEAR, "data": {"tag": tag}}
         try:

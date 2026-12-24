@@ -261,6 +261,7 @@
   "guests": {
    "rooms": [],
    "shared": [],
+   "open": {},
    "wifi": ""
   }
  },

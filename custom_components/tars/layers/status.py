@@ -40,6 +40,7 @@ TEXTS: Final[dict[str, tuple[str, str]]] = {
     "holiday": ("Holiday at home", "Urlaub zu Hause"),
     "guests": ("Guests", "Besuch"),
     "party": ("Party", "Party"),
+    "guests_ask": ("Your guests ask for help", "Eure Gäste bitten um Hilfe"),
     "light": ("1 light on", "1 Lampe an"),
     "lights": ("{count} lights on", "{count} Lampen an"),
     "quiet": ("All quiet", "Alles ruhig"),
@@ -153,8 +154,11 @@ class StatusLayer(Layer):
             return _cut(sentence, LONGEST_STATE), kind, [_cut(item, LONGEST_ITEM) for item in items[:MOST_ITEMS]]
 
         def messages_of(level: str) -> tuple[str, str, list[str]] | None:
+            # everybody can read this sensor, and its history: nothing in it says who the guests are
             found = [
-                " ".join((f"{m['title']}: {m['message']}" if m["title"] else m["message"]).split())
+                text("guests_ask")
+                if m.get("admins")
+                else " ".join((f"{m['title']}: {m['message']}" if m["title"] else m["message"]).split())
                 for m in self.messages.items
                 if m["level"] == level
             ]

@@ -71,6 +71,8 @@ export interface Home {
   band: { from: number; to: number } | null;
   /** while everybody is away. `gone`: they have really left · `simulation`: when there is light in between */
   away: { gone: boolean; since: string; simulation?: { from: string; until: string } } | null;
+  /** rooms that belong to a visit right now, without any name. Nothing while guest access is off. */
+  guests: { room: string; until: string }[] | null;
   /** who watches over the house, and what has moved, the newest first */
   guard: { state: "waiting" | "watching"; since: string; seen: HomeSight[] } | null;
 }

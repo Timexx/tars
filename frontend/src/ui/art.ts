@@ -66,6 +66,22 @@ export const wayArt = {
 /** TARS looks around: a light wanders over the rooms */
 export const lookArt = () => scene(svg`<g fill="#2a170a"><path d="M20 18h52v28H20zM76 18h64v28H76zM20 50h70v28H20zM94 50h46v28H94z" opacity=".55"/></g><g fill="none" stroke="#efe2cc" stroke-width="2"><path d="M20 18h120v60H20zM74 18v28M20 48h120M92 48v30"/></g><g class="lens"><circle cx="44" cy="32" r="13" fill="#ffdfae" opacity=".5"/><circle cx="44" cy="32" r="13" fill="none" stroke="#fff3dc" stroke-width="3"/><path d="M53.500 41.500l10 10" stroke="#fff3dc" stroke-width="4" stroke-linecap="round"/></g>`, { x: 80, y: 48, r: 90, kind: "m-look" });
 
+/** Somebody sleeps, and next door there is light. A door keeps it out, without one it falls on the bed, and at rest it is
+ *  dark next door as well, with a night light for whoever passes by. */
+export const nextDoorArt = (state: "door" | "open" | "rest") => {
+  const lamp = soft("#ffb765"), low = soft("#ff8a3c"), id = `n${++count}`;
+  return html`<svg class="art next ${state}" viewBox="0 0 320 104" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${svg`${lamp.defs}${low.defs}<defs><linearGradient id=${id} x1="1" x2="0"><stop offset="0" stop-color="#ffb765" stop-opacity=".6"/><stop offset="1" stop-color="#ffb765" stop-opacity="0"/></linearGradient><filter id="${id}b" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="7"/></filter><clipPath id="${id}c"><path d="M0 0h170v104H0z"/></clipPath></defs>
+    <rect width="320" height="104" fill="#26222b"/><rect y="88" width="320" height="16" fill="#17141a"/>
+    <rect x="22" y="16" width="34" height="32" rx="2" fill="#3a4263"/><circle cx="44" cy="27" r="5" fill="#e6e2d6"/><path d="M38 16h2v32h-2z" fill="#26222b"/>
+    <g fill="#120d0a"><rect x="42" y="72" width="98" height="13" rx="4"/><rect x="38" y="54" width="6" height="38" rx="3"/><rect x="137" y="66" width="5" height="26" rx="2.500"/></g><rect x="47" y="64" width="26" height="11" rx="5" fill="#cdbfae"/><circle cx="66" cy="62" r="6.500" fill="#a9785a"/><path d="M74 74q3-12 20-13h30q12 1 12 13z" fill="#8a5b3a"/>
+    <g class="full"><rect x="186" width="134" height="104" fill="#5b3a20"/><rect x="186" y="88" width="134" height="16" fill="#3a2412"/><circle cx="256" cy="34" r="92" fill=${lamp.fill} opacity=".8"/></g>
+    <path d="M256 0v20" stroke="#120d0a" stroke-width="1.600"/><path class="shade" d="M243 34a13 13 0 0 1 26 0z"/>
+    <g fill="#120d0a"><rect x="222" y="66" width="68" height="5" rx="2"/><path d="M230 70h4v22h-4zM278 70h4v22h-4z"/></g><path d="M250 66v-9h14v9z" fill="#a9623a"/>
+    <g class="small"><circle cx="304" cy="84" r="30" fill=${low.fill} opacity=".75"/><rect x="301" y="80" width="6" height="8" rx="2" fill="#ffcf9e"/></g>
+    <g class="beam" clip-path="url(#${id}c)"><path d="M182 26L40 54v40h142z" fill="url(#${id})" filter="url(#${id}b)"/></g>
+    <path d="M170 0h16v28h-16zM170 88h16v16h-16z" fill="#120d0a"/><g class="leaf"><rect x="170" y="28" width="16" height="60" fill="#6d4a2e"/><circle cx="174" cy="60" r="1.800" fill="#ffcf8d"/></g>`}</svg>`;
+};
+
 /** A strip that shows several colours at once */
 export const stripArt = () => {
   const id = `s${++count}`;
@@ -84,6 +100,8 @@ export const bridgeArt = (done: boolean) => html`<svg class="art bridge ${done ?
   <circle class="ring" cx="160" cy="80" r="30" fill="none" stroke="#ffb765" stroke-width="4"/><circle cx="160" cy="80" r="24" fill="#e4dccd"/><circle cx="160" cy="80" r="24" fill="none" stroke="#cfc4b0" stroke-width="2"/>${done ? svg`<path d="M149 81l8 8 15-17" fill="none" stroke="#3f8f63" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>` : svg`<circle cx="160" cy="80" r="5" fill="#b9ad97"/>`}`}</svg>`;
 
 export const artStyle = css`
+  .next { transition: opacity .3s; } .next .full, .next .beam, .next .small, .next .leaf { transition: opacity .9s, transform .8s cubic-bezier(.2, .8, .2, 1); } .next .shade { fill: #ffdba6; transition: fill .9s; } .next .leaf { transform-origin: 170px 0; }
+  .next.door .beam, .next.door .small { opacity: 0; } .next.open .small, .next.open .leaf, .next.rest .leaf { opacity: 0; transform: none; } .next.open .leaf, .next.rest .leaf { transform: scaleX(.1); } .next.rest .full, .next.rest .beam { opacity: 0; } .next.rest .shade { fill: #3b322b; }
   .art { width: 100%; height: 100%; }
   .m-motion .wave path, .wave path { animation: wave 2.4s ease-in-out infinite; } .wave path + path { animation-delay: .3s; }
   @keyframes wave { 0%, 100% { opacity: .15; } 45% { opacity: 1; } }

@@ -126,6 +126,9 @@ class AutomaticLayer(Layer):
         # lamps in other hands, and automations that only pass on what somebody pressed, both from takeover/others.py
         self.kept: set[str] = set()
         self.by_hand: set[str] = set()
+        # set by features/guests.py: rooms that belong to a visit, and rooms next door that rest for the night
+        self.guest_room: Callable[[str | None], bool] = nowhere
+        self.resting: Callable[[str | None], bool] = nowhere
         self._deeds: dict[str, _Deed] = {}
         self._watching: dict[str, CALLBACK_TYPE] = {}
         self._mine: dict[str, None] = {}
@@ -215,19 +218,22 @@ class AutomaticLayer(Layer):
         share: int = 100,
         own: bool = False,
         ticket: str | None = None,
+        person: bool = False,
     ) -> list[str]:
         """Switch what may be switched and return it. `urgent` ignores a hold. `follow`: from now on the lamps go with
         the light of the day, with `share` percent of its brightness, and with `own` they keep their colour. `by`: the
         context of the person behind it. `data` may hold LIGHT_VALUES and `transition` in seconds. `ticket`: see `mark`.
+        `person`: a guest asked for it, or a host who helps them: a person without a Home Assistant user. A room that
+        belongs to a visit is only for what somebody asked for, with `by` or `person`.
         """
         wanted: dict[str, str] = {}
         for lamp in dict.fromkeys(lamps):
-            if entity_id := self._may_switch(lamp, urgent):
+            if entity_id := self._may_switch(lamp, urgent, asked=person or by is not None, person=person):
                 wanted[lamp] = entity_id
         if not wanted:
             return []
         order = Order(on, data, follow, share, own)
-        return await self._async_do(wanted, order, reason, by=by, ticket=ticket)
+        return await self._async_do(wanted, order, reason, by=by, ticket=ticket, hand=person)
 
     async def async_together(
         self,
@@ -245,7 +251,7 @@ class AutomaticLayer(Layer):
         """
         wanted: dict[str, str] = {}
         for lamp in orders:
-            if not (entity_id := self._may_switch(lamp, urgent)):
+            if not (entity_id := self._may_switch(lamp, urgent, asked=by is not None)):
                 return False
             wanted[lamp] = entity_id
         if not wanted:
@@ -313,10 +319,12 @@ class AutomaticLayer(Layer):
         adjust: bool = False,
         by: Context | None = None,
         ticket: str | None = None,
+        hand: bool = False,
     ) -> list[str]:
         context = _context(by)
         orders = dict.fromkeys(wanted, order)
-        before, deeds = self._note(wanted, orders, reason, context, adjust=adjust, hand=by is not None, ticket=ticket)
+        hand = hand or by is not None
+        before, deeds = self._note(wanted, orders, reason, context, adjust=adjust, hand=hand, ticket=ticket)
         self._sign(list(wanted.values()), order.on, reason, context)
         domains: dict[str, dict[str, str]] = {}
         for lamp, entity_id in wanted.items():
@@ -375,8 +383,10 @@ class AutomaticLayer(Layer):
                 self._remember(lamp, before[lamp])
                 self._save()
 
-    def _may_switch(self, lamp: str, urgent: bool) -> str | None:
-        """The entity to switch, or None if anything speaks against it."""
+    def _may_switch(self, lamp: str, urgent: bool, *, asked: bool = False, person: bool = False) -> str | None:
+        """The entity to switch, or None if anything speaks against it. `asked`: somebody asked for it. `person`: a
+        guest or a host did, whom no automation can be in the way of.
+        """
         if not self.store.started or (settings := self.store.settings) is None:
             return None
         if (placed := settings["devices"].get(lamp)) is None:
@@ -384,7 +394,7 @@ class AutomaticLayer(Layer):
         room = placed.get("room")
         if placed.get("hidden") or not any(known["id"] == room for known in settings["rooms"]):
             return None
-        if lamp in self.kept:
+        if (lamp in self.kept and not person) or (not asked and self.guest_room(room)):
             return None
         if not urgent and self.mode.state != "away" and self.hold.is_held(room):
             return None
@@ -569,6 +579,10 @@ class AutomaticLayer(Layer):
 
     def _is_fading(self, deed: _Deed) -> bool:
         return self.hass.loop.time() < deed.fading
+
+
+def nowhere(room: str | None) -> bool:
+    return False
 
 
 def _context(by: Context | None) -> Context:

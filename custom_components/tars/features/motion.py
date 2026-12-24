@@ -165,6 +165,9 @@ class Motion(Feature):
 
     @callback
     def _arrived(self, room: str) -> None:
+        # a room that rests gets its night light from features/guests.py
+        if self.tars.automatic.resting(room):
+            return
         if self.tars.hold.is_held(room) or self._asleep(room) or self._just_used(room):
             return
         lamps, choreo = self._own_lamps(room), self._choreo
@@ -228,7 +231,7 @@ class Motion(Feature):
 
     def _due(self, room: str) -> tuple[datetime, list[str]] | None:
         """When which lamps go off, as things are. None: not as long as they stay like this."""
-        if self.tars.hold.is_held(room):
+        if self.tars.hold.is_held(room) or self.tars.automatic.resting(room):
             return None
         sensors = [
             state

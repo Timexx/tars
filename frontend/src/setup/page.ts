@@ -13,7 +13,7 @@ import { listed, say, type Key, type Say } from "../core/texts";
 import { compose } from "../core/compose";
 import "../moments/list";
 import type { Live } from "../moments/editor";
-import { bridgeArt, artStyle, featureArt, lookArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
+import { bridgeArt, artStyle, featureArt, lookArt, nextDoorArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
 import "../ui/curve";
 import { tone } from "../ui/curve";
 import "../ui/day";
@@ -49,6 +49,8 @@ export interface Actions {
   /** plays a light moment with the real lamps. Missing until there are some. */
   live?: Live;
   leave(): void;
+  /** a page of Home Assistant where something for TARS is set: its network, or the password of the Wi-Fi for guests */
+  open?(where: "network" | "password"): void;
   aiAccess: boolean;
   /** only in the preview: an answer to try things out with */
   example?(): string;
@@ -638,8 +640,13 @@ export class TarsPage extends LitElement {
     const net = this.inv.outside, line = (ok: boolean, key: Key) => html`<li class=${ok ? "ok" : "no"}>${icon(ok ? "check" : "close", 20)}${t(key)}</li>`;
     return html`${title}${pic}${this.optionRooms(o.guests.rooms, s.rooms.filter((r) => lampsOf(r.id).length), (x) => x.options.guests.rooms)}
       <section><h2 class="lab">${t("ask.guests.shared")}</h2>${this.optionRooms(o.guests.shared, s.rooms.filter((r) => lampsOf(r.id).length && !o.guests.rooms.includes(r.id)), (x) => x.options.guests.shared)}</section>
-      <label><span class="lab">${t("ask.guests.wifi")}</span><input class="field" id="wifi" maxlength="32" autocomplete="off" .value=${o.guests.wifi} @input=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.store.change((x) => (x.options.guests.wifi = v)); }}><small class="note">${t("ask.guests.wifi.sub")}</small></label>
-      <section class="card sees"><h2 class="lab">${t("ask.guests.check")}</h2><ul>${line(net.https, "ask.guests.https")}${line(net.proxy, "ask.guests.proxy")}</ul>${net.https && net.proxy ? nothing : html`<p class="note">${t("ask.guests.wait")}</p>`}</section>`;
+      ${/* a door is nothing a home could know, so it has to be asked */ s.rooms.some((r) => o.guests.rooms.includes(r.id)) ? html`<section><h2 class="lab">${t("ask.guests.door")}</h2><div class="stack">${s.rooms.filter((r) => o.guests.rooms.includes(r.id)).map((r) => {
+        const to = o.guests.open[r.id], near = s.rooms.filter((x) => x.id !== r.id && lampsOf(x.id).length && !o.guests.rooms.includes(x.id));
+        return html`<div class="card door"><div class="view">${nextDoorArt(!to ? "door" : to.length ? "rest" : "open")}</div><div class="in"><div class="rh"><h3>${roomIcon(r.icon, 20)}${r.name}</h3></div>
+          ${this.segment(`${r.name}: ${t("ask.guests.door")}`, [["yes", t("ask.guests.door.yes")], ["no", t("ask.guests.door.no")]], to ? "no" : "yes", (v) => this.store.change((x) => { if (v === "yes") delete x.options.guests.open[r.id]; else x.options.guests.open[r.id] ??= []; }))}
+          ${to ? html`<div class="to"><h3 class="lab">${t("ask.guests.open")}</h3>${this.optionRooms(to, near, (x) => (x.options.guests.open[r.id] ??= []))}<p class="note">${t("ask.guests.open.sub")}</p></div>` : nothing}</div></div>`; })}</div></section>` : nothing}
+      <label><span class="lab">${t("ask.guests.wifi")}</span><input class="field" id="wifi" maxlength="32" autocomplete="off" .value=${o.guests.wifi} @input=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.store.change((x) => (x.options.guests.wifi = v)); }}><small class="note">${t("ask.guests.wifi.sub")}</small></label>${o.guests.wifi && this.act.open ? html`<button class="btn small" @click=${() => this.act.open!("password")}>${t("ask.guests.wifi.open")}</button>` : nothing}
+      <section class="card sees"><h2 class="lab">${t("ask.guests.check")}</h2><ul>${line(net.https, "ask.guests.https")}${line(net.proxy, "ask.guests.proxy")}</ul>${net.https && net.proxy ? nothing : html`<p class="note">${net.https ? t("ask.guests.proxy.how") : `${t("ask.guests.https.how")} ${t("ask.guests.wait")}`}</p>${this.act.open ? html`<button class="btn small net" @click=${() => this.act.open!("network")}>${t("ask.guests.open.net")}</button>` : nothing}`}</section>`;
   }
   /** Lamps by room, one by one or all of a room at once. */
   private byRoom(fits: (d: Device) => boolean, chosen: string[], set: (s: Settings, ids: string[], on: boolean) => void) {
@@ -807,7 +814,7 @@ export class TarsPage extends LitElement {
     .pic[role="switch"]:not(.on) .im { filter: saturate(.35) brightness(.72); } .pic .im { transition: filter .4s; }
     .pic:disabled { cursor: default; opacity: .6; } .pic:disabled .sw { display: none; }
     .half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .half.tight { gap: 2px; }
-    .sees ul { display: grid; gap: 10px; } .sees li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.35; } .sees li svg { margin-top: 1px; } .sees .ok svg { color: var(--green); } .sees .no svg { color: var(--red); } .sees .note { margin-top: 12px; }
+    .sees ul { display: grid; gap: 10px; } .sees li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.35; } .sees li svg { margin-top: 1px; } .sees .ok svg { color: var(--green); } .sees .no svg { color: var(--red); } .sees .note { margin-top: 12px; } .net { margin-top: 14px; }
     .code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; padding: 14px 18px; resize: vertical; user-select: text; -webkit-user-select: text; }
     .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(1turn); } }
     .look { display: grid; gap: 26px; } .look .art { border-radius: 26px; aspect-ratio: 160 / 96; height: auto; }
@@ -843,6 +850,7 @@ export class TarsPage extends LitElement {
     .days .chip { flex: 1 1 44px; justify-content: center; padding: 0 6px; }
     .levels { display: grid; gap: 2px; border-radius: 22px; overflow: hidden; box-shadow: var(--edge); } .levels li { display: flex; gap: 14px; align-items: center; padding: 13px 16px; background: var(--card); } .levels .t { line-height: 1.35; } .levels b { font-weight: 500; } .levels small { display: block; font-size: 14.5px; color: var(--dim); text-wrap: pretty; }
     .danger .disc { background: #ff6b54; color: #2a0b05; } .urgent .disc { background: #ffb547; color: #2c1a02; } .normal .disc { background: var(--warm-bg); color: var(--warm); } .levels .danger { background: #43271f; } .levels .urgent { background: #3f3220; }
+    .door { padding: 0; overflow: hidden; } .door .view { aspect-ratio: 320 / 104; max-height: 184px; width: 100%; } .door .view svg { width: 100%; height: 100%; } .door .in { display: grid; gap: 14px; padding: 16px; } .door .rh { margin: 0; } .to { display: grid; gap: 10px; animation: rise .45s var(--out); } .to .lab { margin: 4px 0 0; }
     .wk { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 18px; } .wk .r { flex: 1 1 240px; background: none; } .wk .time { padding: 4px 12px 8px; }
     .who { display: grid; gap: 10px; } .who b { font-weight: 500; font-size: 17px; } .who small { margin-top: -6px; color: var(--dim); font-size: 14.5px; line-height: 1.4; } .quiet { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; } .quiet .lab { margin-bottom: 6px; } .quiet .time input, .quiet .time b { font-size: 26px; width: 88px; }
     label .note { display: block; margin-top: 8px; }

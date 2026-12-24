@@ -331,7 +331,7 @@ async def test_before_the_settings_and_without_tars(hass: HomeAssistant, tars: T
     empty = {
         "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "floors": [],
         "rooms": [], "devices": [], "modes": {}, "day": None, "light": None, "why": {}, "messages": [], "timers": {},
-        "wake": None, "air": {}, "band": None, "away": None, "guard": None, "moments": [],
+        "wake": None, "air": {}, "band": None, "away": None, "guard": None, "moments": [], "guests": None,
     }  # fmt: skip
     assert home.home_of(tars, hass, admin) == empty
     assert home.home_of(None, hass, admin) == empty

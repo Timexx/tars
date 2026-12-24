@@ -15,6 +15,7 @@ __pycache__/
 # JavaScript
 node_modules/
 /custom_components/tars/www/
+/custom_components/tars/guests/page/
 *.tsbuildinfo
 
 # local work, never part of the project

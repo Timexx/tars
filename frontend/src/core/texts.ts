@@ -2,12 +2,13 @@ import type { Lang } from "./model";
 import { CLIMATE } from "./texts-climate";
 import { HOME } from "./texts-home";
 import { MOMENTS } from "./texts-moments";
+import { GUESTS } from "./texts-guests";
 import { SELF } from "./texts-self";
 
 // Every text of the interface, [English, German]. The pair makes a missing translation a type error.
 // {0}, {1} are filled in by t(). German speaks to one person as "du" and to the household as "ihr".
 const T = {
-  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS,
+  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS, ...GUESTS,
   // frame
   "chapter.start": ["Start", "Start"],
   "chapter.home": ["Rooms and devices", "Räume und Geräte"],
@@ -28,7 +29,7 @@ const T = {
 
   // language
   "language.title": ["Hello.", "Hallo."],
-  "language.lead": ["Which language should TARS speak with you? It applies everywhere, for your guests too.", "In welcher Sprache soll TARS mit euch sprechen? Sie gilt überall, auch für eure Gäste."],
+  "language.lead": ["Which language should TARS speak with you? It applies everywhere.", "In welcher Sprache soll TARS mit euch sprechen? Sie gilt überall."],
 
   // way
   "why.title": ["Your home, all in one place.", "Euer Zuhause, alles an einem Ort."],
@@ -385,12 +386,21 @@ const T = {
   "ask.guests.title": ["Where do your guests sleep?", "Wo schlafen eure Gäste?"],
   "ask.guests.lead": ["They scan a code and control this room, for as long as they stay.", "Sie scannen einen Code und steuern dieses Zimmer, solange sie bei euch sind."],
   "ask.guests.shared": ["They may also switch the light here", "Auch hier dürfen sie das Licht schalten"],
+  "ask.guests.door": ["Can your guests close the door?", "Können eure Gäste die Tür zumachen?"],
+  "ask.guests.door.yes": ["Yes", "Ja"],
+  "ask.guests.door.no": ["No, it is open", "Nein, es ist offen"],
+  "ask.guests.open": ["Which rooms is it open to?", "Zu welchen Räumen ist es offen?"],
+  "ask.guests.open.sub": ["While your guests sleep, it stays dark there. Whoever passes by gets a faint night light.", "Solange eure Gäste schlafen, bleibt es dort dunkel. Wer vorbeigeht, bekommt ein schwaches Nachtlicht."],
   "ask.guests.wifi": ["Name of the guest Wi-Fi", "Name des Gäste-WLANs"],
-  "ask.guests.wifi.sub": ["Optional. You enter the password later in Home Assistant, never here.", "Freiwillig. Das Passwort trägst du später in Home Assistant ein, nie hier."],
+  "ask.guests.wifi.sub": ["Optional. The password belongs in Home Assistant, never here.", "Freiwillig. Das Passwort gehört in Home Assistant, nie hierher."],
+  "ask.guests.wifi.open": ["Enter the password", "Passwort eintragen"],
   "ask.guests.check": ["What your network can do", "Was euer Netz schon kann"],
   "ask.guests.https": ["Reachable from outside, encrypted", "Von außen erreichbar, verschlüsselt"],
-  "ask.guests.proxy": ["TARS can tell visitors apart", "TARS kann Besucher unterscheiden"],
-  "ask.guests.wait": ["Something is still missing. Until then guest access stays off. The settings show you how to fix it.", "Etwas fehlt noch. So lange bleibt der Gästezugang aus. Wie es geht, zeigen dir die Einstellungen."],
+  "ask.guests.proxy": ["Your home can tell visitors apart", "Euer Zuhause kann Besucher unterscheiden"],
+  "ask.guests.wait": ["Until then nobody can use the guest access.", "Bis dahin kann niemand den Gästezugang benutzen."],
+  "ask.guests.https.how": ["You need Home Assistant Cloud, or an address of your own with HTTPS. Enter it in Home Assistant under “Network”.", "Ihr braucht Home Assistant Cloud oder eine eigene Adresse mit HTTPS. Trag sie in Home Assistant unter „Netzwerk“ ein."],
+  "ask.guests.proxy.how": ["Does another device pass visitors on to Home Assistant? Then enter it under “Network”, “HTTP server”. Otherwise wrong codes lock out everybody at once.", "Leitet ein anderes Gerät Besucher an Home Assistant weiter? Dann trag es unter „Netzwerk“, „HTTP-Server“ ein. Sonst sperren falsche Codes gleich alle aus."],
+  "ask.guests.open.net": ["Open “Network”", "„Netzwerk“ öffnen"],
 
   // overview
   "others.title": ["What already switches your light?", "Was schaltet euer Licht schon?"],

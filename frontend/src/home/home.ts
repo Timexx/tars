@@ -7,6 +7,7 @@ import { Hand, type Call } from "../core/hand";
 import { deviceOf, hotOf, lampsOf, type Home, type HomeMessage, type HomeRoom, type ModeName } from "../core/home";
 import { lampNow, roomNow, type States } from "../core/live";
 import { say, type Key } from "../core/texts";
+import type { Visits } from "../guest/types";
 import { icon, type IconName } from "../ui/icons";
 import { Glide, Lasting, colour, glow, grain, haptic, motion, move } from "../ui/motion";
 import "../ui/sheet";
@@ -20,6 +21,7 @@ import { began, hm, isLit, lightOff, percent, switchRooms } from "./parts";
 import "./room";
 import "./rooms";
 import "./tech";
+import { dayOf, listOf, type At } from "./visits";
 
 const TABS = ["", "rooms", "climate", "tech"] as const;
 const TAB: Record<(typeof TABS)[number], Key> = { "": "home.tab.start", rooms: "home.tab.rooms", climate: "home.tab.climate", tech: "home.tab.tech" };
@@ -31,9 +33,11 @@ const AWAKE = 40_000;
 const SKY: Record<string, [string, string]> = { early: ["#5d4a78", "#3d4a78"], waking: ["#b0705a", "#6a5a8c"], active: ["#a87c52", "#56749a"], day: ["#58789f", "#4b8791"], evening: ["#a8602f", "#7d4560"], winddown: ["#8a4a34", "#4a3870"], night: ["#33406f", "#262f58"] };
 
 export class TarsHome extends LitElement {
-  static properties = { home: { attribute: false }, states: { attribute: false }, path: {}, wide: { state: true }, _sheet: { state: true }, _away: { state: true }, _told: { state: true }, _now: { state: true } };
+  static properties = { home: { attribute: false }, states: { attribute: false }, visits: { attribute: false }, path: {}, wide: { state: true }, _sheet: { state: true }, _away: { state: true }, _told: { state: true }, _now: { state: true } };
   home!: Home;
   states: States = {};
+  /** only for those who may invite */
+  visits?: Visits;
   /** "" · "rooms" · "climate" · "tech" · "room/<id>" */
   path = "";
   call!: Call;
@@ -42,7 +46,7 @@ export class TarsHome extends LitElement {
   /** opens the sidebar of Home Assistant, where it is hidden */
   menu?: () => void;
   wide = false;
-  private _sheet: { is: "device"; id: string } | { is: "mode" } | { is: "messages" } | undefined;
+  private _sheet: { is: "device"; id: string } | { is: "mode" } | { is: "messages" } | { is: "visits"; at: At } | undefined;
   /** the sheet is on its way out */
   private _away = false;
   private _told?: { text: string; back?: () => unknown; going?: boolean };
@@ -148,10 +152,11 @@ export class TarsHome extends LitElement {
   private swap(text: string) { return keyed(text, html`<span class="swap">${text}</span>`); }
   private roomLead(ctx: Ctx, room: HomeRoom) {
     const { t, home, states } = ctx, now = roomNow(home, states, room), lamps = lampsOf(home, room.id), nf = new Intl.NumberFormat(ctx.lang, { maximumFractionDigits: 1 });
-    const air = [now.temperature !== undefined ? `${nf.format(now.temperature)}\u202f°` : "", now.humidity !== undefined ? percent(Math.round(now.humidity)) : ""].filter(Boolean);
+    const stay = home.guests?.find((g) => g.room === room.id), host = ctx.visits?.rooms.some((r) => r.id === room.id) ? html`<button class="btn" @click=${() => ctx.host!({ room: room.id })}>${icon("guests", 20)}${t(stay ? "guests.visit" : "guests.invite")}</button>` : nothing;
+    const air = [now.temperature !== undefined ? `${nf.format(now.temperature)}\u202f°` : "", now.humidity !== undefined ? percent(Math.round(now.humidity)) : "", stay ? t("guests.line", dayOf(stay.until, ctx.lang)) : ""].filter(Boolean);
     return html`<div class="lead2 cascade"><p class="eye">${room.name}</p><h1 tabindex="-1">${this.swap(!lamps.length ? t("room.say.none") : now.on === 0 ? t("room.say.off") : t(now.on === 1 ? "room.say.1" : "room.say.n", now.on))}</h1>
       <p class="line num">${air.length ? air.join(" · ") : now.on && now.dims ? percent(now.level) : "\u00a0"}</p>
-      ${now.reach ? html`<div class="acts">${lamps.some((d) => isLit(ctx, d)) ? html`<button class="btn" @click=${() => lightOff(ctx, lamps, t("room.off.done", room.name))}>${icon("power", 20)}${t("room.turnoff")}</button>` : html`<button class="btn pri" @click=${() => void switchRooms(ctx, lamps, true)}>${icon("power", 20)}${t("room.turnon")}</button>`}</div>` : nothing}</div>`;
+      ${now.reach ? html`<div class="acts">${lamps.some((d) => isLit(ctx, d)) ? html`<button class="btn" @click=${() => lightOff(ctx, lamps, t("room.off.done", room.name))}>${icon("power", 20)}${t("room.turnoff")}</button>` : html`<button class="btn pri" @click=${() => void switchRooms(ctx, lamps, true)}>${icon("power", 20)}${t("room.turnon")}</button>`}${host}</div>` : host === nothing ? nothing : html`<div class="acts">${host}</div>`}</div>`;
   }
   private next(ctx: Ctx) {
     const list = ctx.home.day?.next.slice(0, 4) ?? [];
@@ -165,7 +170,12 @@ export class TarsHome extends LitElement {
     const choose = async (m: typeof now) => { for (const x of main) if (x !== m) await set(x, false); if (m !== "normal") await set(m, true); };
     return html`<tars-sheet .heading=${t("mode.sheet")} .sub=${t("mode.sheet.sub")} .label=${t("nav.close")} @leaving=${this.leaving} @close=${this.shut}><div class="stack">
       ${main.length ? html`<div class="stack" role="radiogroup">${(["normal", ...main] as const).map((m) => html`<button class="r pick" role="radio" aria-checked=${now === m} @click=${() => void choose(m)}><span class="disc">${icon(MODE[m])}</span><span class="t"><b>${t(`mode.${m}`)}</b><small>${t(`mode.${m}.sub`)}</small></span></button>`)}</div>` : nothing}
-      ${also.length ? html`${main.length ? html`<h3 class="lab gap">${t("mode.also")}</h3>` : nothing}${also.map((m) => html`<button class="r" role="switch" aria-checked=${home.modes[m]!.on} @click=${() => void set(m, !home.modes[m]!.on)}><span class="disc ${home.modes[m]!.on ? "on" : ""}">${icon(MODE[m])}</span><span class="t"><b>${t(`mode.${m}`)}</b><small>${t(`mode.${m}.sub`)}</small></span><i class="sw"></i></button>`)}` : nothing}</div></tars-sheet>`;
+      ${also.length ? html`${main.length ? html`<h3 class="lab gap">${t("mode.also")}</h3>` : nothing}${also.map((m) => html`<button class="r" role="switch" aria-checked=${home.modes[m]!.on} @click=${() => void set(m, !home.modes[m]!.on)}><span class="disc ${home.modes[m]!.on ? "on" : ""}">${icon(MODE[m])}</span><span class="t"><b>${t(`mode.${m}`)}</b><small>${t(`mode.${m}.sub`)}</small></span><i class="sw"></i></button>`)}` : nothing}
+      ${ctx.visits ? this.inviting(ctx, ctx.visits) : nothing}</div></tars-sheet>`;
+  }
+  private inviting(ctx: Ctx, v: Visits) {
+    const { t, lang } = ctx, names = v.visits.flatMap((x) => x.people.map((p) => p.name));
+    return html`<button class="r" @click=${() => ctx.host?.({})}><span class="disc ${names.length ? "on" : ""}">${icon("code")}</span><span class="t"><b>${names.length ? t(names.length === 1 ? "guests.here" : "guests.here.n", listOf(names, lang)) : t("guests.invite")}</b><small>${t(names.length ? "feature.guests" : "guests.invite.sub")}</small></span>${icon("chevron", 20)}</button>`;
   }
   private messages(ctx: Ctx) {
     const { t, home } = ctx, all = this.news.of(home.messages).sort((a, b) => Date.parse(b.item.at) - Date.parse(a.item.at));
@@ -179,6 +189,7 @@ export class TarsHome extends LitElement {
     if (!s) return nothing;
     if (s.is === "mode") return this.modes(ctx);
     if (s.is === "messages") return this.messages(ctx);
+    if (s.is === "visits") return ctx.visits ? html`<tars-visits .ctx=${ctx} .at=${s.at} @leaving=${this.leaving} @close=${this.shut}></tars-visits>` : nothing;
     const d = deviceOf(ctx.home, s.id);
     return d ? html`<tars-sheet .heading=${d.name} .sub=${deviceSub(ctx, d.id)} .label=${ctx.t("nav.close")} @leaving=${this.leaving} @close=${this.shut}><tars-device .ctx=${ctx} .device=${d.id}></tars-device></tars-sheet>` : nothing;
   }
@@ -187,7 +198,7 @@ export class TarsHome extends LitElement {
     // the line of a running moment begins when the page first hears of it, not when the room is opened
     for (const m of this.home.moments) if (m.until) began(m);
     const home = this.home, states = this.hand.over(this.states), t = this.t, room = this.path.startsWith("room/") ? home.rooms.find((r) => r.id === this.path.slice(5)) : undefined;
-    const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => (this._sheet = { is: "device", id }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings };
+    const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => (this._sheet = { is: "device", id }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings, visits: this.visits, host: this.visits ? (at) => (this._sheet = { is: "visits", at }) : undefined };
     const lamps = (room ? lampsOf(home, room.id) : home.devices.filter((d) => d.light)).map((d) => lampNow(d, states)).filter((l) => l.on), lit = [...new Set(lamps.flatMap((l) => l.colors))], sky = SKY[home.day?.phase ?? "day"], light = lit.length ? [lit[0], lit[Math.floor(lit.length / 2)] ?? lit[0]] : sky;
     const tabs = TABS.filter((x) => x !== "climate" || home.devices.some((d) => d.kind === "climate" || d.entities.temperature || d.entities.humidity)), told = this._told;
     // the brighter the light in the room, the brighter behind the words
