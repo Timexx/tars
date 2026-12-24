@@ -1,66 +1,71 @@
-// <tars-climate>: what heats or cools, and temperature and humidity of every room with the last 24 hours.
+// <tars-climate>: what would help right now, temperature and humidity of every room and of outside with their last 24
+// hours, and what heats or cools.
 import { LitElement, css, html, nothing } from "lit";
-import { past } from "../core/history";
-import { roomDevices, roomNamed, type HomeDevice, type HomeRoom } from "../core/home";
-import { numberOf } from "../core/live";
-import { spark } from "../ui/chart";
+import { airOf, allGood, outsideOf, tipsOf, wordOf, type Air, type RoomAir } from "../core/air";
+import { past, type Line } from "../core/history";
+import type { HomeDevice } from "../core/home";
+import { busy } from "../core/live";
+import { height, scale, spark } from "../ui/chart";
 import { icon } from "../ui/icons";
 import { motion } from "../ui/motion";
 import { style } from "../ui/style";
-import { band, bandStyle } from "./band";
+import { airHead, damp, heatCard, heatStyle, tipWords } from "./air";
 import type { Ctx } from "./ctx";
-import { climateOf, controls, degrees, stateWords, switchOn, target } from "./device";
-import { grid, percent } from "./parts";
+import { controls, degrees, stateWords, when } from "./device";
+import { grid } from "./parts";
+
+/** Where the line ends, in percent of its height. */
+const ending = (line: Line, span: number) => { const last = line.points.findLast((v) => v !== null); return last == null ? 50 : (height(last, scale(line.min, line.max, span)) / 32) * 100; };
+/** More than these don't help any more. They stand beside their rooms as well. */
+const MOST = 3;
 
 export class TarsClimate extends LitElement {
   static properties = { ctx: { attribute: false } };
   ctx!: Ctx;
   private draw = () => this.requestUpdate();
 
-  private heat(d: HomeDevice) {
-    const { home, t } = this.ctx, c = climateOf(this.ctx, d);
-    return html`<article class="card heat"><button class="all" aria-label=${d.name} @click=${() => this.ctx.show(d.id)}></button>
-      <div class="who"><span class="disc ${c.on ? "on" : ""}">${icon("climate")}</span><span><b>${d.name}</b><small>${[roomNamed(home, d.room), stateWords(this.ctx, d)].filter(Boolean).join(" · ")}</small></span></div>
-      ${!c.reach ? nothing : c.on ? target(this.ctx, d) : html`<div class="start"><button class="btn small" aria-label=${`${t("climate.on")}: ${d.name}`} @click=${() => void switchOn(this.ctx, d)}>${icon("power", 20)}${t("climate.on")}</button></div>`}</article>`;
+  /** One line of the list. The small line says the most important thing about this room, else how the day was. */
+  private row(id: string, name: string, air: Air, line: Line | undefined, sub: unknown) {
+    const { t, lang } = this.ctx, lost = air.warm === undefined && air.damp === undefined;
+    return html`<button class="row ${id ? "" : "out"}" @click=${() => this.ctx.air(id)}><span class="name"><b>${name}</b><small>${lost ? t("dev.lost") : sub}</small></span>
+      <span class="line">${spark(line, air.temperature ? 2 : 10)}${line ? html`<i style="top:${ending(line, air.temperature ? 2 : 10)}%"></i>` : nothing}</span>
+      <span class="warm num">${air.warm === undefined ? "" : degrees(lang, air.warm)}</span><span class="damp num">${air.damp === undefined ? "" : damp(air.damp)}</span></button>`;
   }
-  /** Who measures in this room: a climate sensor knows better than a motion sensor that is warm from itself. */
-  private measuring(room: HomeRoom) {
-    const devices = roomDevices(this.ctx.home, room.id).sort((a, b) => +(b.kind === "air") - +(a.kind === "air"));
-    const of = (role: "temperature" | "humidity") => devices.find((d) => numberOf(this.ctx.states[d.entities[role] ?? ""]) !== undefined) ?? devices.find((d) => d.entities[role]);
-    const warm = of("temperature"), damp = of("humidity"), first = warm ?? damp;
-    return first ? [{ room, device: first.id, temperature: warm?.entities.temperature, humidity: damp?.entities.humidity, key: (warm?.entities.temperature ?? damp!.entities.humidity)! }] : [];
+  private about(r: RoomAir, line: Line | undefined) {
+    const { ctx } = this, { t, home, states, lang } = ctx, word = wordOf(home, r), open = r.open[0], runs = r.heaters.find((d) => busy(d, states));
+    const parts = [word ? html`<em>${t(word === "damp" ? "climate.humid" : "climate.dry")}</em>` : "", open ? t("tech.since", when(ctx, open.since)) : runs ? stateWords(ctx, runs) : ""].filter(Boolean);
+    if (!parts.length && line && r.warm !== undefined) parts.push(t("climate.span", degrees(lang, line.min), degrees(lang, line.max)));
+    return parts.map((p, i) => html`${i ? " · " : ""}${p}`);
   }
   render() {
-    const { home, states, t, lang, ask, now } = this.ctx;
+    const { ctx } = this, { home, states, t, lang, ask, now } = ctx, out = outsideOf(home, states);
     const order = (d: HomeDevice) => { const i = home.rooms.findIndex((r) => r.id === d.room); return i < 0 ? home.rooms.length : i; };
-    const heats = home.devices.filter((d) => d.kind === "climate").sort((a, b) => order(a) - order(b)), rooms = home.rooms.flatMap((r) => this.measuring(r));
-    if (!heats.length && !rooms.length) return html`<div class="none"><h2>${t("climate.empty.title")}</h2><p class="note">${t("climate.empty.lead")}</p></div>`;
-    const line = past(ask, rooms.map((r) => r.key), now.getTime(), this.draw);
+    const heats = home.devices.filter((d) => d.kind === "climate").sort((a, b) => order(a) - order(b)), rooms = home.rooms.flatMap((r) => (r.id === home.outside?.room ? [] : airOf(home, states, r) ?? []));
+    if (!heats.length && !rooms.length && !out) return html`<div class="none"><h2>${t("climate.empty.title")}</h2><p class="note">${t("climate.empty.lead")}</p></div>`;
+    const key = (a: Air) => a.temperature ?? a.humidity!, line = past(ask, [...rooms, ...(out ? [out] : [])].map(key), now.getTime(), this.draw), tips = tipsOf(home, states, rooms, out, now.getTime()).slice(0, MOST);
+    const outside = out && line(key(out)), [name, where] = airHead(ctx, "");
     return html`<div class="wrap cascade">
-      ${heats.length ? html`<section><h2 class="lab">${t("climate.devices")}</h2><div class="grid">${heats.map((d) => this.heat(d))}</div></section>` : nothing}
-      ${rooms.length ? html`<section><h2 class="lab">${t("climate.rooms")}</h2><div class="grid">${rooms.map((r) => {
-        const warm = numberOf(states[r.temperature ?? ""]), h = numberOf(states[r.humidity ?? ""]), air = home.band ? home.air[r.room.id] : undefined;
-        // where TARS watches the air, a whole day counts and not the shower a moment ago
-        const wet = air ? (air.bad ? (`air.${air.bad}` as const) : undefined) : h === undefined ? undefined : Math.round(h) >= 65 ? "climate.humid" : Math.round(h) < 35 ? "climate.dry" : undefined;
-        const big = warm !== undefined ? degrees(lang, warm) : h !== undefined ? percent(Math.round(h)) : undefined;
-        return html`<button class="card room tap" @click=${() => this.ctx.show(r.device)}><span class="name">${r.room.name}</span>
-          <span class="now">${big === undefined ? html`<span class="side">${t("dev.lost")}</span>` : html`<b class="big num">${big}</b>${warm !== undefined && h !== undefined ? html`<span class="side num">${percent(Math.round(h))}</span>` : nothing}${wet ? html`<span class="pill amber">${t(wet)}</span>` : nothing}`}</span>
-          ${air?.mean === undefined ? nothing : band(home.band!, air)}<span class="line">${spark(line(r.key), r.temperature ? 2 : 10)}</span></button>`;
-      })}</div></section>` : nothing}</div>`;
+      ${tips.length ? html`<section class="stack">${tips.map((tip) => { const w = tipWords(ctx, tip, out); return html`<button class="tip" @click=${() => ctx.air(tip.air.room.id)}><span class="disc on">${icon(w.mark)}</span><span class="t"><b>${w.title}</b><small>${w.why}</small></span>${icon("chevron", 20)}</button>`; })}</section>`
+        : allGood(home, rooms) ? html`<p class="good"><i></i>${t("climate.good")}</p>` : nothing}
+      ${rooms.length || out ? html`<section class="rows">
+        ${out ? this.row("", name, out, outside, outside && out.warm !== undefined ? t("climate.span", degrees(lang, outside.min), degrees(lang, outside.max)) : where) : nothing}
+        ${rooms.map((r) => this.row(r.room.id, r.room.name, r, line(key(r)), this.about(r, line(key(r)))))}</section>` : nothing}
+      ${heats.length ? html`<section><h2 class="lab">${t("climate.devices")}</h2><div class="grid">${heats.map((d) => heatCard(ctx, d))}</div></section>` : nothing}</div>`;
   }
-  static styles = [style, grid, controls, motion, bandStyle, css`
-    :host { display: block; } .wrap { display: grid; gap: 26px; } .wrap .lab { margin-bottom: 12px; } .none { padding: 20px 0; } .none h2 { font-size: 22px; font-weight: 450; margin-bottom: 6px; }
-    .heat { position: relative; display: flex; flex-wrap: wrap; align-content: space-between; align-items: center; gap: 14px; }
-    .all { position: absolute; inset: 0; border-radius: inherit; } .all:focus-visible { outline-offset: -3px; }
-    /* a touch beside the buttons opens the sheet */
-    .who, .target, .start { position: relative; pointer-events: none; } .target button, .start button { pointer-events: auto; }
-    .who { display: flex; align-items: center; gap: 12px; flex: 1 1 210px; line-height: 1.3; } .target, .start { margin: 0 auto; } .who b { display: block; font-weight: 500; overflow-wrap: anywhere; } .who small { display: block; font-size: 14px; color: var(--dim); }
-    .start { display: flex; justify-content: center; align-items: center; min-height: 48px; } .start .btn { gap: 8px; }
-    .room { display: flex; flex-direction: column; gap: 6px; text-align: left; transition: transform .5s var(--spring); }
-    .name { font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
-    .now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; } .big { font-size: 40px; font-weight: 400; letter-spacing: -.045em; line-height: 1.1; } .side { color: var(--dim); }
-    .now .pill { align-self: center; } .band { --ground: var(--card); margin: 10px 7px 4px; }
-    .line { display: block; height: 32px; margin-top: auto; color: var(--dim); } .line svg { animation: draw 1.3s .2s cubic-bezier(.4, 0, .1, 1) backwards; } @keyframes draw { from { clip-path: inset(0 100% 0 0); } }
+  static styles = [style, grid, controls, motion, heatStyle, css`
+    :host { display: block; } .wrap { display: grid; gap: 26px; grid-template-columns: minmax(0, 1fr); } .wrap .lab { margin-bottom: 12px; } .none { padding: 20px 0; } .none h2 { font-size: 22px; font-weight: 450; margin-bottom: 6px; }
+    .good { display: flex; align-items: center; gap: 12px; margin: 0 4px; font-size: 19px; letter-spacing: -.015em; } .good i { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 5px var(--green-bg); }
+    .tip { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px 14px 14px; border-radius: 22px; background: var(--amber-bg); box-shadow: var(--edge); text-align: left; transition: transform .5s var(--spring); } .tip:active { transform: scale(.985); transition-duration: .12s; }
+    .tip .t { flex: 1; line-height: 1.35; } .tip b { display: block; font-weight: 500; overflow-wrap: anywhere; } .tip small { display: block; margin-top: 2px; font-size: 15px; color: var(--dim); text-wrap: pretty; } .tip > svg { flex: none; color: var(--dim); }
+    .rows { border-radius: 22px; background: var(--card); box-shadow: var(--edge); overflow: hidden; }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 3.1em 3em; align-items: center; column-gap: 10px; width: 100%; min-height: 70px; padding: 11px 16px; text-align: left; transition: background-color .24s var(--out); } .row + .row { border-top: 1px solid var(--line); }
+    .row:active { background: var(--row); } .row:focus-visible { outline-offset: -3px; } @media (hover: hover) and (pointer: fine) { .row:hover { background: var(--row); } }
+    .name { line-height: 1.3; } .name b { display: block; font-weight: 500; overflow-wrap: anywhere; hyphens: auto; } .name small { display: block; margin-top: 1px; font-size: 14px; color: var(--dim); text-wrap: pretty; } em { font-style: normal; color: var(--amber); }
+    .line { position: relative; display: block; height: 30px; color: var(--amber); opacity: .85; } .line i { position: absolute; left: 99.6%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: currentColor; } .line svg { overflow: visible; animation: draw 1.3s .2s cubic-bezier(.4, 0, .1, 1) backwards; } @keyframes draw { from { clip-path: inset(-4px 100% -4px 0); } to { clip-path: inset(-4px); } }
+    .warm, .damp { font-size: 19px; letter-spacing: -.02em; text-align: right; white-space: nowrap; } .warm { color: var(--amber); } .damp { color: var(--blue); }
+    @container (max-width: 320px) { .row { grid-template-columns: minmax(0, 1fr) 40px 2.9em 2.8em; column-gap: 8px; padding: 11px 14px; } }
+    @container (min-width: 480px) { .row { grid-template-columns: minmax(0, 1fr) minmax(90px, 30%) 3.4em 3.2em; column-gap: 20px; padding: 12px 20px; } .warm, .damp { font-size: 21px; } }
+    @media (prefers-reduced-motion: reduce) { .line svg { animation: none; } }
   `];
 }
 if (!customElements.get("tars-climate")) customElements.define("tars-climate", TarsClimate);

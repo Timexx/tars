@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { DAY, forget, KEEP, lineOf, past, POINTS, type Ask, type Sample } from "./history";
+import { WEEK, coming, DAY, forget, KEEP, lineOf, past, POINTS, type Ask, type Sample } from "./history";
 
 const hour = 3_600_000, from = 1_000_000 * hour, to = from + DAY;
 const at = (h: number, s: string | number, a?: Record<string, unknown>): Sample => ({ s: String(s), lu: (from + h * hour) / 1000, a });
@@ -57,6 +57,16 @@ describe("past", () => {
     expect(told).toBe(2);
     past(ask, ["sensor.b"], now + KEEP, done);
     expect(asked).toHaveLength(2);
+  });
+  it("keeps a day and a week apart, and says whether something is still coming", async () => {
+    const { ask, asked } = house(() => ({ "sensor.a": [at(0, 1)] })), none = () => {};
+    past(ask, ["sensor.a"], now, none);
+    past(ask, ["sensor.a"], now, none, WEEK);
+    expect([coming(["sensor.a"]), coming(["sensor.a"], WEEK), coming(["sensor.b"])]).toEqual([true, true, false]);
+    await settle();
+    expect([coming(["sensor.a"]), coming(["sensor.a"], WEEK)]).toEqual([false, false]);
+    expect(asked.map((m) => now - Date.parse(m.start_time as string))).toEqual([DAY, WEEK]);
+    expect([DAY, WEEK].map((span) => past(ask, ["sensor.a"], now, none, span)("sensor.a")!).map((l) => l.to - l.from)).toEqual([DAY, WEEK]);
   });
   it("asks for attributes only when one is wanted", async () => {
     const { ask, asked } = house(() => ({ "climate.a": [at(0, "heat", { current_temperature: 20 })] }));

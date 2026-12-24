@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import AsyncGenerator
@@ -329,9 +330,9 @@ async def test_automatic_needs_something_that_switches_and_a_room_that_wants_it(
 
 async def test_before_the_settings_and_without_tars(hass: HomeAssistant, tars: Tars, admin: User) -> None:
     empty = {
-        "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "zone": "Europe/Berlin", "floors": [],
+        "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "zone": "Europe/Berlin", "unit": "°C", "floors": [],
         "rooms": [], "devices": [], "modes": {}, "day": None, "light": None, "why": {}, "messages": [], "timers": {},
-        "wake": None, "air": {}, "band": None, "away": None, "guard": None, "moments": [], "guests": None, "offer": None,
+        "wake": None, "air": {}, "band": None, "outside": None, "away": None, "guard": None, "moments": [], "guests": None, "offer": None,
     }  # fmt: skip
     assert home.home_of(tars, hass, admin) == empty
     assert home.home_of(None, hass, admin) == empty
@@ -949,3 +950,51 @@ async def test_two_entries_in_the_sidebar(
 
 def test_the_reminder_leads_to_the_settings() -> None:
     assert all("(/tars-settings)" in message for _, message in panel.REMINDER.values())
+
+
+# ---------------------------------------------------------------- the air outside
+
+
+def report(hass: HomeAssistant, key: str = "home", **attributes: Any) -> None:
+    hass.states.async_set(f"weather.{key}", "cloudy" if attributes else "unavailable", attributes)
+
+
+async def test_outside_is_the_weather_report(hass: HomeAssistant, world: World, admin: User) -> None:
+    assert world.of(admin)["outside"] is None
+    report(hass, "broken")
+    report(hass, "home", temperature=4.2, humidity=81)
+    expected = {"temperature": "weather.home@temperature", "humidity": "weather.home@humidity"}
+    assert world.of(admin)["outside"] == expected
+    # nobody is told where something is that they may not see
+    assert world.of(await only(hass, "light.arc"))["outside"] is None
+    assert world.of(await only(hass, "weather.home"))["outside"] == expected
+    report(hass, "home")
+    assert world.of(admin)["outside"]["temperature"] == "weather.broken@temperature"
+
+
+async def test_a_thermometer_in_the_garden_knows_better(hass: HomeAssistant, world: World, admin: User) -> None:
+    report(hass, temperature=4.2, humidity=81)
+    study = world.settings["rooms"][1]
+    study["icon"] = "mdi:flower-outline"
+    await world.save()
+    expected = {"room": study["id"], "temperature": "sensor.radar_temperature", "humidity": "sensor.radar_humidity"}
+    assert world.of(admin)["outside"] == expected
+    seen = await only(hass, "weather.home", "binary_sensor.radar", "sensor.radar_temperature")
+    assert world.of(seen)["outside"] == {"room": study["id"], "temperature": "sensor.radar_temperature"}
+    assert world.of(await only(hass, "weather.home"))["outside"]["temperature"] == "weather.home@temperature"
+
+
+async def test_pages_hear_of_a_new_weather_report(hass: HomeAssistant, world: World, admin: User) -> None:
+    told: list[dict[str, Any]] = []
+    leave = hass.data[home.DATA].join(admin, told.append)
+
+    async def after(**attributes: Any) -> int:
+        before = len(told)
+        report(hass, **attributes)
+        await hass.async_block_till_done()
+        await asyncio.sleep(home.PAUSE + 0.05)
+        return len(told) - before
+
+    assert await after(temperature=4.2, humidity=81) == 1 and told[-1]["outside"]
+    assert await after(temperature=4.3, humidity=80) == 0
+    leave()

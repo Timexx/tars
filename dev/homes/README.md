@@ -26,6 +26,7 @@ screenshots in the README. Nobody lives here: every name, time and ID is made up
 | `climate` | one climate entity, heating or cooling |
 | `vacuum`, `media`, `button` | one entity of that kind, `button` as an event entity |
 
+- `weather` is optional: temperature in °C and humidity of the invented weather report, `weather.home`.
 - `via: hue` means that the device comes from the simulated bridge. Everything else comes from the `demo_home` integration.
 - `state` is the state after a start. A light needs `"on"` (quoted, YAML 1.1 reads a bare `on` as true), and optionally `bri` (1 to 100), `kelvin` or `xy`.
 - `groups[].source` is `hue_room`, `hue_zone` or `light_group`.

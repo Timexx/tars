@@ -302,6 +302,7 @@ def test_entities_of_demo_home(any_home):
     entities = [e for e in any_home.registry("entity") if e["platform"] == "demo_home"]
     expected = sum(ENTITIES_PER_KIND[d["kind"]] + bool(d.get("power")) for d in any_home.own_devices())
     expected += len(any_home.home["persons"]) + 1  # one phone each, and the list of notifications
+    expected += "weather" in any_home.home
     assert len(entities) == expected
 
 

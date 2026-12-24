@@ -68,6 +68,12 @@ data: { device: kitchen_counter }   # add "unavailable: false" to bring it back
 `volume`, `muted`, `source`, `press`, `available`, and `home` for `<person>_phone`. Devices of the simulated
 bridge are switched through Home Assistant or the bridge, not with `demo_home.set`.
 
+`device: weather` is the invented weather report, with `temperature` and `humidity`.
+
+```yaml
+action: demo_home.past   # eight days of history for the thermometers and the weather, once per instance
+```
+
 Nothing is sent to a phone. `sensor.demo_notifications` lists what would have been sent, with all data.
 
 ## Your own integration

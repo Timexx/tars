@@ -8,7 +8,7 @@ import {
   mdiTrashCanOutline, mdiUndo, mdiViewGridOutline, mdiWashingMachine, mdiWeatherNight, mdiWindowClosedVariant, mdiWindowShutter, mdiCallMerge, mdiCogOutline, mdiPuzzleOutline,
   mdiFlashOutline, mdiFolderNetworkOutline, mdiViewDashboardOutline, mdiMenu, mdiCursorDefault, mdiAlarm, mdiCoffeeOutline, mdiPlay, mdiSofaOutline, mdiWeatherSunny, mdiWeatherSunsetUp, mdiBedOutline, mdiSwapHorizontal, mdiSmokeDetectorOutline, mdiWeatherPartlyCloudy, mdiPineTree, mdiAccountArrowRightOutline,
   mdiPower, mdiPalette, mdiPalmTree, mdiAirplane, mdiAccountGroupOutline, mdiPartyPopper, mdiPause, mdiBookOpenPageVariantOutline, mdiMovieOpenOutline, mdiTuneVariant, mdiHandBackRightOutline,
-  mdiArrowDown, mdiArrowUp, mdiHomeImportOutline, mdiSkipNext, mdiSkipPrevious, mdiStop, mdiAutoFix, mdiImageOutline, mdiImageOffOutline, mdiCallSplit, mdiCheckboxBlankCircleOutline, mdiCheckCircle, mdiQrcode, mdiWifi, mdiCellphone, mdiCalendarOutline, mdiLogoutVariant,
+  mdiArrowDown, mdiArrowUp, mdiHomeImportOutline, mdiSkipNext, mdiSkipPrevious, mdiStop, mdiAutoFix, mdiImageOutline, mdiImageOffOutline, mdiCallSplit, mdiCheckboxBlankCircleOutline, mdiCheckCircle, mdiQrcode, mdiWifi, mdiCellphone, mdiCalendarOutline, mdiLogoutVariant, mdiWindowOpenVariant, mdiWaterOutline,
 } from "@mdi/js";
 
 const P = {
@@ -17,7 +17,7 @@ const P = {
   more: mdiDotsHorizontal, drag: mdiDragVertical, hide: mdiEyeOffOutline, button: mdiGestureTapButton, help: mdiHelpCircleOutline, home: mdiHomeOutline, strip: mdiLedStripVariant,
   group: mdiLightbulbGroupOutline, blink: mdiLightbulbOnOutline, bulb: mdiLightbulbOutline, light: mdiLightbulbOutline, minus: mdiMinus, motion: mdiMotionSensor, presence: mdiMotionSensor,
   edit: mdiPencilOutline, plus: mdiPlus, plug: mdiPowerSocketDe, vacuum: mdiRobotVacuum, bridge: mdiRouterWireless, guard: mdiShieldHomeOutline, media: mdiTelevision,
-  air: mdiThermometerWater, language: mdiTranslate, trash: mdiTrashCanOutline, undo: mdiUndo, grid: mdiViewGridOutline, night: mdiWeatherNight, contact: mdiWindowClosedVariant,
+  air: mdiThermometerWater, language: mdiTranslate, trash: mdiTrashCanOutline, undo: mdiUndo, grid: mdiViewGridOutline, night: mdiWeatherNight, contact: mdiWindowClosedVariant, open: mdiWindowOpenVariant, water: mdiWaterOutline,
   cover: mdiWindowShutter, merge: mdiCallMerge, cog: mdiCogOutline, addon: mdiPuzzleOutline, flash: mdiFlashOutline, folder: mdiFolderNetworkOutline, store: mdiStoreOutline,
   dashboard: mdiViewDashboardOutline, menu: mdiMenu, cursor: mdiCursorDefault, play: mdiPlay,
   early: mdiWeatherSunsetUp, waking: mdiAlarm, active: mdiCoffeeOutline, day: mdiWeatherSunny, evening: mdiPotSteamOutline, winddown: mdiSofaOutline, sleep: mdiBedOutline,

@@ -12,9 +12,10 @@ import { icon, type IconName } from "../ui/icons";
 import { Glide, Lasting, colour, glow, grain, haptic, motion, move } from "../ui/motion";
 import "../ui/sheet";
 import { style } from "../ui/style";
+import { airHead } from "./air";
 import "./climate";
 import type { Ctx } from "./ctx";
-import { deviceSub } from "./device";
+import { degrees, deviceSub } from "./device";
 import { dismiss, messageCard, messageStyle } from "./messages";
 import "./overview";
 import { dated, hourOf, liveIn } from "../core/clock";
@@ -47,7 +48,7 @@ export class TarsHome extends LitElement {
   /** opens the sidebar of Home Assistant, where it is hidden */
   menu?: () => void;
   wide = false;
-  private _sheet: { is: "device"; id: string } | { is: "mode" } | { is: "messages" } | { is: "visits"; at: At } | undefined;
+  private _sheet: { is: "device"; id: string; from?: string } | { is: "air"; room: string; from?: string } | { is: "mode" } | { is: "messages" } | { is: "visits"; at: At } | undefined;
   /** the sheet is on its way out */
   private _away = false;
   /** "Away" was chosen while guests are there: first the question whether they have left */
@@ -155,11 +156,11 @@ export class TarsHome extends LitElement {
   /** Words that change come into focus. */
   private swap(text: string) { return keyed(text, html`<span class="swap">${text}</span>`); }
   private roomLead(ctx: Ctx, room: HomeRoom) {
-    const { t, home, states } = ctx, now = roomNow(home, states, room), lamps = lampsOf(home, room.id), nf = new Intl.NumberFormat(ctx.lang, { maximumFractionDigits: 1 });
+    const { t, home, states } = ctx, now = roomNow(home, states, room), lamps = lampsOf(home, room.id);
     const stay = home.guests?.find((g) => g.room === room.id), host = ctx.visits?.rooms.some((r) => r.id === room.id) ? html`<button class="btn" @click=${() => ctx.host!({ room: room.id })}>${icon("guests", 20)}${t(stay ? "guests.visit" : "guests.invite")}</button>` : nothing;
-    const air = [now.temperature !== undefined ? `${nf.format(now.temperature)}\u202f°` : "", now.humidity !== undefined ? percent(Math.round(now.humidity)) : "", stay ? t("guests.line", weekdayOf(stay.until, ctx.lang)) : ""].filter(Boolean);
+    const air = [now.temperature !== undefined ? degrees(ctx.lang, now.temperature) : "", now.humidity !== undefined ? percent(Math.round(now.humidity)) : "", stay ? t("guests.line", weekdayOf(stay.until, ctx.lang)) : ""].filter(Boolean);
     return html`<div class="lead2 cascade"><p class="eye">${room.name}</p><h1 tabindex="-1">${this.swap(!lamps.length ? t("room.say.none") : now.on === 0 ? t("room.say.off") : t(now.on === 1 ? "room.say.1" : "room.say.n", now.on))}</h1>
-      <p class="line num">${air.length ? air.join(" · ") : now.on && now.dims ? percent(now.level) : "\u00a0"}</p>
+      ${now.temperature !== undefined || now.humidity !== undefined ? html`<button class="line num to" aria-label=${`${t("home.tab.climate")}: ${air.join(", ")}`} @click=${() => ctx.air(room.id)}>${air.join(" · ")}${icon("chevron", 18)}</button>` : html`<p class="line num">${air.length ? air.join(" · ") : now.on && now.dims ? percent(now.level) : "\u00a0"}</p>`}
       ${now.reach ? html`<div class="acts">${lamps.some((d) => isLit(ctx, d)) ? html`<button class="btn" @click=${() => lightOff(ctx, lamps, t("room.off.done", room.name))}>${icon("power", 20)}${t("room.turnoff")}</button>` : html`<button class="btn pri" @click=${() => void switchRooms(ctx, lamps, true)}>${icon("power", 20)}${t("room.turnon")}</button>`}${host}</div>` : host === nothing ? nothing : html`<div class="acts">${host}</div>`}</div>`;
   }
   private next(ctx: Ctx) {
@@ -195,15 +196,17 @@ export class TarsHome extends LitElement {
     if (s.is === "mode") return this.modes(ctx);
     if (s.is === "messages") return this.messages(ctx);
     if (s.is === "visits") return ctx.visits ? html`<tars-visits .ctx=${ctx} .at=${s.at} @leaving=${this.leaving} @close=${this.shut}></tars-visits>` : nothing;
+    // from the air of a room to outside or to a sensor, and back again
+    if (s.is === "air") { const [heading, sub] = airHead(ctx, s.room); return html`<tars-sheet .heading=${heading} .sub=${sub} .label=${ctx.t("nav.close")} .back=${s.from === undefined ? "" : ctx.t("nav.back")} @back=${() => (this._sheet = { is: "air", room: s.from! })} @leaving=${this.leaving} @close=${this.shut}><tars-air .ctx=${ctx} .room=${s.room}></tars-air></tars-sheet>`; }
     const d = deviceOf(ctx.home, s.id);
-    return d ? html`<tars-sheet .heading=${d.name} .sub=${deviceSub(ctx, d.id)} .label=${ctx.t("nav.close")} @leaving=${this.leaving} @close=${this.shut}><tars-device .ctx=${ctx} .device=${d.id}></tars-device></tars-sheet>` : nothing;
+    return d ? html`<tars-sheet .heading=${d.name} .sub=${deviceSub(ctx, d.id)} .label=${ctx.t("nav.close")} .back=${s.from === undefined ? "" : ctx.t("nav.back")} @back=${() => (this._sheet = { is: "air", room: s.from! })} @leaving=${this.leaving} @close=${this.shut}><tars-device .ctx=${ctx} .device=${d.id}></tars-device></tars-sheet>` : nothing;
   }
 
   render() {
     // the line of a running moment begins when the page first hears of it, not when the room is opened
     for (const m of this.home.moments) if (m.until) began(m);
     const home = this.home, states = this.hand.over(this.states), t = this.t, room = this.path.startsWith("room/") ? home.rooms.find((r) => r.id === this.path.slice(5)) : undefined;
-    const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => (this._sheet = { is: "device", id }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings, visits: this.visits, host: this.visits ? (at) => (this._sheet = { is: "visits", at }) : undefined };
+    const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => (this._sheet = { is: "device", id, ...(this._sheet?.is === "air" ? { from: this._sheet.room } : {}) }), air: (r) => (this._sheet = { is: "air", room: r, ...(this._sheet?.is === "air" ? { from: this._sheet.room } : {}) }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings, visits: this.visits, host: this.visits ? (at) => (this._sheet = { is: "visits", at }) : undefined };
     const lamps = (room ? lampsOf(home, room.id) : home.devices.filter((d) => d.light)).map((d) => lampNow(d, states)).filter((l) => l.on), lit = [...new Set(lamps.flatMap((l) => l.colors))], sky = SKY[home.day?.phase ?? "day"], light = lit.length ? [lit[0], lit[Math.floor(lit.length / 2)] ?? lit[0]] : sky;
     const tabs = TABS.filter((x) => x !== "climate" || home.devices.some((d) => d.kind === "climate" || d.entities.temperature || d.entities.humidity)), told = this._told;
     // the brighter the light in the room, the brighter behind the words
@@ -228,11 +231,12 @@ export class TarsHome extends LitElement {
     @keyframes drift { from { transform: translate(-3%, -2%) scale(.96); } to { transform: translate(6%, 5%) scale(1.08); } }
     header { display: flex; align-items: center; gap: 10px; min-height: 48px; } .brand { font-weight: 500; letter-spacing: .14em; } header .round, .back { background: rgba(255, 255, 255, .1); } .when { flex: 1; text-align: right; font-size: 14px; line-height: 1.35; color: var(--dim); } .back { padding: 0 18px 0 12px; }
     .bell { position: relative; } .bell i { position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--text); color: var(--ink); font: 600 12px/20px "Geist Variable", sans-serif; text-align: center; } .bell.hot i { background: var(--amber); }
-    .lead2 { display: grid; gap: 6px; padding: 10px 4px 4px; } .eye { color: var(--dim); font-size: 16px; } h1 { font-size: clamp(38px, 4.2vw, 60px); font-weight: 420; letter-spacing: -.045em; line-height: 1.03; text-wrap: balance; overflow-wrap: break-word; outline: none !important; } h1.long { font-size: clamp(27px, 2.8vw, 38px); letter-spacing: -.03em; line-height: 1.12; } .line { font-size: 17px; color: var(--dim); text-wrap: pretty; }
+    .lead2 { display: grid; gap: 6px; padding: 10px 4px 4px; } .eye { color: var(--dim); font-size: 16px; } h1 { font-size: clamp(38px, 4.2vw, 60px); font-weight: 420; letter-spacing: -.045em; line-height: 1.03; text-wrap: balance; overflow-wrap: break-word; outline: none !important; } h1.long { font-size: clamp(27px, 2.8vw, 38px); letter-spacing: -.03em; line-height: 1.12; } .line { font-size: 17px; color: var(--dim); text-wrap: pretty; } .line.to { position: relative; justify-self: start; display: inline-flex; align-items: center; gap: 4px; text-align: left; } .line.to::after { content: ""; position: absolute; inset: -11px -10px; }
     .acts { display: flex; gap: 8px; margin: 12px -4px 0; } .acts .btn { flex: 1; min-height: 50px; padding: 0 12px; font-size: 16px; line-height: 1.15; } .many { flex-wrap: wrap; } .many .btn { font-size: 15px; padding: 0 10px; gap: 7px; white-space: nowrap; } .acts .btn:not(.pri) { background: rgba(255, 255, 255, .12); } .acts .btn:only-child { flex: none; width: auto; padding: 0 24px; }
     .next { padding: 6px 4px; } .next .lab { display: none; } .next ol { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; } .next b { display: block; font-weight: 500; font-size: 17px; line-height: 1.25; } .next span { display: block; font-size: 13.5px; line-height: 1.25; color: var(--dim); overflow-wrap: anywhere; hyphens: auto; }
     .right { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 12px var(--side) 0; } .view { flex: 1; display: flex; flex-direction: column; transform-origin: var(--ox, 50%) var(--oy, 120px); animation: open .56s var(--out) backwards; } @keyframes open { from { opacity: 0; transform: translateX(var(--dx, 0)) scale(var(--ds, 1)); } } .view.ahead { --dx: 44px; } .view.behind { --dx: -44px; } .view.in { --ds: .9; } .view.out { --ds: 1.05; } .view > * { flex: 1; } .page:not(.inroom) .view { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
     .tabs { position: sticky; top: calc(8px + env(safe-area-inset-top)); z-index: 4; display: flex; padding: 4px; border-radius: 26px; background: #33312d; box-shadow: var(--edge), 0 8px 24px rgba(0, 0, 0, .28); } .tabs button { flex: 1 1 auto; min-height: 44px; padding: 0 8px; border-radius: 22px; position: relative; z-index: 1; isolation: isolate; text-align: center; font-size: 15px; transition: color .3s, transform .5s var(--spring); } .tabs button:active { transform: scale(.95); transition-duration: .3s, .12s; } .tabs i { display: none; position: absolute; z-index: -1; inset: 0 auto 0 0; width: 100%; border-radius: 22px; background: var(--text); } .tabs [aria-selected="true"] i { display: block; } .tabs [aria-selected="true"] { color: var(--ink); font-weight: 500; z-index: 0; }
+    @media (max-width: 350px) { .tabs button { padding: 0 5px; font-size: 14px; } }
     .pick[aria-checked="true"] { background: var(--text); color: var(--ink); } .pick[aria-checked="true"] small { color: rgba(20, 19, 17, .7); } .pick[aria-checked="true"] .disc { background: rgba(20, 19, 17, .1); } .gap { margin: 14px 0 2px; } .leave { display: grid; gap: 14px; padding: 18px; border-radius: 22px; background: var(--amber-bg); animation: pop .5s var(--spring) backwards; } .leave b { display: block; font-weight: 500; font-size: 18px; } .leave small { display: block; margin-top: 4px; font-size: 15px; line-height: 1.4; color: var(--dim); } .leave .acts { margin: 0; } .r:disabled { opacity: .5; }
     .told { position: absolute; z-index: 40; left: 0; right: 0; bottom: calc(18px + env(safe-area-inset-bottom)); display: grid; justify-items: center; padding: 0 16px; pointer-events: none; } .told p { pointer-events: auto; display: flex; align-items: center; gap: 14px; max-width: 520px; padding: 8px 8px 8px 20px; border-radius: 28px; background: #45423c; box-shadow: var(--edge), 0 14px 40px rgba(0, 0, 0, .5); line-height: 1.3; animation: pop .55s var(--spring) backwards; transition: opacity .24s, transform .26s; } .told p.going { opacity: 0; transform: translateY(14px) scale(.97); } @keyframes pop { from { opacity: 0; transform: translateY(26px) scale(.94); } } .told p.plain { padding: 14px 22px; } .told .btn { background: rgba(255, 255, 255, .14); flex: none; }
     @media (max-width: 899px) { .page { transition: --glow-a 1.4s, --glow-b 1.4s, transform .56s var(--out), border-radius .56s; transform-origin: 50% 30%; } .page.recede { transform: scale(.955); border-radius: 26px; }

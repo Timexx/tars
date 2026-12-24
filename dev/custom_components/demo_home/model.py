@@ -25,6 +25,7 @@ SETTABLE: dict[str, set[str]] = {
     "media": {"on", "playing", "volume", "muted", "source"},
     "button": {"press"},
     "phone": {"home"},
+    "weather": {"temperature", "humidity"},
 }
 
 
@@ -129,6 +130,10 @@ class Home:
                 points=raw.get("points", 5) if can == "gradient" else 0,
                 values=initial_values(kind, can, raw.get("state", {})),
             )
+        self.weather: Device | None = None
+        if weather := data.get("weather"):
+            name = "Wetter" if language == "de" else "Weather"
+            self.weather = Device(id="weather", kind="weather", name=name, values={"available": True, **weather})
         self.phones: dict[str, Device] = {
             person["id"]: Device(
                 id=f"{person['id']}_phone",

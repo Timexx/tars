@@ -1,4 +1,4 @@
-// The last 24 hours of what sensors measured, for the small lines and the charts in the sheets. Asked once for all
+// The last 24 hours, or the last week, of what sensors measured, for the small lines and the charts in the sheets. Asked once for all
 // entities of a page and kept for five minutes. Without an answer there is simply no line.
 export interface Line {
   from: number;
@@ -11,7 +11,7 @@ export interface Line {
 export interface Sample { s: string; lu: number; a?: Record<string, unknown> }
 export type Ask = <T>(message: { type: string; [key: string]: unknown }) => Promise<T>;
 
-export const DAY = 86_400_000, KEEP = 300_000, AGAIN = 60_000, POINTS = 120;
+export const DAY = 86_400_000, WEEK = 7 * DAY, KEEP = 300_000, AGAIN = 60_000, POINTS = 120, LONG = 168;
 
 /** `samples` as Home Assistant compresses them: each one holds until the next. With `attribute` that is read instead
  *  of the state. Each point is the average of its stretch over time; lowest and highest are really measured values. */
@@ -42,24 +42,26 @@ export function lineOf(samples: Sample[], from: number, to: number, attribute?: 
   return { from, to, points, min, max };
 }
 
+/** by span and key, such as "86400000 sensor.air" */
 interface Entry { at: number; line?: Line; loading: boolean; waiting: Set<() => void> }
 const cache = new Map<string, Entry>();
 export const forget = () => cache.clear();
 
-async function load(ask: Ask, keys: string[], now: number) {
+const named = (key: string, span: number) => `${span} ${key}`;
+async function load(ask: Ask, keys: string[], now: number, span: number) {
   const split = keys.map((key) => { const [id, attribute] = key.split("@"); return { key, id, attribute }; }), attributes = split.some((k) => k.attribute);
   let answer: Record<string, Sample[] | undefined> | undefined;
   try {
     answer = await ask<Record<string, Sample[] | undefined>>({
-      type: "history/history_during_period", start_time: new Date(now - DAY).toISOString(), end_time: new Date(now).toISOString(), entity_ids: [...new Set(split.map((k) => k.id))],
+      type: "history/history_during_period", start_time: new Date(now - span).toISOString(), end_time: new Date(now).toISOString(), entity_ids: [...new Set(split.map((k) => k.id))],
       minimal_response: !attributes, no_attributes: !attributes, significant_changes_only: false,
     });
   } catch { answer = undefined; }
   for (const { key, id, attribute } of split) {
-    const entry = cache.get(key);
+    const entry = cache.get(named(key, span));
     if (!entry) continue;
     let line: Line | undefined;
-    try { line = lineOf(answer?.[id] ?? [], now - DAY, now, attribute); } catch { line = undefined; }
+    try { line = lineOf(answer?.[id] ?? [], now - span, now, attribute, span === DAY ? POINTS : LONG); } catch { line = undefined; }
     entry.line = line;
     entry.at = answer ? now : now - KEEP + AGAIN;
     entry.loading = false;
@@ -71,14 +73,16 @@ async function load(ask: Ask, keys: string[], now: number) {
 
 /** What is known about these right now. A key is an entity, or "entity@attribute". Everything that is missing or old is
  *  asked for in one question, and `done` is called once it is there. Keep `done` the same function between calls. */
-export function past(ask: Ask, keys: string[], now: number, done: () => void): (key: string) => Line | undefined {
+export function past(ask: Ask, keys: string[], now: number, done: () => void, span = DAY): (key: string) => Line | undefined {
   const want: string[] = [];
   for (const key of new Set(keys)) {
-    let entry = cache.get(key);
-    if (!entry) cache.set(key, (entry = { at: -Infinity, loading: false, waiting: new Set() }));
+    let entry = cache.get(named(key, span));
+    if (!entry) cache.set(named(key, span), (entry = { at: -Infinity, loading: false, waiting: new Set() }));
     if (!entry.loading && now - entry.at >= KEEP) { entry.loading = true; want.push(key); }
     if (entry.loading) entry.waiting.add(done);
   }
-  if (want.length) void load(ask, want, now);
-  return (key) => cache.get(key)?.line;
+  if (want.length) void load(ask, want, now, span);
+  return (key) => cache.get(named(key, span))?.line;
 }
+/** Whether an answer for one of these is still on its way, so that its place can be kept. */
+export const coming = (keys: string[], span = DAY) => keys.some((key) => { const e = cache.get(named(key, span)); return !!e?.loading && !e.line; });

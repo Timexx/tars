@@ -13,6 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import BUTTON_EVENTS, DOMAIN, MAX_KELVIN, MIN_KELVIN
+from . import past
 from .model import SETTABLE, Device, percent_to_brightness
 
 PERCENT = vol.All(vol.Coerce(int), vol.Range(0, 100))
@@ -49,6 +50,8 @@ def _device(hass: HomeAssistant, device_id: str) -> Device:
     for phone in home.phones.values():
         if phone.id == device_id:
             return phone
+    if home.weather and device_id == home.weather.id:
+        return home.weather
     device = home.devices.get(device_id)
     if device is None:
         raise ServiceValidationError(f"Unknown demo device: {device_id}")
@@ -82,6 +85,9 @@ def async_register(hass: HomeAssistant) -> None:
 
     async def set_unavailable(call: ServiceCall) -> None:
         _device(hass, call.data["device"]).update(available=not call.data["unavailable"])
+
+    async def invent_past(call: ServiceCall) -> ServiceResponse:
+        return {"values": await past.async_invent(hass, hass.data[DOMAIN].home)}
 
     async def network_selftest(call: ServiceCall) -> ServiceResponse:
         """Try to get out. Only reserved documentation targets, in case the guard fails."""
@@ -128,6 +134,7 @@ def async_register(hass: HomeAssistant) -> None:
         set_unavailable,
         schema=vol.Schema({vol.Required("device"): cv.string, vol.Optional("unavailable", default=True): cv.boolean}),
     )
+    hass.services.async_register(DOMAIN, "past", invent_past, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(
         DOMAIN, "network_selftest", network_selftest, supports_response=SupportsResponse.ONLY
     )

@@ -98,7 +98,8 @@ export class World extends EventTarget {
     this.hosts = new Hosts(this.settings, () => !!this.home?.modes.away?.on, () => { this.tell({ guests: this.settings.features.guests ? this.hosts.rooms : null }); this.publish(); });
     for (const d of this.inv.devices) this.create(d);
     for (const s of HOMES[id].scenes) this.write(`scene.${s.id}`, "unknown", { entity_id: Object.keys(s.lights).map((l) => this.mainOf(l)), id: s.id, friendly_name: s.name[lang] });
-    const { location, persons } = HOMES[id];
+    const { location, persons, weather } = HOMES[id];
+    if (weather) this.write("weather.home", "cloudy", { ...weather, temperature_unit: "°C", friendly_name: this.de("Weather", "Wetter") });
     this.write("zone.home", String(persons.length), { latitude: location.latitude, longitude: location.longitude, radius: 100, passive: false, persons: persons.map((p: any) => `person.${p.id}`), editable: true, icon: "mdi:home", friendly_name: this.inv.name });
     this.home = this.firstHome();
     for (const [mode, m] of Object.entries(this.home.modes)) this.write(m.entity, m.on ? "on" : "off", { friendly_name: `TARS ${mode}` });
@@ -255,7 +256,7 @@ export class World extends EventTarget {
     const modes: Home["modes"] = {};
     for (const [mode, used] of Object.entries(s.house.modes) as [ModeName, boolean][]) if (used) modes[mode] = { entity: `switch.tars_${mode}`, on: false };
     const message: HomeMessage = { id: "message_1", level: "normal", title: this.de("Recycling", "Altpapier"), message: this.de("Paper is collected tomorrow.", "Morgen wird das Altpapier abgeholt."), at: new Date(this.born - 40 * 60_000).toISOString() };
-    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], offer: "start_page", timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, away: null, guard: null, guests: s.features.guests ? [] : null };
+    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], offer: "start_page", timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, outside: HOMES[this.id].weather ? { temperature: "weather.home@temperature", humidity: "weather.home@humidity" } : null, unit: "°C", away: null, guard: null, guests: s.features.guests ? [] : null };
   }
 
   /** The mean of a day in the rooms where TARS watches the air */
@@ -615,7 +616,7 @@ export class World extends EventTarget {
     throw new Error(`Unknown command: ${m.type}`);
   }
 
-  /** The last day, every ten minutes, ending with what the sensor showed at the start. Invented, but the same every time. */
+  /** The last eight days, every ten minutes, ending with what the sensor showed at the start. Invented, but the same every time. */
   private past(id: string): { at: number; s: string; a?: Data }[] {
     const climate = this.climates.get(id);
     // the thermostat tells what it measured the way the sensor of its room does
@@ -623,22 +624,29 @@ export class World extends EventTarget {
       const air = this.inv.devices.find((d) => d.kind === "air" && d.area === this.inv.devices.find((x) => this.mainOf(x.id) === id)!.area);
       return this.past(air ? `sensor.${air.id}_temperature` : "").map((p) => ({ at: p.at, s: climate.mode, a: { current_temperature: Number(p.s) } }));
     }
-    const role = /^sensor\..+_(temperature|humidity|power)$/.exec(id)?.[1];
+    if (id === "weather.home") {
+      const { temperature, humidity } = HOMES[this.id].weather, warm = this.wander("weather temperature", "temperature", temperature, 3.2), damp = this.wander("weather humidity", "humidity", humidity, 9);
+      return warm.map((p, i) => ({ at: p.at, s: "cloudy", a: { temperature: Number(p.s), humidity: Number(damp[i].s) } }));
+    }
+    const role = /^sensor\..+_(temperature|humidity|power)$/.exec(id)?.[1] as "temperature" | "humidity" | "power" | undefined;
     const d = role && this.inv.devices.find((x) => `sensor.${x.id}_${role}` === id);
     if (!d) return [];
-    const raw = HOMES[this.id].devices.find((x: any) => x.id === d.id).state ?? {}, now = Number(role === "power" ? raw.watts ?? 0 : raw[role!]), next = random(id);
-    const hour = (at: number) => { const t = new Date(at); return t.getHours() + t.getMinutes() / 60; };
-    // warmest in the afternoon, damp after the morning shower
-    const wave = (at: number) => (role === "temperature" ? 0.7 * Math.cos(((hour(at) - 16) / 24) * 2 * Math.PI) : -3 * Math.cos(((hour(at) - 16) / 24) * 2 * Math.PI) + (d.id.startsWith("bathroom") && hour(at) >= 7 ? 16 * Math.exp(-(hour(at) - 7) * 1.6) : 0));
+    const raw = HOMES[this.id].devices.find((x: any) => x.id === d.id).state ?? {};
+    return this.wander(id, role, Number(role === "power" ? raw.watts ?? 0 : raw[role]), role === "temperature" ? 0.7 : 3, d.id.startsWith("bathroom"));
+  }
+  /** Warmest in the afternoon, damp after a morning shower. */
+  private wander(id: string, role: "temperature" | "humidity" | "power", now: number, swing: number, wet = false): { at: number; s: string }[] {
+    const next = random(id), hour = (at: number) => { const t = new Date(at); return t.getHours() + t.getMinutes() / 60; }, around = (at: number) => Math.cos(((hour(at) - 16) / 24) * 2 * Math.PI);
+    const wave = (at: number) => (role === "temperature" ? swing * (around(at) + 0.6 * Math.sin(at / 170_000_000)) : -swing * around(at) + (wet && hour(at) >= 7 ? 16 * Math.exp(-(hour(at) - 7) * 1.6) : 0)), count = 8 * 144;
     let drift = 0;
-    return Array.from({ length: 145 }, (_, i) => {
-      const at = this.born - (144 - i) * 600_000, last = i === 144;
+    return Array.from({ length: count + 1 }, (_, i) => {
+      const at = this.born - (count - i) * 600_000, last = i === count;
       if (role === "power") {
         const night = hour(at) >= 1 && hour(at) < 6, jitter = next();
         return { at, s: String(last ? now : Math.round(now * (night ? 0.08 : 0.8 + 0.4 * jitter))) };
       }
       drift = drift * 0.9 + (next() - 0.5) * (role === "temperature" ? 0.15 : 1.5);
-      const value = last ? now : now + wave(at) - wave(this.born) + drift * Math.min(1, (144 - i) / 12);
+      const value = last ? now : now + wave(at) - wave(this.born) + drift * Math.min(1, (count - i) / 12);
       return { at, s: role === "temperature" ? value.toFixed(1) : String(Math.round(clamp(value, 0, 100))) };
     });
   }

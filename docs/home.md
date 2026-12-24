@@ -87,8 +87,17 @@ Then blinds, climate, other devices, the waking light in its room, and one line 
 **A device** that may go off by itself (`timer`) has the usual times as buttons and a slider for every other. For something
 that is off it says "Switch on for". While the time runs: when it goes off, a line that ebbs away, longer, leave it on.
 
-**Climate.** Temperature and humidity of every room with the last 24 hours, and everything that heats or cools. Where TARS
-watches the air, a line shows what is good and where a whole day in this room was.
+**Climate.** First what would help right now, at most three things, or one calm line when the air is good everywhere. Then
+outside and every room as a list: temperature, humidity, the line of the last 24 hours, and in words the most important thing
+(damp, open since, heats to), else lowest and highest. Below it everything that heats or cools.
+
+- A tap on a room, here or on the page of the room, opens its air: both values, both lines in one picture for a day or a week, the
+  values of any moment under the finger, what would help and why, what is open, the target of its heating, outside, and which device
+  measured it. Where TARS watches the air, a line shows what is good and where a whole day in this room was.
+- What would help is reckoned in `core/air.ts` with the water in the air, not with percentages: at 4 °C and 90 % it is far drier outside than in a
+  bathroom at 23 °C and 70 %. When airing would not help, it says so. It also sees heating with something open, something that is
+  open for long in the cold, and when fresh air cools. It only says so: nothing is switched and nobody gets a message.
+- Outside (`outside` in the home) is a sensor in a room with the icon of a garden, else the weather report of Home Assistant.
 
 **Technology.** What can't be reached, weak batteries, doors and windows, sockets and other devices. Administrators find
 the settings here.

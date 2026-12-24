@@ -17,6 +17,8 @@ export interface Ctx {
   go(path: string, from?: Element): void;
   /** opens the sheet of a device */
   show(device: string): void;
+  /** opens the air of a room, or of outside with "" */
+  air(room: string): void;
   /** says what just happened, with a way back if there is one */
   told(text: string, back?: () => unknown): void;
   /** asks Home Assistant something over the signed-in connection */

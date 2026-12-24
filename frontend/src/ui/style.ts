@@ -10,7 +10,7 @@ export const style = css`
     --text: #f2efe9; --dim: rgba(242, 239, 233, .76); --faint: rgba(242, 239, 233, .2); --line: rgba(255, 255, 255, .11);
     --edge: inset 0 0 0 1px rgba(255, 255, 255, .09); --ink: #141311;
     --warm: #ffc58f; --warm-bg: rgba(255, 170, 90, .22); --green: #a8eac3; --green-bg: rgba(127, 214, 164, .2);
-    --amber: #ffc46b; --amber-bg: rgba(255, 159, 10, .18); --red: #ffb1a3; --red-bg: rgba(255, 107, 84, .2);
+    --amber: #ffc46b; --amber-bg: rgba(255, 159, 10, .18); --blue: #92cbf6; --blue-bg: rgba(110, 180, 240, .18); --red: #ffb1a3; --red-bg: rgba(255, 107, 84, .2);
     --out: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.45, .64, 1);
     color: var(--text); font: 16px/1.5 "Geist Variable", "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;

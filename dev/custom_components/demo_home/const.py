@@ -20,6 +20,7 @@ PLATFORMS = [
     "sensor",
     "switch",
     "vacuum",
+    "weather",
 ]
 
 BUTTON_EVENTS = ["initial_press", "short_release", "long_press", "long_release", "double_press"]

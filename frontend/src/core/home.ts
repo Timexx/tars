@@ -1,5 +1,6 @@
 // What TARS tells everybody who is signed in: rooms, devices and what is going on. No settings, no people, nothing about
 // other automations. The twin is custom_components/tars/home.py. What the devices are doing comes from `hass.states`.
+import type { Source } from "./air";
 import type { Can, Kind, Lang, Level, Phase } from "./model";
 import type { Place } from "./tone";
 
@@ -69,6 +70,10 @@ export interface Home {
   air: Record<string, { mean?: number; bad?: "damp" | "dry"; since?: string }>;
   /** good air, in percent of humidity */
   band: { from: number; to: number } | null;
+  /** where the air outside is measured: in the garden, with the `room` it is, or by the weather report */
+  outside: (Source & { room?: string }) | null;
+  /** in which temperatures are told where nothing else says so, "°C" or "°F" */
+  unit?: string;
   /** while everybody is away. `gone`: they have really left · `simulation`: when there is light in between */
   away: { gone: boolean; since: string; simulation?: { from: string; until: string } } | null;
   /** rooms that belong to a visit right now, without any name. Nothing while guest access is off. */

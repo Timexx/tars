@@ -61,7 +61,7 @@ INTEGRATIONS = {
     "counter", "timer", "schedule",
     # entity platforms
     "binary_sensor", "climate", "cover", "device_tracker", "event", "light", "media_player", "notify",
-    "sensor", "switch", "vacuum",
+    "sensor", "switch", "vacuum", "weather",
     # local intents, for the LLM API of Home Assistant
     "conversation",
 }  # fmt: skip

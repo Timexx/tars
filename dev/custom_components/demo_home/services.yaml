@@ -23,6 +23,9 @@ unavailable:
       default: true
       selector:
         boolean:
+past:
+  name: Invent a past
+  description: Give the thermometers and the weather report eight days of history. Once per instance.
 network_selftest:
   name: Test the network guard
   description: Try to leave the computer and report that it was refused.

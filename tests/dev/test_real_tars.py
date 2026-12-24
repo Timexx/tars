@@ -229,7 +229,7 @@ def test_the_home_is_for_everybody(home):
     assert (first["started"], first["admin"], first["language"]) == (True, False, "en")
     assert set(first) == {
         "name", "language", "started", "admin", "zone", "floors", "rooms", "devices", "modes", "day", "light", "why", "messages",
-        "timers", "wake", "air", "band", "away", "guard", "moments", "guests",
+        "timers", "wake", "air", "band", "outside", "unit", "away", "guard", "moments", "guests",
         "offer",
     }  # fmt: skip
     assert [room["name"] for room in first["rooms"]] == [room["name"] for room in SUGGESTED["rooms"]]
@@ -388,6 +388,30 @@ def _left_out(home, phase: str) -> dict:
     return {"settings": now["settings"], "revision": now["revision"]}
 
 
+# the page this home opened with before
+BEFORE = "logbook"
+
+
+def opens_with(home) -> tuple:
+    """What Home Assistant opens with for everybody, and whether what it was before stands in the sidebar."""
+    asked = ({"type": "frontend/get_system_data", "key": "core"}, {"type": "get_panels"})
+    core, panels = home.ask(*asked, visitor=True)
+    return (core["value"] or {}).get("default_panel"), panels[BEFORE]["show_in_sidebar"]
+
+
+def test_it_becomes_the_start_page_and_back(home):
+    yes, no = ({"type": "tars/start_page", "on": on} for on in (True, False))
+    assert home.ask({"type": "tars/get"})[0]["start_page"] == {"on": False, "asked": False}
+    assert home.listen()[0]["offer"] is None  # nobody else is asked
+    assert home.ask(yes, visitor=True) == ["unauthorized"]
+    home.ask({"type": "frontend/set_system_data", "key": "core", "value": {"default_panel": BEFORE}})
+    before = opens_with(home)
+    assert before == (BEFORE, True)
+    for answer, expected in ((yes, ("tars", False)), (no, before), (yes, ("tars", False))):
+        assert home.ask(answer) == [{"on": answer["on"], "asked": True}]
+        wait_for(lambda expected=expected: opens_with(home) == expected)
+
+
 def test_wrong_calls_are_refused_with_words(home):
     for service, data in (
         ("tars.hold", {"room": "Nowhere"}), ("tars.notify", {"level": "loud", "message": "x"}),
@@ -411,6 +435,7 @@ def test_everything_is_still_there_after_a_restart(home):
     }
     panels = home.ask({"type": "get_panels"})[0]
     assert (panels["tars"]["title"], panels["tars-settings"]["title"]) == ("TARS", "TARS settings")
+    assert opens_with(home) == ("tars", False)
 
 
 def test_the_log_stays_quiet_and_names_nobody(home):
@@ -437,4 +462,6 @@ def test_removing_it_leaves_nothing_behind(home):
     # what TARS had switched off is on again
     assert home.state("automation.old_late_light")["state"] == "on"
     assert not {"tars", "tars-settings"} & set(home.ask({"type": "get_panels"})[0])
+    # nobody is left with a start page that does not exist
+    wait_for(lambda: opens_with(home) == (BEFORE, True))
     assert home.ask({"type": "tars/get"})[0] not in (None, [])

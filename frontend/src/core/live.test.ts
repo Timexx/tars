@@ -8,7 +8,7 @@ const ent = (entity_id: string, state: string, attributes: Record<string, unknow
 const states = (...list: Ent[]): States => Object.fromEntries(list.map((e) => [e.entity_id, e]));
 const device = (id: string, more: Partial<HomeDevice> = {}): HomeDevice => ({ id, name: id, kind: "light", room: "r", light: true, entities: { main: `light.${id}` }, ...more });
 const room = (more: Partial<HomeRoom> = {}): HomeRoom => ({ id: "r", name: "Room", icon: "mdi:sofa", groups: [], scenes: [], automatic: false, tones: [], ...more });
-const home = (devices: HomeDevice[], more: Partial<Home> = {}): Home => ({ name: "Demo", language: "en", started: true, admin: true, floors: [], rooms: [room()], devices, modes: {}, day: null, light: null, why: {}, messages: [], moments: [], offer: null, timers: {}, wake: null, air: {}, band: null, away: null, guard: null, guests: null, ...more });
+const home = (devices: HomeDevice[], more: Partial<Home> = {}): Home => ({ name: "Demo", language: "en", started: true, admin: true, floors: [], rooms: [room()], devices, modes: {}, day: null, light: null, why: {}, messages: [], moments: [], offer: null, timers: {}, wake: null, air: {}, band: null, outside: null, away: null, guard: null, guests: null, ...more });
 const WARM = cssOf([255, 190, 122]);
 
 const modes = (supported_color_modes: string[], more: Record<string, unknown> = {}) => ({ supported_color_modes, ...more });
@@ -164,7 +164,7 @@ describe("what is going on", () => {
   });
   it("watches every entity the page shows, each once", () => {
     const strip = device("s", { segments: ["light.s_1", "light.s_2"], entities: { main: "light.s", battery: "sensor.s", lux: "sensor.s" } });
-    const h = home([strip], { rooms: [room({ scenes: [{ id: "scene.cosy", name: "Cosy" }] })], modes: { away: { entity: "switch.tars_away", on: false } } });
-    expect(watched(h).sort()).toEqual(["light.s", "light.s_1", "light.s_2", "scene.cosy", "sensor.s", "switch.tars_away", "zone.home"]);
+    const h = home([strip], { rooms: [room({ scenes: [{ id: "scene.cosy", name: "Cosy" }] })], modes: { away: { entity: "switch.tars_away", on: false } }, outside: { temperature: "weather.home@temperature", humidity: "weather.home@humidity" } });
+    expect(watched(h).sort()).toEqual(["light.s", "light.s_1", "light.s_2", "scene.cosy", "sensor.s", "switch.tars_away", "weather.home", "zone.home"]);
   });
 });

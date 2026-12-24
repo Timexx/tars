@@ -53,6 +53,9 @@ TONES = "tones"
 MOST_TONES = 8
 # minutes
 LONGEST_TIMER = 720
+# the icon of a room that is outside, as the setup gives it
+GARDEN = "mdi:flower-outline"
+MEASURED = frozenset({"temperature", "humidity"})
 
 type Json = dict[str, Any]
 
@@ -98,6 +101,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "started": bool(tars and tars.store.started),
         "admin": user.is_admin,
         "zone": hass.config.time_zone,
+        "unit": hass.config.units.temperature_unit,
         "floors": [],
         "rooms": [],
         "devices": [],
@@ -110,6 +114,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "wake": None,
         "air": {},
         "band": None,
+        "outside": None,
         "away": None,
         "guard": None,
         "moments": [],
@@ -131,6 +136,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "day": _day(tars, settings),
         "light": {"level": glow.level, "kelvin": glow.kelvin} if glow else None,
         "why": {device["id"]: why for device in devices if (why := tars.automatic.why(device["id"]))},
+        "outside": _outside(hass, settings, devices, user),
     }
     for feature in tars.features.values():
         home |= feature.shown(partial(may, user))
@@ -213,6 +219,32 @@ def _rooms(
             shown["hold"] = dt_util.as_local(end).isoformat()
         rooms.append(shown)
     return rooms
+
+
+def _outside(hass: HomeAssistant, settings: Settings, devices: list[Json], user: User) -> Json | None:
+    """Where the air outside is measured: best by something in the garden, else by the weather report."""
+    for room in settings["rooms"]:
+        if room["icon"] != GARDEN:
+            continue
+        here = [device["entities"] for device in devices if device.get("room") == room["id"]]
+        # who knows both comes first
+        here.sort(key=lambda entities: len(MEASURED & entities.keys()), reverse=True)
+        if here and (found := {role: here[0][role] for role in sorted(MEASURED & here[0].keys())}):
+            return {"room": room["id"], **found}
+    reports = [state for state in hass.states.async_all("weather") if may(user, state.entity_id)]
+    if not reports:
+        return None
+    report = min(reports, key=lambda state: ("temperature" not in state.attributes, state.entity_id))
+    return {role: f"{report.entity_id}@{role}" for role in sorted(MEASURED)}
+
+
+@callback
+def _new_weather(data: Mapping[str, Any]) -> bool:
+    """For events of new states: whether a weather report came, went, or can be reached again."""
+    if not data["entity_id"].startswith("weather."):
+        return False
+    old, new = data["old_state"], data["new_state"]
+    return old is None or new is None or ("temperature" in old.attributes) != ("temperature" in new.attributes)
 
 
 def _modes(tars: Tars, hass: HomeAssistant, settings: Settings, user: User) -> Json:
@@ -442,6 +474,7 @@ class Watch:
             )
         ]
         self._stops.append(bus.async_listen(EVENT_STATE_CHANGED, self._home_changed, event_filter=matters))
+        self._stops.append(bus.async_listen(EVENT_STATE_CHANGED, self.changed, event_filter=_new_weather))
         self._stops.append(bus.async_listen(EVENT_USER_UPDATED, self.changed))
         if tars := self.tars:
             sources = (tars.store, tars.mode, tars.day, tars.hold, tars.automatic, tars.messages, tars.others, tars.start_page)
