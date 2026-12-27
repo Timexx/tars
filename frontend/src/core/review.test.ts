@@ -27,6 +27,11 @@ describe("a proposal shows everything it changes", () => {
     const old = start().rooms[0].name, r = after((s) => { s.rooms[0].name = "Den"; });
     expect([r.rooms.gone, r.rooms.changed.map((c) => [c.fresh, c.was, c.room.name]), r.unseen]).toEqual([[], [[false, old, "Den"]], []]);
   });
+  it("shows a room that becomes another kind, so that its new icon is no surprise", () => {
+    const r = after((s) => { s.rooms[0].icon = "mdi:bed"; });
+    expect([r.unseen, shows(r, "rooms"), r.rooms.changed.map((c) => [c.fresh, c.was, c.kind, c.room.icon])]).toEqual([[], true, [[false, undefined, true, "mdi:bed"]]]);
+    expect(after((s) => { s.rooms[0].name = "Den"; }).rooms.changed[0].kind).toBeUndefined();
+  });
   it("says when guests could switch more than before", () => {
     const lamp = lampIn(start(), "living_room");
     expect(after((s) => { s.devices[lamp].room = "study"; }).rooms.guests).toEqual([lamp]);
@@ -96,7 +101,7 @@ describe("what can't be shown is never silent", () => {
     ["others", (s) => { s.others.x = { do: "replace" }; }], ["huePaired", (s) => { s.huePaired = !s.huePaired; }], ["backup", (s) => { s.backup = !s.backup; }], ["language", (s) => { s.language = "de"; }],
     ["floors", (s) => { s.floors = []; }], ["messages.people", (s) => { s.messages.people.somebody = ["danger"]; }], ["house.curve", (s) => { s.house.curve.night.level = 100; }], ["house.hold", (s) => { s.house.hold = s.house.hold === "hour" ? "night" : "hour"; }], ["house.power", (s) => { s.house.power = "stay"; }],
     ["guests.wifi", (s) => { s.options.guests.wifi = "x"; }], ["guests.open", (s) => { s.options.guests.open.study = ["kitchen"]; }], ["choreo.moments", (s) => { s.options.choreo.moments = [{ id: "x" } as never]; }],
-    ["rooms.groups", (s) => { s.rooms[0].groups.push({ id: "g", name: "G", devices: [] }); }], ["rooms.icon", (s) => { s.rooms[0].icon = "mdi:other"; }], ["devices.at", (s) => { Object.values(s.devices)[0].at = [1, 2]; }],
+    ["rooms.groups", (s) => { s.rooms[0].groups.push({ id: "g", name: "G", devices: [] }); }], ["devices.at", (s) => { Object.values(s.devices)[0].at = [1, 2]; }],
     ["something", (s) => { (s as unknown as Record<string, unknown>).something = 1; }], ["house.something", (s) => { (s.house as unknown as Record<string, unknown>).something = 1; }], ["motion.something", (s) => { (s.options.motion as unknown as Record<string, unknown>).something = 1; }],
   ];
   it.each(cases)("%s", (name, change) => { expect(after(change).unseen).toEqual([name]); });

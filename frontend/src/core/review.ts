@@ -17,7 +17,7 @@ export function leads(p: Proposal, parts: Part[]): Result | undefined {
 /** The way in for an AI. `ours`: TARS has opened it, so it can close it as well */
 export interface Entrance { entrance: "open" | "closed" | "unavailable"; ours: boolean }
 
-export interface RoomChange { room: Room; fresh: boolean; /** the name it had */ was?: string; /** its new floor */ floor?: string; came: { id: string; from?: string }[]; stay: number }
+export interface RoomChange { room: Room; fresh: boolean; /** the name it had */ was?: string; /** it is another kind of room now */ kind?: boolean; /** its new floor */ floor?: string; came: { id: string; from?: string }[]; stay: number }
 export interface TimeChange { phase: Phase; was?: number; is?: number }
 type Options = Settings["options"];
 export type Kind = "rooms" | "devices" | "room" | "minutes" | "percent" | "flag" | "when";
@@ -92,11 +92,11 @@ export function review(inv: Inventory, a: Settings, b: Settings): Review {
     const left = moved.filter((m) => m.from === room.id).map((m) => m.id);
     // a device that leaves a room leaves its groups, anything else about a room that stays is not for an AI
     if (!same(was?.groups.map((g) => ({ ...g, devices: without(g.devices, left) })) ?? [], room.groups)) unseen.push("rooms.groups");
-    if (was && was.icon !== room.icon) unseen.push("rooms.icon");
+    const kind = !!was && was.icon !== room.icon;
     const other = was && was.name !== room.name ? was.name : undefined;
     const floor = room.floor !== was?.floor && room.floor ? room.floor : undefined;
     if (was && was.floor && !room.floor) unseen.push("rooms.floor");
-    if (!was || came.length || floor || other) changed.push({ room, fresh: !was, was: other, floor, came, stay: ids.filter((id) => inRoom(b, id, now) === room.id && !at(b, id).hidden).length - came.filter((c) => !at(b, c.id).hidden).length });
+    if (!was || came.length || floor || other || kind) changed.push({ room, fresh: !was, was: other, ...(kind ? { kind } : {}), floor, came, stay: ids.filter((id) => inRoom(b, id, now) === room.id && !at(b, id).hidden).length - came.filter((c) => !at(b, c.id).hidden).length });
   }
   const stay = (list: Room[], other: Map<string, Room>) => list.filter((r) => other.has(r.id)).map((r) => r.id);
   const flag = (k: "lamp" | "hidden", on: boolean) => ids.filter((id) => !!at(b, id)[k] === on && !!at(a, id)[k] !== on);

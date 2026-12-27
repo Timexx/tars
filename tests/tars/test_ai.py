@@ -567,7 +567,7 @@ def test_the_home_is_short_enough_to_be_pasted() -> None:
         "devices": [{"id": f"{n:04x}", "name": f"Lamp {n}", "kind": "light"} for n in range(150)],
         "now": {"hidden": []},
     }
-    text = ai._lines(home)
+    text = ai.lines(home)
     assert json.loads(text) == home
     # one device in one line
     assert len(text.splitlines()) < 160 and len(text) < 9000

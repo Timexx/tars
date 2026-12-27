@@ -121,6 +121,7 @@ const T = {
   "review.leaves": ["Stays as it is", "Bleibt wie es ist"],
   "review.new": ["new", "neu"],
   "review.renamed": ["new name", "neuer Name"],
+  "review.sign": ["new icon", "neues Symbol"],
   "review.loose": ["so far without a room", "bisher ohne Raum"],
   "review.mode.on": ["You can choose this from now on", "Das könnt ihr ab dann auswählen"],
   "review.mode.off": ["Can no longer be chosen", "Steht nicht mehr zur Auswahl"],

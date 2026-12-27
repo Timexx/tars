@@ -45,7 +45,7 @@ One JSON object, made to be written by an AI and read by a person. Names instead
 
 - `rooms` is the whole list when it is there: a room that is not in it is gone, a device that is in none has no room. A room that keeps its name keeps its id,
   its icon, its groups and everything that hangs on it. A room that says nothing about `devices` keeps them. `kind` is one of the kinds the setup offers
-  and gives the icon of a new room. For a room that is there already it changes nothing. `was` is the present name of a room that gets another one: it stays the same room and gets exactly the new name, also when only capital letters change. Names are compared without caring for capital letters, for signs nobody can see, or for how an accent is written. If two rooms have the same name, their `floor` has to tell them apart, or else the exact spelling.
+  and gives a room its icon. A room that is there already keeps its own one, unless it is to be another kind of room than it looks like. `was` is the present name of a room that gets another one: it stays the same room and gets exactly the new name, also when only capital letters change. Names are compared without caring for capital letters, for signs nobody can see, or for how an accent is written. If two rooms have the same name, their `floor` has to tell them apart, or else the exact spelling.
 - A room that goes away also leaves the options of the features (motion, climate, wake, guests). Light moments stay, they are the person's work.
 - `day`: only the times that change. The phases come in their order, times after midnight belong to the night before.
 - `features`: `on` and the options of docs/features.md, with rooms by name and devices by id. The two lists of `evening` are called `turn_on` and `turn_off`,

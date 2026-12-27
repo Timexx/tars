@@ -60,7 +60,13 @@ ROOM_KINDS: Final = (
     ("outside", "Garden", "mdi:flower-outline"),
 )
 ICON_OF: Final = {kind: icon for kind, _, icon in ROOM_KINDS}
-KIND_OF: Final = {icon: kind for kind, _, icon in ROOM_KINDS}
+# what else people and TARS itself give a room of this kind in Home Assistant
+KIND_OF: Final = {icon: kind for kind, _, icon in ROOM_KINDS} | {
+    "mdi:bed-king-outline": "bedroom",
+    "mdi:bed-outline": "bedroom",
+    "mdi:sofa-outline": "living",
+    "mdi:bathtub-outline": "bath",
+}
 NO_KIND_ICON: Final = "mdi:home-outline"
 DAYS: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 PLANS: Final = {"work": "times on workdays", "free": "times on days off"}
@@ -537,7 +543,9 @@ class _Draft:
         if same:
             # whoever says which room it was wants exactly this name. Without that, capital letters say nothing
             new_name = {"name": name} if renamed and name else {}
-            return copy.deepcopy(same[0]) | new_name | ({"floor": floor} if floor else {}), clear
+            # its own icon stays, unless it is to be another kind of room than it looks like
+            new_icon = {"icon": ICON_OF[kind]} if kind and kind != KIND_OF.get(same[0]["icon"]) else {}
+            return copy.deepcopy(same[0]) | new_name | new_icon | ({"floor": floor} if floor else {}), clear
         room = {"id": _new_id(name, used), "name": name, "icon": ICON_OF.get(kind, NO_KIND_ICON), "groups": []}
         # as the setup does it: the lowest floor, but nothing for the garden
         if floor is None and kind != "outside" and self.before["floors"]:
@@ -1056,6 +1064,8 @@ def _room_words(before: Settings, after: Settings) -> list[str]:
     if renamed := [f"{old[key]['name']} is now {room['name']}" for key, room in new.items()
                    if key in old and old[key]["name"] != room["name"]]:  # fmt: skip
         found.append(f"renamed: {_listed(renamed)}")
+    if kinds := [room["name"] for key, room in new.items() if key in old and room["icon"] != old[key]["icon"]]:
+        found.append(f"another kind of room: {_listed(kinds)}")
     if moved := [
         room["name"] for key, room in new.items() if key in old and room.get("floor") != old[key].get("floor")
     ]:

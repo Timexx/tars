@@ -149,8 +149,8 @@ GUIDE: Final[tuple[tuple[str, str, str], ...]] = (
         '- "rooms" is the whole list, in the order I see: a room that is not in it is gone, a device in none of '
         'them has no room. A room without "devices" keeps those it has. To rename a room, give the new "name" and '
         'the present one as "was", then it keeps everything that is set for it.\n'
-        '- "kind" is one of the room_kinds and only counts for a new room, "floor" is one of the floors. Leave '
-        '"floor" out if there are none.\n'
+        '- "kind" is one of the room_kinds and gives a room its icon. None of them fits, or it is fine as it is: leave '
+        'it out, there is no need to ask about it. "floor" is one of the floors, leave it out if there are none.\n'
         '- "names" gives devices another name. "lamps" says in which sockets there is a lamp, so that TARS treats '
         'them as light. "hidden" is the whole list of devices I don\'t want to see in TARS.\n'
         '- "day" holds the times that change, for workdays and for days off. In their order: early (dim light for '
@@ -171,8 +171,8 @@ GUIDE: Final[tuple[tuple[str, str, str], ...]] = (
         'in keinem davon hat keinen Raum. Ein Raum ohne "devices" behält seine. Um einen Raum umzubenennen, gib '
         'den neuen Namen als "name" und den jetzigen als "was" an, dann behält er alles, was für ihn eingestellt '
         "ist.\n"
-        '- "kind" ist eine der room_kinds und zählt nur bei einem neuen Raum, "floor" ist eine der Etagen. Gibt '
-        'es keine Etagen, lass "floor" weg.\n'
+        '- "kind" ist eine der room_kinds und gibt einem Raum sein Symbol. Passt keine oder ist es gut, wie es ist, '
+        'lass es weg, danach musst du nicht fragen. "floor" ist eine der Etagen, gibt es keine, lass es weg.\n'
         '- "names" gibt Geräten einen anderen Namen. "lamps" sagt, in welchen Steckdosen eine Lampe steckt, dann '
         'behandelt TARS sie als Licht. "hidden" ist die ganze Liste der Geräte, die ich in TARS nicht sehen will.\n'
         '- "day" enthält die Zeiten, die sich ändern, für Arbeitstage (work) und freie Tage (free). In ihrer '
@@ -286,7 +286,7 @@ class Ai:
             return guide(language)
         home = self.home(self.store.settings)
         del home["last_proposal"]
-        return f"{guide(language, 'copy')}\n\n{HOME_HEADING[language]}\n{_lines(home)}"
+        return f"{guide(language, 'copy')}\n\n{HOME_HEADING[language]}\n{lines(home)}"
 
     # ------------------------------------------------------------------ proposals
 
@@ -468,7 +468,7 @@ class Ai:
             listener()
 
 
-def _lines(value: Any, depth: int = 0) -> str:
+def lines(value: Any, depth: int = 0) -> str:
     """JSON a person can still look at, and short enough to be pasted: what fits stands in one line."""
     flat = json.dumps(value, ensure_ascii=False)
     if len(flat) <= WIDE or not isinstance(value, dict | list) or not value:
@@ -476,12 +476,12 @@ def _lines(value: Any, depth: int = 0) -> str:
     pad = " " * (depth + 1)
     if isinstance(value, dict):
         parts = [
-            f"{pad}{json.dumps(key, ensure_ascii=False)}: {_lines(item, depth + 1)}" for key, item in value.items()
+            f"{pad}{json.dumps(key, ensure_ascii=False)}: {lines(item, depth + 1)}" for key, item in value.items()
         ]
         return "{\n" + ",\n".join(parts) + "\n" + " " * depth + "}"
     if all(isinstance(item, str) for item in value):
         return flat
-    return "[\n" + ",\n".join(f"{pad}{_lines(item, depth + 1)}" for item in value) + "\n" + " " * depth + "]"
+    return "[\n" + ",\n".join(f"{pad}{lines(item, depth + 1)}" for item in value) + "\n" + " " * depth + "]"
 
 
 def _shape(entry: ConfigEntry) -> dict[str, Any]:

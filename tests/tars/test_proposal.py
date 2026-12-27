@@ -518,9 +518,23 @@ def test_a_name_two_rooms_want_is_told_once(settings: dict[str, Any], inventory:
 
 def test_a_room_that_keeps_its_name_keeps_everything(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
     rooms = rooms_as_they_are(settings, inventory)
-    rooms[0] = {"name": "living ROOM", "kind": "bedroom", "devices": rooms[0]["devices"]}
+    rooms[0] = {"name": "living ROOM", "kind": "living", "devices": rooms[0]["devices"]}
     result = made(settings, inventory, rooms=rooms)
     assert result == settings
+
+
+def test_a_room_can_become_another_kind(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    rooms = rooms_as_they_are(settings, inventory)
+    first, *others = copy.deepcopy(settings["rooms"])
+    rooms[0]["kind"] = "bedroom"
+    result = made(settings, inventory, rooms=rooms)
+    assert result["rooms"] == [first | {"icon": "mdi:bed"}, *others]
+    assert words(settings, result, inventory, {}) == ["another kind of room: Living room"]
+
+    # an icon of its own stays as long as it is that kind of room, and an AI is told what it is
+    settings["rooms"][0]["icon"] = "mdi:bed-king-outline"
+    assert present(settings, inventory)["rooms"][0]["kind"] == "bedroom"
+    assert made(settings, inventory, rooms=rooms) == settings
 
 
 def test_devices_move_and_leave_their_groups(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
