@@ -1,139 +1,190 @@
-# TARS
+<h1 align="center">TARS</h1>
 
-One calm page for your home: light, devices, your day and messages, on top of Home Assistant.
-
-![The overview of TARS in the evening: five rooms with light on, a guest, and the waking light for tomorrow](docs/pictures/overview-wide.webp)
-
-TARS is a beta. All pictures show an invented home.
-
-## All in one place
-
-Many homes already work, with many automations and more than one app. TARS brings them onto one page that everybody at
-home can use: what is on, what needs somebody, and what happens next today.
+<p align="center"><b>Your home, for everyone in it.</b></p>
 
 <p align="center">
-  <img src="docs/pictures/overview-phone.webp" width="300" alt="The overview of TARS on a phone">
+  One calm page for light, air, your day and your guests, on top of Home Assistant.<br>
+  It finds your rooms, suggests the rest, and leaves alone what you switch by hand.
 </p>
 
-## Change it yourself
+<p align="center">
+  <img src="docs/pictures/hero.webp" width="900" alt="TARS in the evening: the overview of a home with light on in five rooms, and in front of it the phone of a guest with the light of their room">
+</p>
 
-Move a time instead of rebuilding an automation. Drag a brightness, mark a few lamps, pick a colour. What you switch by
-hand stays: TARS does not undo it.
+<!-- ha-marketplace:exclude-start -->
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=Timexx&repository=tars&category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open TARS in the Marketplace of your Home Assistant"></a>
+</p>
 
-![The living room: light moments, scenes, lamps, and at the bottom the light of the whole room](docs/pictures/room.webp)
+<p align="center">English · <a href="docs/readme.de.md">Deutsch</a></p>
+<!-- ha-marketplace:exclude-end -->
 
-## Much is ready
+Many smart homes have one person who knows how everything works. Everybody else asks that person, or feels for the
+switch in the dark.
 
-You switch on what fits your home:
+TARS is for the others too: for whoever is cooking, for whoever comes home late, and for the friend on the sofa bed who
+wants to turn off the light.
 
-- **Light on motion** and **evening light**
-- **Light through the day:** lamps get warmer and calmer as the day goes on
-- **Waking up gently** with light that slowly gets brighter
-- **Switch-off timer** for devices such as a heater
-- **While you are away:** your home looks lived in, and TARS says when something moves. It only tells you, it never
-  unlocks anything.
+*TARS is a beta. All pictures show an invented home.*
 
-**Room air** says when a room has been too damp or too dry for long, and what would help now.
+## What it is like to live with
 
-![The climate page with the bathroom opened: temperature, humidity, the last 24 hours and what would help](docs/pictures/climate.webp)
+| | |
+|---|---|
+| **Getting up** | The light in the bedroom gets brighter for 20 minutes, slowly, until it is time. Sleeping in tomorrow takes one tap. |
+| **Hands full** | The hallway lights up when you come in, and goes dark again when nobody is there. |
+| **Through the day** | Lamps get warmer and calmer as the day goes on. Nobody has to think of it. |
+| **Reading late** | You switched on the lamp yourself, so it stays on: for an hour, until night or until morning, as you prefer. |
+| **Film night** | One tap, and the lamps go down one group after the other. |
+| **Somebody stays over** | They scan a code, and their phone has the light of their room. No account, no app. |
+| **You are away** | In the evening your home looks lived in, and your phone tells you if something moves. |
 
-**Light moments** bring the lamps of a room on one group after the other, each with its own light, for coming home or
-for a film.
+You choose what of this you want. Each of these can be switched off on its own.
 
-![The editor for light moments: a picture of the room and a timeline for the lamps](docs/pictures/light-moments.webp)
+## One page that everybody understands
 
-**Secure guest access:** somebody stays overnight, scans a code, and their phone becomes the remote for their room, for
-one to six days. Without an account, without an app.
+What is on, what needs somebody, and what comes next today. A lamp is called lamp, a time is a time, and every button is
+large enough for a thumb. In English and German, on the phone, on a tablet and on a large screen.
 
 <p align="center">
-  <img src="docs/pictures/guest-phone.webp" width="300" alt="The page of a guest on a phone: their room, scenes and when the light goes off">
+  <img src="docs/pictures/overview-phone.webp" width="30%" alt="The overview on a phone: a guest, the light in each room, and what comes next today">
+  <img src="docs/pictures/room-phone.webp" width="30%" alt="The living room on a phone: light moments, scenes, lamps and the light of the whole room">
+  <img src="docs/pictures/guest-phone.webp" width="30%" alt="The page of a guest: brightness, four scenes, and when the light goes off">
+</p>
+
+Everybody who signs in to your Home Assistant can use it. Only administrators can change how it works.
+
+## The light goes down like in a cinema
+
+A light moment brings the lamps of a room on or down one group after the other, each with its own light. You put it
+together on a picture of your room and watch it there first. Then it starts with a tap, or whenever the light in the
+room goes on.
+
+<p align="center">
+  <img src="docs/pictures/film.webp" width="760" alt="A light moment plays: the lamps above go down first, then those in the middle, and at the end the strips turn red and blue">
+</p>
+
+## Guests feel at home
+
+A friend stays for the weekend. They scan a code on your phone, and theirs greets them by name and has the light of
+their room: bright, cosy, for reading, for the night. They choose when it goes off and when it wakes them.
+
+They see their room and the rooms you add, nothing else. After one to six days it ends by itself. The next time, one
+tap on their name is enough. This is called secure guest access, and [here is what protects it](docs/guests.md).
+
+## Air that speaks up
+
+TARS tells you when a room has been too damp or too dry for a long time, not after every shower. And it says whether
+opening a window would help right now, because sometimes the air outside is damper.
+
+<p align="center">
+  <img src="docs/pictures/climate.webp" width="760" alt="The bathroom: temperature, humidity, the last 24 hours, and the advice to open a window for ten minutes">
 </p>
 
 ## What you have stays
 
+Your home works already, and you put time into it. So:
+
 - Nothing is switched before you start TARS.
-- TARS shows which automations switch the same lamps. It replaces one only after a yes for exactly that one.
-- A replaced automation is switched off, never deleted or rewritten. One tap switches it on again.
+- TARS shows which automations switch the same lamps. It takes over one only after your yes for exactly that one. The
+  old one is switched off, never deleted, and one tap brings it back.
 - What reacts to smoke, water, gas or a break-in stays on.
-- Your rooms in Home Assistant are read, never changed. Changes to your TARS settings can be undone.
-- When you remove TARS, it switches the replaced automations on again, names any it can't, and gives you your start
-  page back.
+- Your rooms in Home Assistant are read, never changed. What you change in TARS can be undone.
+- If you remove TARS, it switches your automations on again, names any it can't, and gives you your start page back.
+
+## What TARS does not do
+
+- It is no alarm system. It tells you that something moves, but it calls nobody, and it never opens a lock.
+- It connects no devices. What works in Home Assistant works in TARS.
+- It is young. Make a backup first: TARS offers one before it starts.
 
 ## What you need
 
-- Home Assistant 2026.12.2 or newer
-- Lights and devices that already work in Home Assistant. Hue is optional.
-- For light on motion a motion sensor, for room air a humidity sensor
-- For messages on a phone the Home Assistant app
-- For guest access an external address of your Home Assistant with HTTPS, or Home Assistant Cloud
+- Home Assistant 2026.12.2 or newer, with lights that already work in it. Philips Hue is welcome, but not needed.
+- For light on motion a motion sensor, for the air a humidity sensor.
+- For messages the Home Assistant app on your phone.
+- For guests an address of your Home Assistant that can be reached from outside with HTTPS, or Home Assistant Cloud.
 
-## How to install
+<!-- ha-marketplace:exclude-start -->
+## Install it
 
-1. In Home Assistant open **Settings**, then **Marketplace**.
-2. Choose **Add from link** and paste `https://github.com/Timexx/tars`. It is an integration. Home Assistant may first
-   ask you to connect a GitHub account.
-3. Install TARS and restart Home Assistant.
-4. Under **Settings**, **Devices & services**, add the integration **TARS**.
-5. Open **Set up TARS** in the sidebar.
+1. Use the button at the top. Or open **Settings**, **Marketplace**, **Add from link** in Home Assistant and paste
+   `https://github.com/Timexx/tars`. Home Assistant may first ask you to connect a free GitHub account.
+2. Install TARS. If Home Assistant asks for a restart, do that first.
+3. Add TARS when it asks, or later under **Settings**, **Devices & services**.
+4. Open **Set up TARS** in the sidebar.
+<!-- ha-marketplace:exclude-end -->
 
-To remove TARS, delete the integration under **Devices & services** first, then remove it in the Marketplace.
-
-## Setting it up
+## Set it up
 
 TARS looks around first and suggests rooms, devices and your day. You correct what doesn't fit, one question at a time.
-You can stop and go on later.
+There is nothing to program. You can stop at any point and go on later, also on another device.
 
-![The setup page "Your rooms" with the rooms TARS found](docs/pictures/setup-rooms.webp)
+<p align="center">
+  <img src="docs/pictures/setup-rooms.webp" width="760" alt="The setup shows the rooms TARS has found, by floor">
+</p>
 
-If you like, [your AI can suggest the settings](docs/ai.md), connected directly or by copying two texts. It can only
-propose: TARS shows you every change, you leave out what you don't want, and say yes or no.
+If you like, [your AI can suggest the settings](docs/ai.md). It can only propose: you see every change, leave out what
+you don't want, and say yes or no.
 
-At the end TARS asks whether it should be your start page. You can change that at any time.
+## Your home stays yours
 
-![The question: should TARS be your start page?](docs/pictures/start-page.webp)
+- TARS runs inside your Home Assistant. It has no cloud, no account and no tracking.
+- Messages go the way the Home Assistant app sends them.
+- Your AI only learns something if you ask it for help: the names of rooms and devices, and how TARS is set up. TARS
+  never tells it who is at home, who your guests are or what your messages say. If you connect it directly, it asks you
+  to sign in to Home Assistant. Only do that in an app you trust, as with your sign-in it could do more than TARS allows.
+- Strangers find no guest page. While a guest is connecting there is one page, and it names nobody.
 
-## Privacy
+## Questions
 
-- TARS runs inside your Home Assistant. It has no cloud of its own, no account and no tracking.
-- Messages to your phone go the way the Home Assistant app sends them.
-- If you set up with your AI, TARS tells it the names of your rooms and devices and how TARS is set up. Never people,
-  who is at home, the state of a device, your guests or your messages. When you connect it directly, it asks you to
-  sign in to Home Assistant. Only do that in an app you trust, as with your sign-in it could do more than TARS allows.
-- Guests need no account. A stranger finds no guest page. Only while a guest is being connected there is a neutral
-  page without any name.
+<details>
+<summary><b>Do I have to give up my dashboards?</b></summary>
 
-## For people who build
+No. TARS is one more page. At the end of the setup it asks whether it should be your start page, and you can change that
+at any time.
+</details>
 
-Your own automations can use what TARS knows. These names stay as they are:
+<details>
+<summary><b>I switch a lamp at the wall. Does TARS mind?</b></summary>
 
-- `sensor.tars_day_phase`, `sensor.tars_house_mode`, `sensor.tars_status`
-- `sensor.tars_light_level`, `sensor.tars_light_warmth`
-- `switch.tars_holiday`, `switch.tars_away`, `switch.tars_guests`, `switch.tars_party`, for the modes your home uses
-- `tars.notify`, `tars.hold`, `tars.release`, `tars.play`
-- a scene `scene.tars_…` for every light moment that is started with a tap, and the event `tars_switched`
+No. People win. What somebody switches by hand stays that way for as long as you have chosen, no matter whether it was
+the wall, a remote or another app.
+</details>
 
-```yaml
-alias: Remember the bin
-triggers:
-  - trigger: state
-    entity_id: sensor.tars_day_phase
-    to: winddown
-conditions:
-  - condition: state
-    entity_id: sensor.tars_house_mode
-    state: normal
-actions:
-  - action: tars.notify
-    data:
-      level: normal
-      message: The bin goes out tonight
-      tag: bin
-```
+<details>
+<summary><b>What happens when a lamp had no power?</b></summary>
 
-Read on: [how TARS is built](docs/architecture.md), [what it does by itself](docs/features.md),
-[light moments](docs/moments.md), [guest access](docs/guests.md), [taking over automations](docs/takeover.md),
-[the interface](docs/home.md). To try it with an invented home, without touching your own, see
-[the test environment](dev/README.md).
+Many lamps shine brightly when they get power again. You choose what happens then: in rooms with a sensor TARS goes on as
+usual, or the light stays on.
+</details>
+
+<details>
+<summary><b>Does it work without internet?</b></summary>
+
+The light and the page at home: yes. Messages to your phone and the page for guests need a connection.
+</details>
+
+<details>
+<summary><b>How do I get rid of it?</b></summary>
+
+Delete TARS under <b>Settings</b>, <b>Devices &amp; services</b> first, then remove it in the Marketplace. Your
+automations are switched on again.
+</details>
+
+## Take part
+
+The best ideas come from living with it. "My father looks for the switch in the wrong place" is as useful as a finished
+fix.
+
+- **Something is odd, or missing?** [Write it down here](https://github.com/Timexx/tars/issues). Say what you did, what
+  happened and what you expected. Leave out names and addresses.
+- **You like to build?** [Your own automations can use what TARS knows](docs/build.md), and there is
+  [an invented home to try things in](dev/README.md).
+- **TARS makes your evenings nicer?** A star helps others to find it.
+
+TARS is made in spare time, so an answer may take a few days. It was built with the help of AI, and a person decides
+what goes in.
 
 ## Licence
 

@@ -84,8 +84,9 @@ up in the interface. The instance installs nothing while running, so add its Pyt
 
 ## Pictures of the README
 
-`python3 tools/pictures/shoot.py` makes all pictures in `docs/pictures/` again, from the house and with the Google
-Chrome on your computer, in about a minute and a half. It takes the built interface as it is. Look at every picture,
+`python3 tools/pictures/shoot.py` makes all pictures in `docs/pictures/` again, the German ones in `de/`, from the house
+and with the Google Chrome on your computer, in about two minutes for each language. `share.jpg` is for shared links: it is
+uploaded by hand in the settings of the project on GitHub. It takes the built interface as it is. Look at every picture,
 then note them for the privacy check with `python3 tools/pictures/shoot.py --record`.
 
 ## Tests

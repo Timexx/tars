@@ -1,0 +1,191 @@
+<h1 align="center">TARS</h1>
+
+<p align="center"><b>Euer Zuhause, für alle, die da sind.</b></p>
+
+<p align="center">
+  Eine ruhige Seite für Licht, Luft, euren Tag und eure Gäste. Sie läuft in Home Assistant.<br>
+  TARS findet eure Räume, schlägt den Rest vor und lässt in Ruhe, was ihr von Hand schaltet.
+</p>
+
+<p align="center">
+  <img src="pictures/de/hero.webp" width="900" alt="TARS am Abend: die Übersicht einer Wohnung mit Licht in fünf Räumen, davor das Handy eines Gastes mit dem Licht im Gästezimmer">
+</p>
+
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=Timexx&repository=tars&category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="TARS im Marketplace von Home Assistant öffnen"></a>
+</p>
+
+<p align="center"><a href="../README.md">English</a> · Deutsch</p>
+
+In vielen Smart Homes gibt es eine Person, die weiß, wie alles geht. Alle anderen fragen sie oder tasten im Dunkeln nach
+dem Schalter.
+
+TARS ist auch für die anderen da: für alle, die gerade kochen, die spät heimkommen, und für den Besuch auf dem
+Schlafsofa, der das Licht ausmachen möchte.
+
+*TARS ist eine Beta. Alle Bilder zeigen eine erfundene Wohnung.*
+
+## So lebt es sich damit
+
+| | |
+|---|---|
+| **Aufstehen** | Das Licht im Schlafzimmer wird 20 Minuten lang langsam heller, bis es Zeit ist. Morgen ausschlafen? Ein Tipp reicht. |
+| **Hände voll** | Im Flur geht das Licht an, wenn du hereinkommst, und wieder aus, wenn niemand da ist. |
+| **Durch den Tag** | Die Lampen werden im Lauf des Tages wärmer und ruhiger. Niemand muss daran denken. |
+| **Spät noch lesen** | Du hast die Lampe selbst angemacht, also bleibt sie an: eine Stunde, bis zur Nacht oder bis zum Morgen, wie ihr mögt. |
+| **Filmabend** | Ein Tipp, und die Lampen gehen eine Gruppe nach der anderen herunter. |
+| **Besuch über Nacht** | Code scannen, und das Handy hat das Licht des Zimmers. Ohne Konto, ohne App. |
+| **Ihr seid verreist** | Abends sieht es bewohnt aus, und dein Handy sagt dir, wenn sich etwas bewegt. |
+
+Du suchst aus, was davon du möchtest. Alles lässt sich einzeln ausschalten.
+
+## Eine Seite, die alle verstehen
+
+Was ist an, was braucht jemanden, und was kommt heute noch. Eine Lampe heißt Lampe, eine Uhrzeit ist eine Uhrzeit, und
+jeder Knopf ist groß genug für den Daumen. Auf Deutsch und Englisch, am Handy, am Tablet und am großen Bildschirm.
+
+<p align="center">
+  <img src="pictures/de/overview-phone.webp" width="30%" alt="Die Übersicht am Handy: ein Gast, das Licht in jedem Raum und was heute noch kommt">
+  <img src="pictures/de/room-phone.webp" width="30%" alt="Das Wohnzimmer am Handy: Lichtmomente, Szenen, Lampen und das Licht des ganzen Raums">
+  <img src="pictures/de/guest-phone.webp" width="30%" alt="Die Seite eines Gastes: Helligkeit, vier Szenen und wann das Licht ausgeht">
+</p>
+
+Alle, die sich bei eurem Home Assistant anmelden, können sie benutzen. Ändern, wie TARS arbeitet, können nur Admins.
+
+## Das Licht geht aus wie im Kino
+
+Ein Lichtmoment bringt die Lampen eines Raums nacheinander an oder herunter, jede mit ihrem eigenen Licht. Du stellst ihn
+auf einem Bild deines Raums zusammen und siehst ihn dir dort zuerst an. Dann startet er mit einem Tipp, oder immer, wenn
+im Raum das Licht angeht.
+
+<p align="center">
+  <img src="pictures/de/film.webp" width="760" alt="Ein Lichtmoment läuft: Erst gehen die Lampen oben herunter, dann die in der Mitte, am Ende werden die Lichtstreifen rot und blau">
+</p>
+
+## Gäste fühlen sich zu Hause
+
+Besuch bleibt übers Wochenende. Ein Code auf deinem Handy, und das andere Handy begrüßt den Gast mit Namen und hat das
+Licht im Gästezimmer: hell, gemütlich, zum Lesen, für die Nacht. Der Gast bestimmt, wann es ausgeht und wann es weckt.
+
+Gäste sehen ihr Zimmer und die Räume, die du dazugibst, sonst nichts. Nach ein bis sechs Tagen endet das von selbst. Beim
+nächsten Mal reicht ein Tipp auf den Namen. Das heißt gesicherter Gästezugang, und
+[hier steht, was ihn schützt](guests.md) (auf Englisch).
+
+## Luft, die sich meldet
+
+TARS sagt dir, wenn ein Raum lange zu feucht oder zu trocken ist, nicht nach jeder Dusche. Und es sagt, ob Lüften gerade
+hilft, denn manchmal ist die Luft draußen feuchter.
+
+<p align="center">
+  <img src="pictures/de/climate.webp" width="760" alt="Das Bad: Temperatur, Feuchte, die letzten 24 Stunden und der Rat, zehn Minuten zu lüften">
+</p>
+
+## Was ihr habt, bleibt
+
+Euer Zuhause funktioniert schon, und ihr habt Zeit hineingesteckt. Darum:
+
+- Bevor du TARS startest, wird nichts geschaltet.
+- TARS zeigt, welche Automationen dieselben Lampen schalten. Es übernimmt eine nur, wenn du zu genau dieser Ja sagst. Die
+  alte wird ausgeschaltet, nie gelöscht, und ein Tipp holt sie zurück.
+- Was auf Rauch, Wasser, Gas oder Einbruch reagiert, bleibt an.
+- Eure Räume in Home Assistant werden gelesen, nie geändert. Was du in TARS änderst, kannst du rückgängig machen.
+- Entfernst du TARS, schaltet es eure Automationen wieder ein, nennt die, bei denen das nicht geht, und gibt euch eure
+  Startseite zurück.
+
+## Was TARS nicht macht
+
+- Es ist keine Alarmanlage. Es sagt dir, dass sich etwas bewegt, aber es ruft niemanden an und öffnet nie ein Schloss.
+- Es verbindet keine Geräte. Was in Home Assistant funktioniert, funktioniert in TARS.
+- Es ist jung. Mach vorher eine Sicherung: TARS bietet sie dir vor dem Start an.
+
+## Was du brauchst
+
+- Home Assistant ab 2026.12.2, mit Lampen, die dort schon funktionieren. Philips Hue ist willkommen, aber nicht nötig.
+- Für Licht bei Bewegung einen Bewegungsmelder, für die Luft einen Feuchtesensor.
+- Für Meldungen die App von Home Assistant auf dem Handy.
+- Für Gäste eine Adresse deines Home Assistant, die von außen mit HTTPS erreichbar ist, oder Home Assistant Cloud.
+
+## Installieren
+
+1. Nimm den Knopf oben. Oder öffne in Home Assistant **Einstellungen**, **Marketplace**, **Über Link hinzufügen** und füge
+   `https://github.com/Timexx/tars` ein. Home Assistant fragt vielleicht zuerst nach einem kostenlosen GitHub-Konto.
+2. Installiere TARS. Möchte Home Assistant neu starten, mach das zuerst.
+3. Füge TARS hinzu, wenn danach gefragt wird, oder später unter **Einstellungen**, **Geräte & Dienste**.
+4. Öffne **TARS einrichten** in der Seitenleiste.
+
+## Einrichten
+
+TARS sieht sich zuerst um und schlägt Räume, Geräte und euren Tag vor. Du änderst, was nicht passt, eine Frage nach der
+anderen. Zu programmieren gibt es nichts. Du kannst jederzeit aufhören und später weitermachen, auch auf einem anderen
+Gerät.
+
+<p align="center">
+  <img src="pictures/de/setup-rooms.webp" width="760" alt="Die Einrichtung zeigt die Räume, die TARS gefunden hat, nach Etagen">
+</p>
+
+Wenn du magst, [schlägt deine KI die Einstellungen vor](ai.md) (auf Englisch). Sie kann nur vorschlagen: Du siehst jede
+Änderung, lässt weg, was du nicht willst, und sagst Ja oder Nein.
+
+## Euer Zuhause bleibt eures
+
+- TARS läuft in eurem Home Assistant. Es hat keine Cloud, kein Konto und verfolgt niemanden.
+- Meldungen nehmen den Weg, auf dem die App von Home Assistant sie schickt.
+- Deine KI erfährt nur etwas, wenn du sie um Hilfe bittest: die Namen von Räumen und Geräten und wie TARS eingestellt
+  ist. Wer zu Hause ist, wer eure Gäste sind und was in Meldungen steht, sagt TARS ihr nie. Verbindest du sie direkt,
+  meldest du dich dafür bei Home Assistant an. Mach das nur in einer App, der du vertraust, denn mit deiner Anmeldung
+  könnte sie mehr tun, als TARS erlaubt.
+- Fremde finden keine Gäste-Seite. Während sich ein Gast verbindet, gibt es eine Seite, und sie nennt keinen Namen.
+
+## Fragen
+
+<details>
+<summary><b>Muss ich meine Dashboards aufgeben?</b></summary>
+
+Nein. TARS ist eine Seite mehr. Am Ende der Einrichtung fragt es, ob es eure Startseite sein soll, und das kannst du
+jederzeit ändern.
+</details>
+
+<details>
+<summary><b>Ich schalte eine Lampe an der Wand. Stört das TARS?</b></summary>
+
+Nein. Menschen gehen vor. Was jemand von Hand schaltet, bleibt so lange, wie ihr es gewählt habt, egal ob an der Wand, mit
+einer Fernbedienung oder in einer anderen App.
+</details>
+
+<details>
+<summary><b>Was passiert, wenn eine Lampe keinen Strom hatte?</b></summary>
+
+Viele Lampen leuchten hell, wenn sie wieder Strom haben. Du wählst, was dann passiert: In Räumen mit Sensor macht TARS
+weiter wie gewohnt, oder das Licht bleibt an.
+</details>
+
+<details>
+<summary><b>Geht es ohne Internet?</b></summary>
+
+Das Licht und die Seite zu Hause: ja. Meldungen aufs Handy und die Seite für Gäste brauchen eine Verbindung.
+</details>
+
+<details>
+<summary><b>Wie werde ich es wieder los?</b></summary>
+
+Lösche TARS zuerst unter <b>Einstellungen</b>, <b>Geräte &amp; Dienste</b>, dann entferne es im Marketplace. Eure
+Automationen werden wieder eingeschaltet.
+</details>
+
+## Mitmachen
+
+Die besten Ideen kommen aus dem Alltag. „Mein Vater sucht den Schalter an der falschen Stelle“ hilft genauso wie eine
+fertige Lösung.
+
+- **Etwas ist komisch oder fehlt?** [Schreib es hier auf](https://github.com/Timexx/tars/issues), gern auf Deutsch. Was
+  hast du gemacht, was ist passiert, was hast du erwartet? Lass Namen und Adressen weg.
+- **Du baust gern?** [Eigene Automationen können nutzen, was TARS weiß](build.md), und es gibt
+  [eine erfundene Wohnung zum Ausprobieren](../dev/README.md) (beides auf Englisch).
+- **TARS macht eure Abende schöner?** Ein Stern hilft anderen, es zu finden.
+
+TARS entsteht in der Freizeit, eine Antwort kann also ein paar Tage dauern. Es wurde mit Hilfe von KI gebaut, und ein
+Mensch entscheidet, was hineinkommt.
+
+## Lizenz
+
+[Apache License 2.0](../LICENSE)

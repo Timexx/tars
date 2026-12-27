@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Make all pictures of the README again, from the invented house of dev/homes.
 
-    python3 tools/pictures/shoot.py              all pictures into docs/pictures/
+    python3 tools/pictures/shoot.py              all pictures, English into docs/pictures/, German into docs/pictures/de/
+    python3 tools/pictures/shoot.py --lang de    only the German ones
     python3 tools/pictures/shoot.py --only room  only those whose name contains "room"
     python3 tools/pictures/shoot.py --record     after looking at them: note them for the privacy check
 
@@ -38,8 +39,9 @@ RUN = REPO / "dev" / "run.py"
 PICTURES = REPO / "docs" / "pictures"
 BINARIES = REPO / "tools" / "privacy" / "binaries.txt"
 SHARED = REPO / "tests" / "shared" / "settings.json"
+HOUSE = REPO / "dev" / "homes" / "house.yaml"
+FONT = REPO / "frontend" / "node_modules" / "@fontsource-variable" / "geist" / "files" / "geist-latin-wght-normal.woff2"
 INSTANCE = "pictures"
-FOLDER = REPO / ".local" / "homes" / f"house-en-{INSTANCE}"
 CHROMES = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "google-chrome",
@@ -51,11 +53,25 @@ HOST = "home.example.test"
 # the hour of the home in the pictures
 EVENING = 19
 LARGEST = 400_000
+# the one that moves
+LARGEST_FILM, FRAMES = 1_500_000, 10
+WORDS = {
+    "en": {
+        "browser": "en-GB", "corner": "Sofa corner", "bathroom": "Bathroom",
+        "arriving": "Arriving", "film": "Film night", "low": "Below", "mid": "In the middle", "high": "Above",
+        "claim": "Your home,<br>for everyone in it.", "for": "for Home Assistant",
+    },
+    "de": {
+        "browser": "de-DE", "corner": "Sofaecke", "bathroom": "Bad",
+        "arriving": "Ankommen", "film": "Filmabend", "low": "Unten", "mid": "In der Mitte", "high": "Oben",
+        "claim": "Euer Zuhause,<br>für alle, die da sind.", "for": "für Home Assistant",
+    },
+}  # fmt: skip
 IPHONE = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
     "Version/26.0 Mobile/15E148 Safari/604.1"
 )
-WIDE, PHONE = (1280, 780), (390, 844)
+WIDE, PHONE, FILM = (1280, 780), (390, 844), (760, 1500)
 
 
 def free_port() -> int:
@@ -81,12 +97,14 @@ def use_environment() -> None:
 class Home:
     """The invented house with TARS in it."""
 
-    def __init__(self, output: Path) -> None:
+    def __init__(self, output: Path, lang: str) -> None:
         import aiohttp
+        import yaml
 
-        self.aiohttp = aiohttp
+        self.aiohttp, self.lang, self.words = aiohttp, lang, WORDS[lang]
+        self.plan = yaml.safe_load(HOUSE.read_text(encoding="utf-8"))
         self.port, bridge = free_port(), free_port()
-        command = [sys.executable, str(RUN), "house", "--lang", "en", "--instance", INSTANCE, "--reset",
+        command = [sys.executable, str(RUN), "house", "--lang", lang, "--instance", INSTANCE, "--reset",
                    "--port", str(self.port), "--bridge-port", str(bridge)]  # fmt: skip
         with output.open("w") as handle:
             self.process = subprocess.Popen(command, cwd=REPO, stdout=handle, stderr=subprocess.STDOUT)
@@ -96,7 +114,8 @@ class Home:
                 self.stop()
                 sys.exit(f"the test home did not start:\n{output.read_text()}")
             time.sleep(0.3)
-        self.login = json.loads((FOLDER / "login.json").read_text())
+        folder = REPO / ".local" / "homes" / f"house-{lang}-{INSTANCE}"
+        self.login = json.loads((folder / "login.json").read_text())
         self.url = self.login["url"]
         self.number = 0
 
@@ -179,23 +198,30 @@ class Guest:
 # --------------------------------------------------------------------------- the story
 
 
+# where the lamps of the living room are, in percent from the left and from above
+PLACES = {
+    "living_spot_1": [30, 9], "living_spot_2": [70, 9], "reading_lamp": [17, 46], "arc_lamp": [80, 40],
+    "sofa_strip": [50, 80], "tv_strip": [90, 78],
+}  # fmt: skip
+
+
 def step(key: str, track: str, at: int, length: int) -> dict:
     return {"id": key, "track": track, "at": at, "len": length, "to": "look"}
 
 
-def moments() -> list[dict]:
+def moments(words: dict[str, str]) -> list[dict]:
     """Two light moments of the living room: one for coming home, one for a film."""
-    groups = [("low", "Below", ["sofa_strip", "tv_strip"]), ("mid", "In the middle", ["reading_lamp", "arc_lamp"]),
-              ("high", "Above", ["living_spot_1", "living_spot_2"])]  # fmt: skip
+    groups = [("low", words["low"], ["sofa_strip", "tv_strip"]), ("mid", words["mid"], ["reading_lamp", "arc_lamp"]),
+              ("high", words["high"], ["living_spot_1", "living_spot_2"])]  # fmt: skip
     tracks = [{"id": key, "name": name, "lamps": lamps} for key, name, lamps in groups]
     lamps = [lamp for _, _, members in groups for lamp in members]
     arriving = {
-        "id": "arriving", "name": "Arriving", "icon": "arrive", "room": "living_room", "plays": "room", "tracks": tracks,
+        "id": "arriving", "name": words["arriving"], "icon": "arrive", "room": "living_room", "plays": "room", "tracks": tracks,
         "on": [step("a1", "low", 0, 900), step("a2", "mid", 500, 1100), step("a3", "high", 1100, 1200)],
         "looks": {"all": {lamp: {"day": 90} for lamp in lamps}},
     }  # fmt: skip
     film = {
-        "id": "film", "name": "Film night", "icon": "film", "room": "living_room", "plays": "button", "tracks": tracks,
+        "id": "film", "name": words["film"], "icon": "film", "room": "living_room", "plays": "button", "tracks": tracks,
         "on": [step("f1", "high", 0, 2000), step("f2", "mid", 1500, 3000), step("f3", "low", 3500, 3500)],
         "looks": {"all": {
             "living_spot_1": {"off": True},
@@ -239,11 +265,19 @@ async def set_up(home: Home) -> None:
         return home.real.get(value, value) if isinstance(value, str) else value
 
     settings = json.loads(SHARED.read_text(encoding="utf-8"))
-    settings["language"], settings["backup"] = "en", False
+    settings["language"], settings["backup"] = home.lang, False
+    names = {place["id"]: place["name"][home.lang] for part in ("floors", "areas") for place in home.plan[part]}
+    for place in settings["floors"] + settings["rooms"]:
+        place["name"] = names[place["id"]]
+    for room in settings["rooms"]:
+        for group in room.get("groups", []):
+            group["name"] = home.words["corner"]
+    for lamp, at in PLACES.items():
+        settings["devices"][lamp]["at"] = at
     settings["house"]["modes"]["guests"] = True
     wanted = {"motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests"}
     settings["features"] = {name: name in wanted for name in settings["features"]} | dict.fromkeys(wanted, True)
-    settings["options"]["choreo"]["moments"] = moments()
+    settings["options"]["choreo"]["moments"] = moments(home.words)
     settings["options"]["guests"] = {"rooms": ["study"], "shared": ["bathroom"], "open": {}, "wifi": ""}
     await home.ask("tars/save", settings=real(settings), revision=0)
 
@@ -257,7 +291,7 @@ async def stage(home: Home) -> None:
     made = await home.ask("tars/guests/invite", room="study", days=2, names=["Kim"], known=[], shared=["bathroom"])
     code = (await home.ask("tars/guests/code", visit=made["visit"]))["url"].partition("#c=")[2]
     home.guest = Guest(home)
-    [person] = (await home.guest.post("connect", code=code, language="en"))["people"]
+    [person] = (await home.guest.post("connect", code=code, language=home.lang))["people"]
     await home.guest.post("connect", code=code, person=person["id"])
     await home.guest.post("do", what="scene", value="cosy")
 
@@ -339,7 +373,7 @@ class Tab:
     async def js(self, expression: str):
         answer = await self.send("Runtime.evaluate", expression=expression, awaitPromise=True, returnByValue=True)
         if "exceptionDetails" in answer:
-            raise RuntimeError(f"in the page: {answer['exceptionDetails'].get('text')} {expression[:80]}")
+            raise RuntimeError(f"in the page: {answer['exceptionDetails'].get('exception', {}).get('description')} {expression[:80]}")
         return answer["result"].get("value")
 
     async def wait(self, expression: str, seconds: float = 40) -> None:
@@ -446,7 +480,7 @@ async def open_panel(chrome: Chrome, home: Home, path: str, size: tuple[int, int
     await tab.size(width, height, phone)
     if phone:
         await tab.send("Emulation.setTouchEmulationEnabled", enabled=True)
-        await tab.send("Emulation.setUserAgentOverride", userAgent=IPHONE, acceptLanguage="en-GB")
+        await tab.send("Emulation.setUserAgentOverride", userAgent=IPHONE, acceptLanguage=home.words["browser"])
     await tab.send("Emulation.setTimezoneOverride", timezoneId=home.zone)
     tokens = {
         "access_token": home.login["token"], "token_type": "Bearer", "refresh_token": "", "expires_in": 864_000,
@@ -456,7 +490,7 @@ async def open_panel(chrome: Chrome, home: Home, path: str, size: tuple[int, int
         "Page.addScriptToEvaluateOnNewDocument",
         source=f"if (location.origin === {json.dumps(home.url)}) {{"
         f"localStorage.setItem('hassTokens', {json.dumps(json.dumps(tokens))});"
-        "localStorage.setItem('selectedLanguage', JSON.stringify('en')); }",
+        f"localStorage.setItem('selectedLanguage', JSON.stringify('{home.lang}')); }}",
     )
     await tab.send("Page.navigate", url=home.url + path)
     await tab.wait(f"window.__all({json.dumps(element)}).length > 0")
@@ -470,19 +504,29 @@ async def open_panel(chrome: Chrome, home: Home, path: str, size: tuple[int, int
     return tab
 
 
-async def take(tab: Tab, name: str, out: Path) -> None:
+async def shot(tab: Tab, clip: dict | None = None):
+    """What the tab shows now, or a part of it."""
     from PIL import Image
 
-    await tab.settle()
-    clip = None
-    if tab.element:
-        x, y, width, height = await tab.js(
-            f"(() => {{ const r = window.__all({json.dumps(tab.element)})[0].getBoundingClientRect();"
-            "return [r.x, r.y, Math.min(r.width, innerWidth - r.x), Math.min(r.height, innerHeight - r.y)]; })()"
-        )
-        clip = {"x": x, "y": y, "width": width, "height": height, "scale": 1}
-    shot = await tab.send("Page.captureScreenshot", format="png", **({"clip": clip} if clip else {}))
-    image = Image.open(io.BytesIO(base64.b64decode(shot["data"]))).convert("RGB")
+    taken = await tab.send("Page.captureScreenshot", format="png", **({"clip": clip | {"scale": 1}} if clip else {}))
+    return Image.open(io.BytesIO(base64.b64decode(taken["data"])))
+
+
+async def around(tab: Tab, *selectors: str) -> dict:
+    """The part of the page that holds the first element of each of these."""
+    # a page that is just being replaced has no size for a moment
+    await tab.wait(f"{json.dumps(selectors)}.every((s) => window.__all(s)[0]?.getBoundingClientRect().width > 0)")
+    x, y, right, bottom = await tab.js(
+        f"(() => {{ const all = {json.dumps(selectors)}.map((s) => window.__all(s)[0].getBoundingClientRect());"
+        "return [Math.min(...all.map((r) => r.x)), Math.min(...all.map((r) => r.y)),"
+        "Math.min(innerWidth, ...[Math.max(...all.map((r) => r.right))]), Math.min(innerHeight, ...[Math.max(...all.map((r) => r.bottom))])]; })()"
+    )
+    return {"x": x, "y": y, "width": right - x, "height": bottom - y}
+
+
+def save(image, out: Path, name: str) -> None:
+    from PIL import Image
+
     for quality, scale in ((90, 1), (84, 1), (76, 1), (68, 1), (80, 0.75), (70, 0.66)):
         sized = image if scale == 1 else image.resize((round(image.width * scale), round(image.height * scale)), Image.LANCZOS)
         data = io.BytesIO()
@@ -492,7 +536,84 @@ async def take(tab: Tab, name: str, out: Path) -> None:
     else:
         raise RuntimeError(f"{name} stays larger than {LARGEST} bytes")
     (out / f"{name}.webp").write_bytes(data.getvalue())
-    print(f"{name}.webp  {sized.width}x{sized.height}  {data.tell() // 1000} kB")
+    print(f"{out.name}/{name}.webp  {sized.width}x{sized.height}  {data.tell() // 1000} kB")
+
+
+async def take(tab: Tab, name: str, out: Path) -> None:
+    await tab.settle()
+    save((await shot(tab, await around(tab, tab.element) if tab.element else None)).convert("RGB"), out, name)
+
+
+async def film(tab: Tab, name: str, out: Path) -> None:
+    """A light moment from its beginning to its end: the picture of the room, and below it the timeline of the editor."""
+    from PIL import Image
+
+    await tab.settle()
+    parts = [await around(tab, "tars-moment-pic"), await around(tab, "tars-moment-line")]
+    top, line = parts
+    whole = {"x": min(top["x"], line["x"]), "y": top["y"], "width": max(top["width"], line["width"])}
+    whole["height"] = line["y"] + line["height"] - top["y"]
+    end = await tab.js("window.__all('tars-moment-pic')[0].length")
+    frames, beat, gap = [], 1000 // FRAMES, 14
+    size = (900, round((top["height"] + gap + line["height"]) * 900 / whole["width"]))
+    for at in range(0, int(end) + beat, beat):
+        await tab.js(f"(async () => {{ const e = window.__all('tars-moment')[0]; e.seek({at}); await e.updateComplete;"
+                     "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()")  # fmt: skip
+        page = (await shot(tab, whole)).convert("RGB")
+        scale = page.width / whole["width"]
+        frame = Image.new("RGB", (page.width, round((top["height"] + gap + line["height"]) * scale)), "#1b1a18")
+        # on this narrow page the fields for the chosen lamps stand in between
+        frame.paste(page.crop((0, 0, page.width, round(top["height"] * scale))), (0, 0))
+        below = page.crop((0, round((line["y"] - top["y"]) * scale), page.width, page.height))
+        frame.paste(below, (0, round((top["height"] + gap) * scale)))
+        frames.append(frame.resize(size, Image.LANCZOS))
+    # a moment to look at the room before it begins and after it has ended
+    times = [1500] + [beat] * (len(frames) - 2) + [3000]
+    for quality in (78, 70, 62, 54):
+        data = io.BytesIO()
+        # every frame whole: soft light shows the edges of patches
+        frames[0].save(data, "WEBP", save_all=True, append_images=frames[1:], duration=times, loop=0, quality=quality,
+                       method=4, kmin=0, kmax=1)  # fmt: skip
+        if data.tell() < LARGEST_FILM:
+            break
+    else:
+        raise RuntimeError(f"{name} stays larger than {LARGEST_FILM} bytes")
+    (out / f"{name}.webp").write_bytes(data.getvalue())
+    print(f"{out.name}/{name}.webp  {size[0]}x{size[1]}  {len(frames)} frames  {data.tell() // 1000} kB")
+
+
+async def together(chrome: Chrome, wide, phone, size: tuple[int, int], words: dict[str, str] | None = None):
+    """The large page and the phone of a guest in one picture. With `words` it is the one for shared links."""
+    tab = await chrome.tab()
+    tab.element = ""
+
+    def data(image) -> str:
+        held = io.BytesIO()
+        image.save(held, "PNG")
+        return f"data:image/png;base64,{base64.b64encode(held.getvalue()).decode()}"
+
+    font = base64.b64encode(FONT.read_bytes()).decode()
+    said = f"<header><b>TARS</b><h1>{words['claim']}</h1><p>{words['for']}</p></header>" if words else ""
+    page = f"""<style>
+      @font-face {{ font-family: G; src: url(data:font/woff2;base64,{font}); font-weight: 100 900; }}
+      * {{ margin: 0; box-sizing: border-box; }} body {{ width: {size[0]}px; height: {size[1]}px; overflow: hidden; position: relative; font-family: G; }}
+      img {{ position: absolute; display: block; }}
+      .wide {{ left: 26px; top: 14px; width: 1150px; border-radius: 22px; box-shadow: 0 0 0 1px #ffffff1f, 0 6px 18px #0000004d; }}
+      .phone {{ right: 30px; bottom: 32px; width: 290px; border-radius: 38px; box-shadow: 0 0 0 7px #0f0e0d, 0 0 0 8px #ffffff33, 0 8px 22px #00000080; }}
+      .share {{ background: radial-gradient(90% 120% at 0 0, #8a5220, transparent 70%), radial-gradient(80% 90% at 0 100%, #7a3a16, transparent 70%), #1c1b19; }}
+      .share .wide {{ left: 560px; top: 92px; width: 980px; }} .share .phone {{ right: 54px; bottom: -78px; width: 262px; }}
+      header {{ position: absolute; left: 64px; top: 0; height: 100%; width: 480px; display: flex; flex-direction: column; justify-content: center; gap: 22px; color: #f6f1ea; }}
+      header b {{ font-weight: 500; font-size: 26px; letter-spacing: .16em; }} h1 {{ font-weight: 500; font-size: 56px; line-height: 1.08; letter-spacing: -.03em; }}
+      header p {{ font-size: 26px; color: #f6f1eab8; }}
+    </style><body class="{'share' if words else ''}">{said}<img class="wide" src="{data(wide)}"><img class="phone" src="{data(phone)}"></body>"""
+    try:
+        await tab.size(*size, False)
+        await tab.send("Emulation.setDefaultBackgroundColorOverride", color={"r": 0, "g": 0, "b": 0, "a": 0})
+        await tab.js(f"document.documentElement.innerHTML = {json.dumps(page)}, true")
+        await tab.js("Promise.all([document.fonts.load('500 20px G'), ...[...document.images].map((i) => i.decode())]).then(() => true)")
+        return await shot(tab)
+    finally:
+        await tab.close()
 
 
 async def panel_picture(chrome, home, out, name, path, size, element="tars-app", before=None) -> None:
@@ -505,31 +626,33 @@ async def panel_picture(chrome, home, out, name, path, size, element="tars-app",
         await tab.close()
 
 
-async def guest_picture(chrome: Chrome, home: Home, out: Path, name: str) -> None:
+async def guest_picture(chrome: Chrome, home: Home, out: Path | None = None, name: str = ""):
     tab = await chrome.tab()
     tab.guest, tab.element = home.guest, ""
     try:
         await tab.size(*PHONE, True)
         await tab.send("Emulation.setTouchEmulationEnabled", enabled=True)
-        await tab.send("Emulation.setUserAgentOverride", userAgent=IPHONE, acceptLanguage="en-GB")
+        await tab.send("Emulation.setUserAgentOverride", userAgent=IPHONE, acceptLanguage=home.words["browser"])
         await tab.send("Emulation.setTimezoneOverride", timezoneId=home.zone)
         await tab.send("Fetch.enable", patterns=[{"urlPattern": f"https://{HOST}/*"}])
         await tab.send("Page.navigate", url=f"https://{HOST}/guest")
         await tab.wait("window.__all('tars-guest').length > 0")
         await tab.settle(3)
-        await take(tab, name, out)
+        if out:
+            await take(tab, name, out)
+        return (await shot(tab)).convert("RGB")
     finally:
         await tab.close()
 
 
-async def shoot(output: Path, out: Path, only: str) -> None:
+async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     def wanted(name: str) -> bool:
         return only in name
 
     began = time.monotonic()
-    home = Home(output)
+    home = Home(output, lang)
     try:
         async with home, Chrome() as chrome:
             await set_up(home)
@@ -544,58 +667,70 @@ async def shoot(output: Path, out: Path, only: str) -> None:
 
                 await panel_picture(chrome, home, out, "setup-rooms", "/tars-settings", WIDE, "tars-panel", looked)
 
-            # right after the start: the last page of the setup asks about the start page
             await home.ask("tars/start")
-            if wanted("start-page"):
-                await panel_picture(chrome, home, out, "start-page", "/tars-settings", WIDE, "tars-panel")
             await home.ask("tars/start_page", on=False)
             await home.ask("tars/place", page="rooms")
 
             await stage(home)
-            if wanted("overview-wide"):
-                await panel_picture(chrome, home, out, "overview-wide", "/tars", WIDE)
+            if wanted("hero") or wanted("share"):
+                tab = await open_panel(chrome, home, "/tars", WIDE, "tars-app")
+                try:
+                    wide = await shot(tab, await around(tab, tab.element))
+                finally:
+                    await tab.close()
+                phone = await guest_picture(chrome, home)
+                if wanted("hero"):
+                    save(await together(chrome, wide, phone, (1280, 800)), out, "hero")
+                if wanted("share"):
+                    # GitHub takes it only by hand, in the settings of the project, and only as JPG or PNG
+                    image = await together(chrome, wide, phone, (1280, 640), home.words)
+                    image.convert("RGB").resize((1280, 640)).save(out / "share.jpg", quality=88, optimize=True)
+                    print(f"{out.name}/share.jpg  1280x640")
             if wanted("overview-phone"):
                 await panel_picture(chrome, home, out, "overview-phone", "/tars", (390, 842))
-            if wanted("room"):
-                await panel_picture(chrome, home, out, "room", "/tars/room/living_room", (1280, 1130))
+            if wanted("room-phone"):
+                await panel_picture(chrome, home, out, "room-phone", "/tars/room/living_room", (390, 842))
             if wanted("climate"):
 
                 async def open_bathroom(tab: Tab) -> None:
-                    await tab.tap("button.row", "Bathroom")
+                    await tab.tap("button.row", home.words["bathroom"])
                     await tab.wait("window.__all('tars-sheet').length > 0")
                     await asyncio.sleep(1.5)
 
                 await panel_picture(chrome, home, out, "climate", "/tars/climate", (1280, 830), "tars-app", open_bathroom)
-            if wanted("light-moments"):
-
-                async def open_editor(tab: Tab) -> None:
+            if wanted("film"):
+                tab = await open_panel(chrome, home, "/tars-settings", WIDE, "tars-panel")
+                try:
+                    await tab.wait("window.__all('tars-settings').length > 0")
                     await tab.js(
                         "window.__all('tars-settings')[0].dispatchEvent("
                         "new CustomEvent('show', {detail: {page: 'moments', moment: 'film'}}))"
                     )
-                    await asyncio.sleep(1.5)
-                    # the editor alone, without the list of topics beside it
-                    tab.element = ".slim > section"
-
-                await panel_picture(chrome, home, out, "light-moments", "/tars-settings", (1360, 668), "tars-panel", open_editor)
+                    await tab.wait("window.__all('tars-moment-line').length > 0")
+                    # narrow enough to be read beside a text
+                    await tab.size(*FILM, False)
+                    await film(tab, "film", out)
+                finally:
+                    await tab.close()
             if wanted("guest-phone"):
                 await guest_picture(chrome, home, out, "guest-phone")
     finally:
         home.stop()
-    print(f"done in {time.monotonic() - began:.0f} s")
+    print(f"{lang} done in {time.monotonic() - began:.0f} s")
 
 
 def record() -> None:
     """Note the pictures in tools/privacy/binaries.txt. Only after somebody has looked at every one of them."""
     lines = [line for line in BINARIES.read_text(encoding="utf-8").splitlines() if "docs/pictures/" not in line]
-    for file in sorted(PICTURES.glob("*.webp")):
-        lines.append(f"{hashlib.sha256(file.read_bytes()).hexdigest()}  docs/pictures/{file.name}")
+    for file in sorted(file for file in PICTURES.rglob("*") if file.suffix in {".webp", ".jpg"}):
+        lines.append(f"{hashlib.sha256(file.read_bytes()).hexdigest()}  docs/pictures/{file.relative_to(PICTURES).as_posix()}")
     BINARIES.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Make the pictures of the README.")
     parser.add_argument("--only", default="", help="only pictures whose name contains this")
+    parser.add_argument("--lang", choices=sorted(WORDS), help="only this language, default: both")
     parser.add_argument("--out", type=Path, default=PICTURES, help="default: docs/pictures")
     parser.add_argument("--record", action="store_true", help="note the pictures for the privacy check, after looking")
     args = parser.parse_args()
@@ -605,8 +740,10 @@ def main() -> None:
     use_environment()
     if not (REPO / "custom_components" / "tars" / "www" / "tars.js").is_file():
         sys.exit("the interface is not built: run `npm ci && npm run build` in frontend/")
-    with tempfile.TemporaryDirectory(prefix="tars-pictures-") as folder:
-        asyncio.run(shoot(Path(folder) / "home.out", args.out.resolve(), args.only))
+    for lang in [args.lang] if args.lang else WORDS:
+        with tempfile.TemporaryDirectory(prefix="tars-pictures-") as folder:
+            out = args.out.resolve() if lang == "en" else args.out.resolve() / lang
+            asyncio.run(shoot(Path(folder) / "home.out", out, args.only, lang))
     if args.out.resolve() == PICTURES:
         print("Look at every picture, then: python3 tools/pictures/shoot.py --record")
 
