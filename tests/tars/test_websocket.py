@@ -37,7 +37,7 @@ VALID: dict[str, dict[str, Any]] = {
     "tars/ai/open": {},
     "tars/ai/close": {},
     "tars/proposal/paste": {"text": '{"tars": 1}'},
-    "tars/proposal/accept": {"proposal": "demo", "revision": 1, "parts": ["day"]},
+    "tars/proposal/accept": {"proposal": "demo", "revision": 1, "parts": ["day"], "seal": "0" * 64},
     "tars/proposal/decline": {},
 }
 

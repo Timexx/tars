@@ -29,6 +29,8 @@ LONGEST_NAME = 24
 SECRET_LENGTH = 43  # secrets.token_urlsafe(32)
 # letters and signs that show nothing, although Unicode does not call them invisible
 BLANK = {0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0, *range(0x180B, 0x1810), *range(0xFE00, 0xFE10)}
+# the other variation selectors: a whole hidden text can stand in them
+BLANK |= {*range(0xE0100, 0xE01F0)}
 
 
 class Refused(Exception):

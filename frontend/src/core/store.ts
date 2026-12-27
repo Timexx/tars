@@ -25,7 +25,8 @@ export class Store extends EventTarget {
   /** the way in for an AI */
   ai: Entrance = { entrance: "unavailable", ours: false };
   constructor(
-    readonly inv: Inventory,
+    /** what Home Assistant has. It can change while the page is open, see `knows` */
+    public inv: Inventory,
     public s: Settings,
     public place: Place,
     private readonly save: (s: Settings, place: Place, label: string) => void = () => {},
@@ -63,6 +64,12 @@ export class Store extends EventTarget {
     this.past = [...this.past.slice(-19), { s: this.s, label }]; this.undone = "";
     this.s = s;
     this.dispatchEvent(new CustomEvent("change", { detail: label }));
+  }
+  /** What there is in Home Assistant by now, such as a new lamp. Everything that draws from it draws again. */
+  knows(inv: Inventory) {
+    if (JSON.stringify(inv) === JSON.stringify(this.inv)) return;
+    this.inv = inv;
+    this.dispatchEvent(new CustomEvent("change", { detail: "" }));
   }
   /** News about an AI. */
   hears(proposal: Proposal | null | undefined, ai: Entrance = this.ai) {

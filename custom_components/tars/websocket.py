@@ -30,6 +30,7 @@ NOT_SAVED = "not_saved"
 PAGE = vol.All(str, vol.Match(r"^[a-z]{2,20}(:[a-z]{2,20})?\Z"))
 PROPOSAL = vol.All(str, vol.Length(min=1, max=40))
 PARTS = vol.All([vol.In(proposal.PARTS)], vol.Length(min=1, max=len(proposal.PARTS)))
+SEAL = vol.All(str, vol.Match(r"^[0-9a-f]{64}\Z"))
 LAMPS = vol.All([vol.All(str, vol.Length(min=1, max=255))], vol.Length(max=500))
 
 
@@ -60,9 +61,9 @@ def _saved(tars: Tars) -> dict[str, Any]:
 async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Everything the panel needs to begin."""
     tars = _tars(hass)
-    inventory = async_inventory(hass)
-    inventory |= await tars.others.async_look(inventory)
-    connection.send_result(msg["id"], {"inventory": inventory, **_saved(tars)})
+    others = await tars.others.async_look(async_inventory(hass))
+    # looking took a while: the devices have to be those the proposal speaks of
+    connection.send_result(msg["id"], {"inventory": async_inventory(hass) | others, **_saved(tars)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "tars/subscribe"})
@@ -272,6 +273,7 @@ def ws_proposal_paste(hass: HomeAssistant, connection: websocket_api.ActiveConne
         vol.Required("proposal"): PROPOSAL,
         vol.Required("revision"): int,
         vol.Required("parts"): PARTS,
+        vol.Required("seal"): SEAL,
     }
 )
 @websocket_api.require_admin
@@ -279,10 +281,10 @@ def ws_proposal_paste(hass: HomeAssistant, connection: websocket_api.ActiveConne
 async def ws_proposal_accept(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """The yes of a person to exactly the proposal they have seen. An AI can't give it."""
+    """The yes of a person to exactly the result they have seen. An AI can't give it."""
     tars = _tars(hass)
     try:
-        await tars.ai.async_accept(msg["proposal"], msg["revision"], msg["parts"])
+        await tars.ai.async_accept(msg["proposal"], msg["revision"], msg["parts"], msg["seal"])
     except NothingWaiting:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No proposal is waiting")
         return

@@ -1,6 +1,6 @@
 // Design preview: the real assistant and settings with a played Home Assistant around them.
 import type { Paired } from "../src/core/bridge";
-import { playAi, proposed } from "./ai";
+import { playAi, proposed, spare } from "./ai";
 import "@fontsource-variable/geist/wght.css";
 import { LitElement, css, html, nothing } from "lit";
 import { fitting } from "../src/core/compose";
@@ -110,7 +110,7 @@ class Preview extends LitElement {
     this.begin(home, q.get("view") === "settings" ? "settings" : "home"); if (q.has("trouble")) this.enter(true);
     // &page=moments&moment=arrive_living_room opens a page of the settings
     // &proposal: an AI has suggested something already
-    if (q.has("proposal")) this.store.hears(proposed(this.store, "mcp", this.lang));
+    if (q.has("proposal")) { spare(this.store.s); this.store.hears(proposed(this.store, "mcp", this.lang)); }
     const page = q.get("page");
     if (page) void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page, moment: q.get("moment") ?? "" } })));
   }

@@ -11,6 +11,7 @@ export interface Connection {
   removeEventListener(event: "ready", callback: () => void): void;
 }
 interface Saved { revision: number; settings: Settings | null; place: Place; others?: Record<string, Standing>; start_page?: Front | null; proposal?: Proposal | null; ai?: Entrance }
+type All = Saved & { inventory: Inventory };
 export type News = "elsewhere" | "conflict" | "refused" | "offline" | "disk" | "saved";
 
 export class Sync {
@@ -22,10 +23,13 @@ export class Sync {
   private busy = false;
   private again = false;
   private stop?: () => Promise<void>;
+  /** the last news with a proposal that is not shown yet, because the devices it speaks of are still on their way */
+  private waits?: Saved;
+  private looking = false;
   constructor(private readonly link: Connection, private readonly tell: (news: News) => void) {}
 
   async open(language: Lang): Promise<Store> {
-    const all = await this.link.sendMessagePromise<Saved & { inventory: Inventory }>({ type: "tars/get" });
+    const all = await this.all();
     this.revision = all.revision; this.known = all.settings ? JSON.stringify(all.settings) : ""; this.page = JSON.stringify([all.place.page, all.place.way]);
     this.store = new Store(all.inventory, all.settings ?? suggest(all.inventory, language), all.place, (_s, _p, label) => { this.label = label; void this.push(); });
     this.store.stand(all.others ?? {});
@@ -35,7 +39,9 @@ export class Sync {
     return this.store;
   }
   close() { this.link.removeEventListener("ready", this.retry); void this.stop?.().catch(() => {}); }
-  private retry = () => { void this.push(); };
+  /** The connection is back. What came in the meantime was told to nobody here. */
+  private retry = () => { void this.push().then(() => this.look()); };
+  private all() { return this.link.sendMessagePromise<All>({ type: "tars/get" }); }
   private get unsaved() { return JSON.stringify(this.store.s) !== this.known; }
 
   /** One after the other, always with the latest state. What is typed quickly is sent together. */
@@ -63,20 +69,24 @@ export class Sync {
   }
   /** Everything as Home Assistant has it. */
   private async take() {
-    const all = await this.link.sendMessagePromise<Saved & { inventory: Inventory }>({ type: "tars/get" });
-    this.revision = all.revision;
-    this.store.hears(all.proposal, all.ai);
+    const all = await this.all();
+    this.revision = all.revision; this.waits = undefined;
+    this.store.knows(all.inventory); this.store.hears(all.proposal, all.ai);
     if (all.settings) { this.known = JSON.stringify(all.settings); this.store.adopt(all.settings); }
   }
-  /** Somebody said yes to a proposal they have looked at. "changed": it is not the one they saw any more, or the settings are others. */
-  async accept(proposal: string, parts: Part[], label: string): Promise<"ok" | "changed" | "failed"> {
+  /** Somebody said yes to a proposal they have looked at. `seal` names the result they saw, a newer one is never taken by itself.
+   *  "changed": it is not the one they saw any more, or the settings are others. */
+  async accept(proposal: string, parts: Part[], seal: string, label: string): Promise<"ok" | "changed" | "failed"> {
+    const seen = this.store.s;
     if (!(await this.settled())) return "failed";
+    // while this device was still saving, somebody else was faster: their settings are shown now, and nobody has said yes to those
+    if (this.store.s !== seen) return "changed";
     this.busy = true;
     try {
-      await this.link.sendMessagePromise({ type: "tars/proposal/accept", proposal, revision: this.revision, parts });
-      const all = await this.link.sendMessagePromise<Saved>({ type: "tars/get" });
-      this.revision = all.revision; this.known = JSON.stringify(all.settings);
-      this.store.hears(all.proposal, all.ai); this.store.accepted(all.settings!, label);
+      await this.link.sendMessagePromise({ type: "tars/proposal/accept", proposal, revision: this.revision, parts, seal });
+      const all = await this.all();
+      this.revision = all.revision; this.known = JSON.stringify(all.settings); this.waits = undefined;
+      this.store.knows(all.inventory); this.store.hears(all.proposal, all.ai); this.store.accepted(all.settings!, label);
       return "ok";
     } catch (error) {
       if (!["conflict", "not_found", "invalid_settings"].includes((error as { code?: string })?.code ?? "")) return "failed";
@@ -87,11 +97,29 @@ export class Sync {
   /** Another device saved, or this one: then there is nothing to do. */
   private hear(e: Saved) {
     this.store.stand(e.others ?? {});
-    this.store.opens(e.start_page); this.store.hears(e.proposal, e.ai);
+    this.store.opens(e.start_page);
+    // it may speak of devices this page has never heard of, and it belongs to the settings it comes with
+    if (e.proposal && JSON.stringify(e.proposal) !== JSON.stringify(this.store.proposal)) { this.store.hears(this.store.proposal, e.ai); this.waits = e; void this.look(); return; }
+    this.waits = undefined;
+    this.store.hears(e.proposal, e.ai); this.follow(e);
+  }
+  /** Fetches the devices, and shows them together with the proposal and its settings. As long as that fails, nothing of the proposal is shown. */
+  private async look() {
+    if (this.looking) return; // the answer that is on its way is newer than any news before it
+    this.looking = true;
+    try {
+      const all = await this.all();
+      this.waits = undefined;
+      this.store.knows(all.inventory); this.store.hears(all.proposal, all.ai); this.follow(all);
+    } catch { if (this.waits) { this.store.hears(null); this.follow(this.waits); } } finally { this.looking = false; }
+  }
+  /** The settings of somebody else. */
+  private follow(e: Saved) {
     if (e.revision <= this.revision || !e.settings) return;
-    const text = JSON.stringify(e.settings);
-    if (this.busy || text === JSON.stringify(this.store.s) || this.unsaved) return; // our own echo, or our save will find out
+    if (this.busy || this.unsaved) return; // our own echo, or our save will find out
+    const text = JSON.stringify(e.settings), same = text === this.known;
     this.revision = e.revision; this.known = text;
+    if (same) return;
     this.store.adopt(e.settings);
     this.tell("elsewhere");
   }

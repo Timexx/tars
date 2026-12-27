@@ -60,7 +60,7 @@ export class TarsPanel extends LitElement {
       open: async () => (await this.sync!.settled()) && this.asks({ type: "tars/ai/open" }),
       close: () => this.asks({ type: "tars/ai/close" }),
       paste: async (text) => { await this.sync!.settled(); return this.hass!.connection.sendMessagePromise({ type: "tars/proposal/paste", text }); },
-      accept: (proposal, parts, label) => this.sync!.accept(proposal, parts, label),
+      accept: (proposal, parts, seal, label) => this.sync!.accept(proposal, parts, seal, label),
       decline: (proposal) => this.asks({ type: "tars/proposal/decline", proposal }),
     },
     pairBridge: (left) => pair(this.hass!.connection, left),

@@ -186,7 +186,7 @@ def test_visitors_get_nothing(home):
         {"type": "tars/start"}, {"type": "tars/replace", "found": "automation.x"}, {"type": "tars/test_message"}, {"type": "tars/blink", "devices": ["light.x"]},
         {"type": "tars/ai", "copy": True}, {"type": "tars/ai/open"}, {"type": "tars/ai/close"},
         {"type": "tars/proposal/paste", "text": '{"tars": 1}'}, {"type": "tars/proposal/decline"},
-        {"type": "tars/proposal/accept", "proposal": "x", "revision": 0, "parts": ["day"]},
+        {"type": "tars/proposal/accept", "proposal": "x", "revision": 0, "parts": ["day"], "seal": "0" * 64},
     ]  # fmt: skip
     assert home.ask(*commands, visitor=True) == ["unauthorized"] * len(commands)
     assert not {"tars", "tars-settings"} & set(home.ask({"type": "get_panels"}, visitor=True)[0])
@@ -470,6 +470,7 @@ def test_an_ai_can_only_propose(home):
     assert (waiting["proposal"]["way"], waiting["proposal"]["parts"]) == ("mcp", ["day"])
 
     yes = {"type": "tars/proposal/accept", "proposal": waiting["proposal"]["id"], "parts": ["day"]}
+    yes["seal"] = waiting["proposal"]["seal"]
     assert home.ask(yes | {"revision": before["revision"]})[0]["revision"] == before["revision"] + 1
     assert home.ask({"type": "tars/get"})[0]["settings"]["messages"]["quiet"]["from"] == 21 * 60 + 15
     back = home.ask({"type": "tars/undo", "revision": before["revision"] + 1})[0]

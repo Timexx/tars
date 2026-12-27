@@ -19,12 +19,14 @@ from homeassistant.components import mcp_server
 from homeassistant.components.mcp_server.server import _format_tool
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryDisabler
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from house import House
 from test_websocket import Panel
 
 from custom_components import tars as integration
 from custom_components.tars import ai, websocket
+from custom_components.tars import proposal as proposals
 from custom_components.tars.runtime import Tars
 
 PRIVATE = re.compile(r"(?i)\brobin|\bsam\b|mobile_app|gartenhaus|person\.|hue_?paired|notify\.|secret")
@@ -294,6 +296,13 @@ async def paste(panel: Panel, **fields: Any) -> dict[str, Any]:
     return await panel.ask("tars/proposal/paste", text=text)
 
 
+def yes(shown: dict[str, Any], revision: int, *parts: str) -> dict[str, Any]:
+    """What the page sends when somebody accepts these parts, or all of them, of what it shows."""
+    every = [shown, *shown["fewer"]]
+    result = next(x for x in every if x["parts"] == list(parts or shown["parts"]))
+    return {"proposal": shown["id"], "revision": revision, "parts": result["parts"], "seal": result["seal"]}
+
+
 async def test_paste_look_and_accept(house: House, panel: Panel, flat: Tars) -> None:
     await panel.ask("tars/subscribe")
     assert (await panel.ask("tars/get"))["proposal"] is None
@@ -307,7 +316,7 @@ async def test_paste_look_and_accept(house: House, panel: Panel, flat: Tars) -> 
     assert panel.events[-1]["proposal"]["id"] == shown["id"]
 
     revision = flat.store.revision
-    accept = {"proposal": shown["id"], "revision": revision, "parts": ["rooms", "day", "features"]}
+    accept = yes(shown, revision)
     assert await panel.ask("tars/proposal/accept", **accept) == {
         "revision": revision + 1, "undo": "Proposal of your AI accepted",
     }  # fmt: skip
@@ -325,7 +334,7 @@ async def test_accept_only_a_part(house: House, panel: Panel, flat: Tars) -> Non
     shown = (await panel.ask("tars/get"))["proposal"]
     assert shown["parts"] == ["rooms", "day"]
     before = flat.store.settings
-    await panel.ask("tars/proposal/accept", proposal=shown["id"], revision=flat.store.revision, parts=["day"])
+    await panel.ask("tars/proposal/accept", **yes(shown, flat.store.revision, "day"))
     assert flat.store.settings["rooms"] == before["rooms"]
     assert flat.store.settings["messages"]["quiet"]["from"] == 1260
     assert flat.ai.home(flat.store.settings)["last_proposal"]["parts"] == ["day"]
@@ -334,50 +343,138 @@ async def test_accept_only_a_part(house: House, panel: Panel, flat: Tars) -> Non
 @pytest.mark.parametrize("parts", [[], ["others"], "day", ["day", "day", "day", "day"]])
 async def test_parts_are_those_of_the_page(panel: Panel, flat: Tars, parts: Any) -> None:
     await paste(panel, modes={"party": False})
-    answer = await panel.ask(
-        "tars/proposal/accept", proposal=flat.ai.waiting["id"], revision=flat.store.revision, parts=parts
+    accept = yes(flat.ai.proposal_view(), flat.store.revision) | {"parts": parts}
+    assert await panel.ask("tars/proposal/accept", **accept) == "invalid_format" and flat.ai.waiting
+
+
+@pytest.mark.parametrize("seal", [None, "", "x" * 64, 5])
+async def test_no_yes_without_a_seal(panel: Panel, flat: Tars, seal: Any) -> None:
+    await paste(panel, modes={"party": False})
+    accept = yes(flat.ai.proposal_view(), flat.store.revision) | {"seal": seal}
+    if seal is None:
+        del accept["seal"]
+    assert await panel.ask("tars/proposal/accept", **accept) == "invalid_format" and flat.ai.waiting
+
+
+async def test_every_choice_is_told_and_saved_as_told(house: House, panel: Panel, flat: Tars) -> None:
+    changes = {
+        "rooms": [{"name": "Office", "devices": [house.ids["desk"]]}],
+        "quiet": {"from": "21:00"},
+        "features": {"motion": {"minutes": 9}},
+    }
+    before = flat.store.settings
+    await paste(panel, **changes)
+    shown = (await panel.ask("tars/get"))["proposal"]
+    assert shown["parts"] == ["rooms", "day", "features"]
+    assert sorted(x["parts"] for x in shown["fewer"]) == sorted(
+        [["rooms"], ["day"], ["features"], ["rooms", "day"], ["rooms", "features"], ["day", "features"]]
     )
-    assert answer == "invalid_format" and flat.ai.waiting
+    results = [shown, *shown["fewer"]]
+    assert len({x["seal"] for x in results}) == 7
+    # the seal of one choice is no yes to another
+    wrong = yes(shown, flat.store.revision, "day") | {"parts": ["rooms", "day"]}
+    assert await panel.ask("tars/proposal/accept", **wrong) == "conflict"
+    for each in results:
+        await flat.store.async_save(before, flat.store.revision)
+        await paste(panel, **changes)
+        now = flat.ai.proposal_view()
+        answer = await panel.ask("tars/proposal/accept", **yes(now, flat.store.revision, *each["parts"]))
+        assert answer["revision"] == flat.store.revision
+        assert flat.store.settings == each["settings"]
+        assert ai.seal(flat.store.settings) == each["seal"]
+
+
+async def test_what_changes_nothing_shows_the_present_state(panel: Panel, flat: Tars) -> None:
+    await paste(panel, modes={"party": True})
+    shown = flat.ai.proposal_view()
+    assert (shown["settings"], shown["parts"], shown["fewer"]) == (flat.store.settings, [], [])
+
+
+async def test_yes_only_to_the_result_that_was_seen(
+    hass: HomeAssistant, house: House, panel: Panel, flat: Tars
+) -> None:
+    """A device that was missing comes back in between, and the same proposal leads to something else."""
+    lamp, registry = house.ids["shelf"], er.async_get(hass)
+    registry.async_update_entity(house.entity("shelf"), disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+    # the AI reads the home without the lamp, and gives the same rooms back with one more
+    rooms = flat.ai.home(flat.store.settings)["now"]["rooms"]
+    await paste(panel, rooms=[*rooms, {"name": "Nook", "devices": []}])
+    seen, before = await panel.ask("tars/get"), flat.store.settings
+    assert seen["proposal"]["settings"]["devices"][lamp]["room"] == "living_room"
+
+    registry.async_update_entity(house.entity("shelf"), disabled_by=None)
+    hass.states.async_set(house.entity("shelf"), "on", {"supported_color_modes": ["brightness"]})
+    await hass.async_block_till_done()
+    assert await panel.ask("tars/proposal/accept", **yes(seen["proposal"], seen["revision"])) == "conflict"
+    assert flat.store.settings == before and flat.ai.waiting
+
+    # the page looks again: now it is told, together with the device
+    seen = await panel.ask("tars/get")
+    assert lamp in [device["id"] for device in seen["inventory"]["devices"]]
+    assert "room" not in seen["proposal"]["settings"]["devices"][lamp]
+    assert (await panel.ask("tars/proposal/accept", **yes(seen["proposal"], seen["revision"])))["revision"]
+    assert flat.store.settings == seen["proposal"]["settings"]
+
+
+async def test_other_news_do_not_work_it_out_again(
+    house: House, panel: Panel, flat: Tars, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worked: list[int] = []
+    ways = proposals.ways
+    monkeypatch.setattr(proposals, "ways", lambda *given: worked.append(1) or ways(*given))
+    await panel.ask("tars/subscribe")
+    await paste(panel, modes={"party": False})
+    first = flat.ai.proposal_view()
+    for _ in range(3):
+        await flat.store.async_set_place({"page": "rooms", "done": True})
+    assert len(panel.events) >= 4 and len(worked) == 1 and flat.ai.proposal_view() == first
+    # other settings, other devices, another proposal: each once
+    await house.save()
+    flat.ai.proposal_view()
+    assert len(worked) == 2
+    house.lamp("new", "study")
+    flat.ai.proposal_view()
+    assert len(worked) == 3
+    await paste(panel, modes={"party": False})
+    assert flat.ai.proposal_view()["id"] != first["id"] and len(worked) == 4
 
 
 async def test_yes_only_to_what_has_been_seen(house: House, panel: Panel, flat: Tars) -> None:
     await paste(panel, modes={"party": False})
-    seen = flat.ai.waiting["id"]
+    seen = flat.ai.proposal_view()
     await paste(panel, modes={"away": False})
-    everything = ["rooms", "day", "features"]
     # another proposal has come
-    assert (
-        await panel.ask("tars/proposal/accept", proposal=seen, revision=flat.store.revision, parts=everything)
-        == "conflict"
-    )
-    assert await panel.ask("tars/proposal/decline", proposal=seen) == "conflict"
-    seen = flat.ai.waiting["id"]
+    assert await panel.ask("tars/proposal/accept", **yes(seen, flat.store.revision)) == "conflict"
+    assert await panel.ask("tars/proposal/decline", proposal=seen["id"]) == "conflict"
+    seen = flat.ai.proposal_view()
     # the settings have changed
     old = flat.store.revision
     await house.save()
-    assert await panel.ask("tars/proposal/accept", proposal=seen, revision=old, parts=everything) == "conflict"
-    assert flat.ai.waiting["id"] == seen and flat.store.settings["house"]["modes"]["away"] is True
+    assert await panel.ask("tars/proposal/accept", **yes(seen, old)) == "conflict"
+    assert flat.ai.waiting["id"] == seen["id"] and flat.store.settings["house"]["modes"]["away"] is True
 
 
 async def test_it_goes_onto_the_settings_as_they_are_then(house: House, panel: Panel, flat: Tars) -> None:
     await paste(panel, modes={"party": False})
     house.settings["house"]["hold"] = "hour"
     await house.save()
-    await panel.ask("tars/proposal/accept", proposal=flat.ai.waiting["id"], revision=flat.store.revision, parts=["day"])
+    await panel.ask("tars/proposal/accept", **yes(flat.ai.proposal_view(), flat.store.revision))
     house_now = flat.store.settings["house"]
     assert house_now["hold"] == "hour" and house_now["modes"]["party"] is False
 
 
 async def test_a_proposal_that_does_not_fit_any_more(house: House, panel: Panel, flat: Tars) -> None:
     await paste(panel, features={"climate": {"rooms": ["Study"]}})
+    seen = flat.ai.proposal_view()
     for room in house.settings["rooms"]:
         if room["id"] == "study":
             room["name"] = "Office"
     await house.save()
     shown = (await panel.ask("tars/get"))["proposal"]
-    assert (shown["settings"], shown["parts"]) == (None, [])
+    assert (shown["settings"], shown["parts"], shown["seal"], shown["fewer"]) == (None, [], None, [])
     revision = flat.store.revision
-    answer = await panel.ask("tars/proposal/accept", proposal=shown["id"], revision=revision, parts=["features"])
+    answer = await panel.ask("tars/proposal/accept", **yes(seen, revision))
     assert answer == "invalid_settings" and flat.store.revision == revision and flat.ai.waiting
 
 

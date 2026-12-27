@@ -2,15 +2,15 @@
 // one block for each part, and nothing happens before a person says yes. `next` tells that they did.
 import { LitElement, css, html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
-import { DAY_START, PHASES, clock, nameOf, type DayPlan, type Device, type Phase, type Room } from "../core/model";
+import { DAY_START, PHASES, clock, nameOf, type DayPlan, type Device, type Phase, type Room, type Settings } from "../core/model";
 import { Follow } from "../core/follow";
 import { PHASE_COLOR, xOf } from "../core/ribbon";
-import { review, shows, type FeatureChange, type OptionChange, type Part, type Proposal, type Review } from "../core/review";
+import { PARTS, leads, moves, review, shows, type FeatureChange, type OptionChange, type Part, type Proposal, type Review } from "../core/review";
 import type { Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
 import { copyText } from "../ui/copy";
 import { icon, roomIcon, type IconName } from "../ui/icons";
-import { haptic } from "../ui/motion";
+import { Glide, haptic } from "../ui/motion";
 import { style } from "../ui/style";
 
 /** What only Home Assistant can do. The preview plays it. */
@@ -22,7 +22,8 @@ export interface AiActions {
   open(): Promise<boolean>;
   close(): Promise<boolean>;
   paste(text: string): Promise<{ ok: boolean; readable: boolean; problems: string[] }>;
-  accept(proposal: string, parts: Part[], label: string): Promise<"ok" | "changed" | "failed">;
+  /** `seal`: the result the person saw when they said yes */
+  accept(proposal: string, parts: Part[], seal: string, label: string): Promise<"ok" | "changed" | "failed">;
   decline(proposal: string): Promise<boolean>;
 }
 
@@ -44,7 +45,13 @@ export class TarsAi extends LitElement {
   private _off = new Set<Part>();
   private _done = false;
   private shown?: Proposal;
+  /** what the whole proposal changes */
   private changes?: Review;
+  /** the settings that are being drawn: names are those of this result */
+  private drawn?: Settings;
+  /** what the last choice changed along with it. It stays while the card closes */
+  private along: unknown;
+  private glide = new Glide(this);
   private timer = 0;
   protected follow = new Follow(this, () => this.store, () => this.requestUpdate());
   private get t(): Say { return say(this.store.s.language); }
@@ -56,11 +63,12 @@ export class TarsAi extends LitElement {
     // what is being answered stays in sight until the answer has arrived
     if (this._busy !== "yes" && this._busy !== "no") {
       const next = this.store.proposal;
-      if (next?.id !== this.shown?.id) { if (next && this.shown) this._told = { key: "review.newer", calm: true }; else if (next) this._told = undefined; this._off = new Set(); if (next) { this._done = false; this._wrong = undefined; } }
+      if (next?.id !== this.shown?.id) { if (next && this.shown) this._told = { key: "review.newer", calm: true }; else if (next) this._told = undefined; this._off = new Set(); this.along = undefined; if (next) { this._done = false; this._wrong = undefined; } }
       this.shown = next;
     }
     const s = this.shown?.settings;
     this.changes = s ? review(this.store.inv, this.store.s, s) : undefined;
+    this.glide.expect([...this._off]); // a block that goes on or off may get another height
     const way = this.view; if ((way === "open" || way === "copy") && !this._text[way]) void this.fetch(way);
   }
   private get view(): "done" | "review" | "copy" | "open" | "ask" {
@@ -151,17 +159,17 @@ export class TarsAi extends LitElement {
 
   /** A device by its name: the one it gets, the one it has, or none if it is missing right now. */
   private named(id: string) {
-    const d = this.store.inv.devices.find((x) => x.id === id), after = this.shown?.settings;
+    const d = this.store.inv.devices.find((x) => x.id === id), after = this.drawn;
     return d ? nameOf(after ?? this.store.s, d) : (after?.devices[id]?.name ?? this.store.s.devices[id]?.name ?? this.t("review.missing"));
   }
   /** Two lamps can have the same name. In a list without rooms it then says which one is meant. */
   private exact(id: string) {
-    const name = this.named(id), twin = this.store.inv.devices.some((d) => d.id !== id && this.named(d.id) === name), room = twin && (this.room(this.shown?.settings?.devices[id]?.room) ?? this.room(this.store.s.devices[id]?.room));
+    const name = this.named(id), twin = this.store.inv.devices.some((d) => d.id !== id && this.named(d.id) === name), room = twin && (this.room(this.drawn?.devices[id]?.room) ?? this.room(this.store.s.devices[id]?.room));
     return room ? this.t("review.in", name, room) : name;
   }
-  private room(id?: string) { return (this.shown?.settings?.rooms.find((r) => r.id === id) ?? this.store.s.rooms.find((r) => r.id === id))?.name; }
+  private room(id?: string) { return (this.drawn?.rooms.find((r) => r.id === id) ?? this.store.s.rooms.find((r) => r.id === id))?.name; }
   private pic(id: string, size = 16) {
-    const d = this.store.inv.devices.find((x) => x.id === id) as Device | undefined, lamp = this.shown?.settings?.devices[id]?.lamp;
+    const d = this.store.inv.devices.find((x) => x.id === id) as Device | undefined, lamp = this.drawn?.devices[id]?.lamp;
     return icon(!d ? "bulb" : d.kind === "light" && d.can === "gradient" ? "strip" : d.kind === "plug" && lamp ? "bulb" : (d.kind as IconName), size);
   }
   private chip(id: string, sub = "", how: "" | "in" | "out" = "") { return html`<span class="dev ${how}">${this.pic(id)}<span>${this.named(id)}${sub ? html`<small>${sub}</small>` : nothing}</span></span>`; }
@@ -170,10 +178,10 @@ export class TarsAi extends LitElement {
   private rooms({ rooms: r }: Review) {
     const t = this.t, floor = (id?: string) => this.store.s.floors.find((f) => f.id === id)?.name ?? "";
     const card = (room: Room, tag: Key | "", body: unknown, sub = "", how = "") => html`<div class="room ${how}"><h3>${roomIcon(room.icon, 18)}<b>${room.name}</b>${tag ? html`<span class="pill ${how === "gone" ? "amber" : "warm"}">${t(tag)}</span>` : nothing}</h3>${body}${sub ? html`<p class="note">${sub}</p>` : nothing}</div>`;
-    return html`${r.changed.length + r.gone.length ? html`<div class="cards">${r.changed.map((c) => card(c.room, c.fresh ? "review.new" : c.was ? "review.renamed" : "", c.came.length ? html`<div class="devs">${c.came.map((d) => this.chip(d.id, d.from ? t("review.from", this.store.s.rooms.find((x) => x.id === d.from)?.name ?? "") : t("review.loose"), "in"))}</div>` : nothing, [c.was ? t("review.was", c.was) : "", c.floor ? floor(c.floor) : "", c.stay ? t(c.stay === 1 ? "review.stay.1" : "review.stay", c.stay) : ""].filter(Boolean).join(" · ")))}
+    return html`${r.changed.length + r.gone.length ? html`<div class="cards">${r.changed.map((c) => card(c.room, c.fresh ? "review.new" : c.was ? "review.renamed" : "", c.came.length ? html`<div class="devs">${c.came.map((d) => this.chip(d.id, d.from ? t("review.from", this.room(d.from) ?? "") : t("review.loose"), "in"))}</div>` : nothing, [c.was ? t("review.was", c.was) : "", c.floor ? floor(c.floor) : "", c.stay ? t(c.stay === 1 ? "review.stay.1" : "review.stay", c.stay) : ""].filter(Boolean).join(" · ")))}
         ${r.gone.map((x) => card(x, "review.gone", nothing, "", "gone"))}</div>` : nothing}
       ${r.guests.length ? html`<p class="hint">${icon("group")}<span>${t("review.guests", listed(r.guests.map((d) => this.exact(d)), this.store.s.language))}</span></p>` : nothing}
-      ${r.homeless.length ? this.line(t("review.homeless"), r.homeless.map((d) => this.chip(d.id, d.from ? t("review.from", this.store.s.rooms.find((x) => x.id === d.from)?.name ?? "") : "", "out"))) : nothing}
+      ${r.homeless.length ? this.line(t("review.homeless"), r.homeless.map((d) => this.chip(d.id, d.from ? t("review.from", this.room(d.from) ?? "") : "", "out"))) : nothing}
       ${r.names.length ? this.line(t("review.names"), r.names.map((n) => { const d = this.store.inv.devices.find((x) => x.id === n.id); return html`<span class="dev in">${this.pic(n.id)}<span>${n.is ?? d?.name ?? ""}<small>${t("review.was", n.was ?? d?.name ?? "")}</small></span></span>`; })) : nothing}
       ${([["lamps", ""], ["sockets", ""], ["hidden", "out"], ["shown", "in"]] as const).map(([k, how]) => (r[k].length ? this.line(t(`review.${k}`), r[k].map((d) => this.chip(d, "", how))) : nothing))}
       ${r.order ? html`<p class="note">${t("review.order")}</p>` : nothing}`;
@@ -184,7 +192,7 @@ export class TarsAi extends LitElement {
     return html`<div class="band ${on ? "is" : ""}" aria-hidden="true"><small>${label}</small><span>${colours.map((c, i) => html`<i style="flex:${Math.max(0, xOf(ends[i + 1]) - xOf(ends[i])).toFixed(4)};background:${c}"></i>`)}</span></div>`;
   }
   private day({ day: d }: Review) {
-    const t = this.t, a = this.store.s.house, b = this.shown!.settings!.house, lang = this.store.s.language;
+    const t = this.t, a = this.store.s.house, b = this.drawn!.house, lang = this.store.s.language;
     const weekday = (n: number) => new Intl.DateTimeFormat(lang, { weekday: "short", timeZone: "UTC" }).format(Date.UTC(2024, 0, 1 + n)), days = (l: number[]) => (l.length ? [...l].sort((x, y) => x - y).map(weekday).join(", ") : t("review.none"));
     const turn = (was: unknown, is: unknown) => html`<span class="turn"><s>${was}</s>${icon("chevron", 14)}<b class="num">${is}</b></span>`;
     return html`${d.plans.map((p) => { const k = p.kind === "free" ? "free" : "work"; return html`<div class="plan"><h3>${t(p.kind === "all" ? "review.alldays" : `house.${k}`)}</h3>${this.band(a.plan[k], a.skip[k], t("review.before"))}${this.band(b.plan[k], b.skip[k], t("review.after"), true)}
@@ -196,7 +204,8 @@ export class TarsAi extends LitElement {
   private state(on?: boolean) { return html`<span class="pill ${on === undefined ? "" : on ? "warm" : "amber"}">${this.t(on === undefined ? "review.changed" : on ? "review.on" : "review.off")}</span>`; }
   private option(o: OptionChange) {
     const t = this.t, label = t(`opt.${o.feature}.${o.option}` as Key), name = (id: string) => (o.kind === "rooms" ? (this.room(id) ?? t("review.missing")) : this.exact(id));
-    const value = (v: unknown) => (o.kind === "room" ? (this.room(v as string) ?? t("review.none")) : o.kind === "minutes" ? t("ask.minutes", v as number) : o.kind === "percent" ? `${v} %` : o.kind === "flag" ? t(v ? "review.yes" : "review.no") : t(`opt.when.${v}` as Key));
+    const value = (v: unknown) => (o.kind === "room" ? (this.room(v as string) ?? t("review.noroom")) : o.kind === "minutes" ? t("ask.minutes", v as number) : o.kind === "percent" ? `${v} %` : o.kind === "flag" ? t(v ? "review.yes" : "review.no") : t(`opt.when.${v}` as Key));
+    if (o.order && !o.stay.length) return html`<li><span>${label}</span><span>${t("review.reordered")}</span></li>`;
     if (o.kind === "rooms" || o.kind === "devices") return html`<li><span>${label}</span><span class="list">${o.added.map((x) => html`<b>+ ${name(x)}</b>`)}${o.stay.map((x) => html`<span>${name(x)}</span>`)}${o.gone.map((x) => html`<s>${name(x)}</s>`)}</span></li>`;
     if (o.was === o.is) return html`<li><span>${label}</span><span class="num">${value(o.is)}</span></li>`;
     return html`<li><span>${label}</span><span class="turn"><s>${value(o.was)}</s>${icon("chevron", 14)}<b class="num">${value(o.is)}</b></span></li>`;
@@ -205,26 +214,46 @@ export class TarsAi extends LitElement {
     const t = this.t, row = (f: FeatureChange) => html`<div class="feat ${f.on === false ? "off" : ""}"><div class="fh"><span class="disc ${f.on === false ? "" : "on"}">${icon(ICONS[f.feature])}</span><span class="t"><b>${t(`feature.${f.feature}`)}</b><small>${t(`feature.${f.feature}.sub`)}</small></span>${this.state(f.on)}</div>${f.options.length ? html`<ul>${f.options.map((o) => this.option(o))}</ul>` : nothing}</div>`;
     return html`<div class="feats">${list.map(row)}</div>`;
   }
+  /** One part of a review, with the names of the result it belongs to. */
+  private draw(part: Part, r: Review, after: Settings) { this.drawn = after; return part === "rooms" ? this.rooms(r) : part === "day" ? this.day(r) : this.features(r); }
+  /** The parts that are off and without which this one brings nothing. */
+  private needs(p: Proposal, on: Part[], part: Part): Part[] {
+    const off = p.parts.filter((x) => !on.includes(x)), one = off.find((x) => { const s = leads(p, [...on, x])?.settings; return s && shows(review(this.store.inv, this.store.s, s), part); });
+    return one ? [one] : off;
+  }
+  /** What is shown is always the difference between the settings now and exactly what this choice of switches leads to. */
   private look() {
-    const t = this.t, p = this.shown!, r = this.changes, parts = p.parts.filter((x) => !this._off.has(x)), strange = !!r?.unseen.length, busy = this._busy === "yes" || this._busy === "no";
-    const no = html`<button class="btn" ?disabled=${busy} @click=${async () => { if (await this.does("no", () => this.ai.decline(p.id), "review.failed")) this._told = { key: "review.declined", calm: true }; }}>${t(r && p.parts.length ? "review.decline" : "review.away")}</button>`;
+    const t = this.t, p = this.shown!, all = this.changes, busy = this._busy === "yes" || this._busy === "no", title = (part: Part) => t(`review.part.${part}`);
+    const calm = !!all && !all.unseen.length && !moves(all), empty = !all || !p.parts.length || calm;
+    const no = html`<button class="btn" ?disabled=${busy} @click=${async () => { if (await this.does("no", () => this.ai.decline(p.id), "review.failed")) this._told = { key: "review.declined", calm: true }; }}>${t(empty ? "review.away" : "review.decline")}</button>`;
     const say = p.say ? html`<blockquote class="said"><span class="disc on">${icon("ai")}</span><p>${t("review.said", p.say)}</p></blockquote>` : nothing;
-    if (!r || !p.parts.length || strange) return html`${this.head(t("review.title"))}${say}${this.told()}<p class="hint ${r && !strange ? "calm" : ""}">${icon(r && !strange ? "check" : "alert")}<span>${t(strange ? "review.strange" : r ? "review.nothing" : "review.old")}</span></p><div class="stack acts">${no}</div>`;
+    if (empty) return html`${this.head(t("review.title"))}${say}${this.told()}<p class="hint ${all ? "calm" : ""}">${icon(all ? "check" : "alert")}<span>${t(all ? "review.nothing" : "review.old")}</span></p><div class="stack acts">${no}</div>`;
+    const on = p.parts.filter((x) => !this._off.has(x)), result = leads(p, on), r = result && (on.length === p.parts.length ? all : review(this.store.inv, this.store.s, result.settings)), strange = !!r?.unseen.length;
     const flip = (part: Part) => { const next = new Set(this._off); if (!next.delete(part)) next.add(part); this._off = next; haptic(this, "selection"); };
-    const block = (part: Part, name: IconName, body: () => unknown) => { if (!p.parts.includes(part)) return nothing; const on = !this._off.has(part); return html`<section class="card block ${on ? "" : "out"}">
-      <button class="bh" role="switch" aria-checked=${on} ?disabled=${busy} aria-label=${t("review.take", t(`review.part.${part}`))} @click=${() => flip(part)}><span class="disc ${on ? "on" : ""}">${icon(name)}</span><h2>${t(`review.part.${part}`)}<small>${t(on ? "review.takes" : "review.leaves")}</small></h2><span class="sw"></span></button>
-      <div class="body" ?inert=${!on}>${shows(r, part) ? body() : html`<p class="note">${t("review.small")}</p>`}</div></section>`; };
+    const body = (part: Part, takes: boolean) => {
+      if (takes && r && shows(r, part)) return this.draw(part, r, result!.settings);
+      if (!shows(all, part)) return html`<p class="note">${t("review.small")}</p>`;
+      return takes ? html`<p class="note">${t("review.with", listed(this.needs(p, on, part).map(title), this.store.s.language))}</p>` : this.draw(part, all, p.settings!);
+    };
+    const block = (part: Part, name: IconName) => { if (!p.parts.includes(part)) return nothing; const takes = on.includes(part); return html`<section class="card block ${takes ? "" : "out"}" data-k=${part}>
+      <button class="bh" role="switch" aria-checked=${takes} ?disabled=${busy} aria-label=${t("review.take", title(part))} @click=${() => flip(part)}><span class="disc ${takes ? "on" : ""}">${icon(name)}</span><h2>${title(part)}<small>${t(takes ? "review.takes" : "review.leaves")}</small></h2><span class="sw"></span></button>
+      <div class="body" ?inert=${!takes}>${body(part, takes)}</div></section>`; };
+    // what this choice changes where nobody has a switch for it
+    const more = r ? PARTS.filter((x) => !on.includes(x) && shows(r, x)) : [];
+    if (more.length) this.along = more.map((x) => this.draw(x, r!, result!.settings));
     const yes = async () => {
       this._busy = "yes"; this._told = undefined;
-      const how = await this.ai.accept(p.id, parts, t("review.done")).catch(() => "failed" as const);
+      const how = await this.ai.accept(p.id, on, result!.seal, t("review.done")).catch(() => "failed" as const);
       this._busy = "";
       if (how !== "ok") { this._told = { key: how === "changed" ? "review.moved" : "review.failed", calm: false }; this.updateComplete.then(() => this.scrollIntoView({ block: "start", behavior: "smooth" })); return; }
       haptic(this, "success"); this._text = { open: "", copy: "" };
       if (this.inSettings) this._done = true; else this.dispatchEvent(new Event("next"));
     };
     return keyed(p.id, html`${this.head(t("review.title"), t("review.lead"))}${say}${this.told()}
-      <div class="blocks">${block("rooms", "home", () => this.rooms(r))}${block("day", "clock", () => this.day(r))}${block("features", "grid", () => this.features(r))}</div>
-      <div class="end"><p class="note">${t("review.undo")}</p><div class="two">${no}<button class="btn pri" ?disabled=${busy || !parts.length} @click=${yes}>${this._busy === "yes" ? html`<i class="spin"></i>` : nothing}${t("review.accept")}</button></div></div>`);
+      <div class="blocks">${block("rooms", "home")}${block("day", "clock")}${block("features", "grid")}
+        <div class="along ${more.length ? "on" : ""}" ?inert=${!more.length}><div>${this.along ? html`<section class="card block"><div class="bh"><span class="disc on">${icon("swap")}</span><h2>${t("review.along")}</h2></div><div class="body">${this.along}</div></section>` : nothing}</div></div>
+        ${strange ? html`<p class="hint" role="status">${icon("alert")}<span>${t("review.strange")}</span></p>` : nothing}</div>
+      <div class="end"><p class="note">${t("review.undo")}</p><div class="two">${no}<button class="btn pri" ?disabled=${busy || !r || !moves(r) || strange} @click=${yes}>${this._busy === "yes" ? html`<i class="spin"></i>` : nothing}${t("review.accept")}</button></div></div>`);
   }
   private finished() {
     const t = this.t;
@@ -246,8 +275,9 @@ export class TarsAi extends LitElement {
     .wait { display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 18px; background: var(--card); box-shadow: var(--edge); line-height: 1.35; } .wait i { flex: none; width: 12px; height: 12px; margin: 0 6px; border-radius: 50%; background: var(--warm); box-shadow: 0 0 18px 4px rgba(255, 178, 104, .5); animation: breathe 2.8s ease-in-out infinite; } @keyframes breathe { 50% { opacity: .35; scale: .72; box-shadow: 0 0 6px 0 rgba(255, 178, 104, .2); } }
     .gate { background: var(--card); box-shadow: var(--edge); flex-wrap: wrap; } .gate .t { flex: 1 1 140px; } .gate .btn { flex: none; } .wrong > div { display: grid; gap: 10px; } .wrong .btn { background: rgba(255, 255, 255, .12); }
     .said { margin: 0; display: flex; gap: 12px; align-items: flex-start; max-width: 46em; } .said p { padding: 12px 16px; border-radius: 6px 20px 20px 20px; background: linear-gradient(110deg, rgba(255, 183, 101, .26), rgba(255, 170, 90, .14)); line-height: 1.45; overflow-wrap: anywhere; } .said .disc { box-shadow: 0 0 22px rgba(255, 178, 104, .28); }
-    .blocks { display: grid; gap: 14px; } .block { padding: 0; overflow: hidden; transition: background-color .4s, box-shadow .4s; } .bh { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 12px; } .bh h2 { flex: 1; font-size: 15.5px; line-height: 1.3; } .bh small { display: block; font-size: 12.5px; font-weight: 400; color: var(--dim); } .bh:focus-visible { outline-offset: -3px; border-radius: 22px; }
+    .blocks { display: flex; flex-direction: column; gap: 14px; } .block { padding: 0; overflow: hidden; transition: background-color .4s, box-shadow .4s; } .bh { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 12px; } .bh h2 { flex: 1; font-size: 15.5px; line-height: 1.3; } .bh small { display: block; font-size: 12.5px; font-weight: 400; color: var(--dim); } .bh:focus-visible { outline-offset: -3px; border-radius: 22px; }
     .body { display: grid; gap: 14px; padding: 4px 16px 18px; transition: opacity .4s var(--out), filter .4s; } .out .body { opacity: .34; filter: saturate(.2); } .out .bh h2 { color: var(--dim); }
+    .along { display: grid; grid-template-rows: 0fr; margin-top: -14px; opacity: 0; transition: grid-template-rows .5s var(--out), margin-top .5s var(--out), opacity .4s; } .along.on { grid-template-rows: 1fr; margin-top: 0; opacity: 1; } .along > div { overflow: hidden; min-height: 0; } .along .bh { min-height: 64px; }
     .cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); } .room { display: grid; gap: 10px; align-content: start; padding: 13px 14px; border-radius: 18px; background: var(--row); } .room h3 { display: flex; align-items: center; gap: 9px; } .room h3 svg { color: var(--warm); } .room h3 b { flex: 1; font-weight: 500; overflow-wrap: anywhere; } .gone h3 b { text-decoration: line-through; text-decoration-color: var(--faint); color: var(--dim); } .gone h3 svg { color: var(--dim); } .room .note { font-size: 12.5px; }
     .devs { display: flex; flex-wrap: wrap; gap: 6px; } .dev { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 5px 13px 5px 11px; border-radius: 14px; background: var(--row-hi); font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; } .dev svg { opacity: .8; } .dev small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--dim); } .dev.in svg { color: var(--warm); opacity: 1; } .dev.out { color: var(--dim); } .body > .line .dev, .plan .dev { background: var(--row); }
     .line { display: grid; gap: 8px; } h3 { font-size: 13.5px; } .line h3, .plan h3 { color: var(--dim); font-weight: 400; } .pill.warm { background: var(--warm-bg); color: var(--warm); }

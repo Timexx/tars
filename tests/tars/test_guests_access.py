@@ -135,7 +135,7 @@ def test_an_empty_or_invisible_name_is_refused(home: Home, name: object) -> None
     no_change(home, "name", home.invite, names=["Robin", name])
 
 
-@pytest.mark.parametrize("name", ["\u3164", "\u115f\u1160", "\u2800", "\ufe0f", "\u034f", "\u0301"], ids=ascii)
+@pytest.mark.parametrize("name", ["\u3164", "\u115f\u1160", "\u2800", "\ufe0f", "\u034f", "\u0301", "\U000e0159\U000e0157"], ids=ascii)
 def test_a_name_that_shows_nothing_is_refused(home: Home, name: str) -> None:
     refused("name", home.invite, names=[name])
 

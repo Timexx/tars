@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inventory } from "../../preview/homes";
-import { suggest, type Settings } from "./model";
-import { review, same, shows } from "./review";
+import { dropRoom, suggest, type Settings } from "./model";
+import { moves, review, same, shows } from "./review";
 
 const inv = inventory("house", "en"), start = () => { const s = suggest(inv, "en"); s.features.guests = true; s.options.guests.rooms = ["study"]; return s; };
 const after = (change: (s: Settings) => void) => { const s = start(); change(s); return review(inv, start(), s); };
@@ -33,6 +33,36 @@ describe("a proposal shows everything it changes", () => {
     const plug = inv.devices.find((d) => d.kind === "plug")!.id;
     expect(after((s) => { s.devices[plug] = { ...s.devices[plug], room: "study", lamp: true }; }).rooms.guests).toEqual([plug]);
     expect(after((s) => { s.devices[lamp].room = "study"; s.features.guests = false; }).rooms.guests).toEqual([]);
+  });
+  it("names every lamp when guest access itself goes on, and the rooms that are dark at night from then on", () => {
+    const a = start(); a.features.guests = false; a.options.guests.shared = ["kitchen"]; a.options.guests.open = { study: ["living_room", "gone_long_ago"], landing: ["hallway"] };
+    const b = structuredClone(a); b.features.guests = true;
+    const r = review(inv, a, b), lamps = inv.devices.filter((d) => d.kind === "light" && ["study", "kitchen"].includes(a.devices[d.id]?.room ?? "")).map((d) => d.id);
+    expect(lamps.length).toBeGreaterThan(2);
+    expect([r.rooms.guests, r.unseen]).toEqual([lamps, []]);
+    // only what is open to a room for guests, and only if it is still there
+    expect(r.features[0].options.map((o) => [o.option, o.stay])).toEqual([["rooms", ["study"]], ["shared", ["kitchen"]], ["open", ["living_room"]]]);
+    expect(review(inv, b, a).rooms.guests).toEqual([]);
+  });
+  it("never names a lamp guests can't switch: a room without a door only rests at night", () => {
+    const lamp = lampIn(start(), "kitchen"), a = start(); a.options.guests.open = { study: ["living_room"] };
+    const moved = (room: string) => { const b = structuredClone(a); b.devices[lamp].room = room; return review(inv, a, b).rooms.guests; };
+    expect([moved("living_room"), moved("study")]).toEqual([[], [lamp]]);
+    a.options.guests.shared = ["living_room"];
+    expect(moved("living_room")).toEqual([lamp]);
+  });
+  it("expects of a room that goes what Home Assistant does, also when another one went long ago", () => {
+    const a = start(); a.options.guests.open = { study: ["deleted_dining_area", "landing", "living_room"] };
+    const b = structuredClone(a); dropRoom(b, "landing");
+    expect(b.options.guests.open).toEqual({ study: ["deleted_dining_area", "living_room"] });
+    const r = review(inv, a, b);
+    expect([r.unseen, r.features.find((f) => f.feature === "guests")!.options.map((o) => [o.option, o.gone])]).toEqual([[], [["open", ["landing"]]]]);
+    // anything else about it is not for an AI
+    b.options.guests.open.study.pop();
+    expect(review(inv, a, b).unseen).toEqual(["guests.open"]);
+  });
+  it("says when a list only gets another order", () => {
+    expect(after((s) => { s.options.motion.rooms.reverse(); }).features).toMatchObject([{ feature: "motion", options: [{ option: "rooms", order: true, added: [], gone: [] }] }]);
   });
   it("shows names, hidden devices and sockets with a lamp", () => {
     const [x, y] = inv.devices.map((d) => d.id), r = after((s) => { s.devices[x].name = "New"; s.devices[y].hidden = true; s.rooms.reverse(); });
@@ -70,4 +100,16 @@ describe("what can't be shown is never silent", () => {
     ["something", (s) => { (s as unknown as Record<string, unknown>).something = 1; }], ["house.something", (s) => { (s.house as unknown as Record<string, unknown>).something = 1; }], ["motion.something", (s) => { (s.options.motion as unknown as Record<string, unknown>).something = 1; }],
   ];
   it.each(cases)("%s", (name, change) => { expect(after(change).unseen).toEqual([name]); });
+  it("a device this page does not know gets a room, a name or a sign", () => {
+    for (const given of [{ room: "study" }, { name: "Lamp" }, { lamp: true }, { hidden: true }]) expect(after((s) => { s.devices.stranger = given; }).unseen).toEqual(["devices.unknown"]);
+    // one that is missing right now loses its room when the room goes, that is no gift
+    const a = start(); a.devices.stranger = { room: "landing", name: "Lamp" }; const b = structuredClone(a); dropRoom(b, "landing");
+    expect(review(inv, a, b)).toMatchObject({ unseen: [], rooms: { homeless: expect.arrayContaining([{ id: "stranger", from: "landing" }]) } });
+  });
+  it("something no block has a word for", () => {
+    expect(after((s) => { s.house.freeOwn = !s.house.freeOwn; }).unseen).toEqual(["anything"]);
+    // but not what makes no difference to anybody
+    const plug = inv.devices.find((d) => d.kind === "plug" && !start().devices[d.id].lamp)!.id;
+    const r = after((s) => { s.devices[plug].lamp = false; }); expect([r.unseen, moves(r)]).toEqual([[], false]);
+  });
 });

@@ -340,6 +340,24 @@ export function adopt(inv: Inventory, s: Settings) {
   }
 }
 
+/** A room that goes takes its place in the options with it, as `_forget()` in proposal.py does. Light moments stay, they are the person's work. */
+export function forget(s: Settings, ...gone: string[]) {
+  const { motion, climate, guests, wake } = s.options, rest = (list: string[]) => list.filter((r) => !gone.includes(r));
+  motion.rooms = rest(motion.rooms); motion.dark = rest(motion.dark); climate.rooms = rest(climate.rooms);
+  guests.rooms = rest(guests.rooms); guests.shared = rest(guests.shared);
+  guests.open = Object.fromEntries(Object.entries(guests.open).filter(([r]) => !gone.includes(r)).map(([r, others]) => [r, rest(others)]));
+  if (wake.room && gone.includes(wake.room)) delete wake.room;
+}
+/** Takes a room away, or lets another one take in what is in it. */
+export function dropRoom(s: Settings, id: string, into?: string) {
+  const room = s.rooms.find((r) => r.id === id), other = s.rooms.find((r) => r.id === into);
+  if (!room) return;
+  other?.groups.push(...room.groups);
+  s.rooms = s.rooms.filter((r) => r !== room);
+  for (const d of Object.values(s.devices)) if (d.room === id) { if (other) d.room = other.id; else delete d.room; }
+  forget(s, id);
+}
+
 /** Why a feature cannot be switched on yet, if so. */
 export function missing(f: Feature, inv: Inventory): "sensors" | "air" | "plug" | "phone" | "lamps" | undefined {
   const any = (...k: Kind[]) => inv.devices.some((d) => k.includes(d.kind));

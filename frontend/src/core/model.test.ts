@@ -3,9 +3,10 @@ import { inventory } from "../../preview/homes";
 import { flow } from "./flow";
 import { minuteAt, xOf } from "./ribbon";
 import {
-  DAY_START, FEATURES, PHASES, adopt, canDecide, cover, devicesIn, homeless, keep, keptLamps, limits, movePhase, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
+  DAY_START, FEATURES, PHASES, adopt, canDecide, cover, devicesIn, dropRoom, homeless, keep, keptLamps, limits, movePhase, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
   type DayPlan, type Found, type Move, type Phase, type Settings, type Verdict,
 } from "./model";
+import { Store } from "./store";
 
 describe("Hue is a step of its own in every home", () => {
   for (const home of ["house", "flat", "empty"] as const)
@@ -285,5 +286,33 @@ describe("a takeover brings what is missing, and keep takes it back", () => {
     s.options.motion.without.push(hall); // the person leaves it out again
     keep(h, s, f);
     expect(s.options.motion.without).toEqual([hall]);
+  });
+});
+
+describe("a room that goes", () => {
+  const inv = inventory("house", "en"), start = () => {
+    const s = suggest(inv, "en"), all = s.rooms.map((r) => r.id);
+    Object.assign(s.options.motion, { rooms: [...all], dark: [...all] }); s.options.climate.rooms = [...all]; s.options.wake.room = "landing";
+    Object.assign(s.options.guests, { rooms: ["study", "landing"], shared: ["kitchen", "landing"], open: { study: ["living_room", "landing"], landing: ["hallway"] } });
+    return s;
+  };
+  it("takes its place in the options with it, and undo brings everything back", () => {
+    const before = start(), store = new Store(inv, start(), { page: "rooms", done: true });
+    store.change((s) => dropRoom(s, "landing"), "gone");
+    const { options: o, ...s } = store.s;
+    expect([s.rooms.some((r) => r.id === "landing"), JSON.stringify([s.devices, { ...o, choreo: 0 }]).includes('"landing"')]).toEqual([false, false]);
+    expect(o.guests).toMatchObject({ rooms: ["study"], shared: ["kitchen"], open: { study: ["living_room"] } });
+    expect([o.motion.rooms.length, "room" in o.wake]).toEqual([before.rooms.length - 1, false]);
+    // light moments are the person's work
+    expect(o.choreo).toEqual(before.options.choreo);
+    store.undo();
+    expect(store.s).toEqual(before);
+  });
+  it("can hand over what is in it to another one", () => {
+    const s = start(), had = devicesIn(inv, s, "landing").length + devicesIn(inv, s, "hallway").length;
+    s.rooms.find((r) => r.id === "landing")!.groups = [{ id: "g", name: "Stairs", devices: ["landing_ceiling"] }];
+    dropRoom(s, "landing", "hallway");
+    expect([devicesIn(inv, s, "hallway").length, s.rooms.find((r) => r.id === "hallway")!.groups.at(-1)?.name, s.options.guests.open]).toEqual([had, "Stairs", { study: ["living_room"] }]);
+    dropRoom(s, "not_there"); expect(s.rooms).toHaveLength(start().rooms.length - 1);
   });
 });

@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import json
+import random
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from custom_components.tars import proposal
-from custom_components.tars.proposal import Refused, apply, present, problems, read, words
+from custom_components.tars.proposal import Refused, apply, clean, present, problems, read, ways, words
 from custom_components.tars.settings import check
 
 REPO = Path(__file__).resolve().parents[2]
@@ -185,6 +188,107 @@ def test_what_can_not_be_seen_is_dropped(settings: dict[str, Any], inventory: di
     # one room can't be there twice just because of a sign nobody sees
     name = settings["rooms"][0]["name"]
     assert "is there twice" in " ".join(wrong(settings, inventory, rooms=[{"name": name}, {"name": f"{name}\u200b"}]))
+
+
+UNSEEN = ["\u200d", "\u200c", "\u3164", "\u2800", "\ufe0f", "\u034f", "\U000e0101", "\ue000", "\u0301", " \u200d "]
+
+
+@pytest.mark.parametrize("sign", UNSEEN, ids=ascii)
+def test_a_name_nobody_can_see_is_no_name(settings: dict[str, Any], inventory: dict[str, Any], sign: str) -> None:
+    rooms = rooms_as_they_are(settings, inventory)
+    assert wrong(settings, inventory, rooms=[*rooms, {"name": sign}], names={"desk_lamp": sign * 3}) == [
+        "rooms[9].name: has to be a name",
+        "names.desk_lamp: has to be a name",
+    ]
+    rooms[0] = {"name": sign, "was": rooms[0]["name"]}
+    assert wrong(settings, inventory, rooms=rooms) == ["rooms[0].name: has to be a name"]
+
+
+@pytest.mark.parametrize("name", ["Kitchen\u200d", "Kit\u200cchen", "Kitchen\ufe0f", "K\U000e0141itchen"], ids=ascii)
+def test_names_that_look_the_same_are_the_same(settings: dict[str, Any], inventory: dict[str, Any], name: str) -> None:
+    rooms = rooms_as_they_are(settings, inventory)
+    assert "is there twice" in wrong(settings, inventory, rooms=[*rooms, {"name": name}])[0]
+    assert made(settings, inventory, features={"wake": {"room": name}})["options"]["wake"]["room"] == "kitchen"
+
+
+def test_a_letter_is_the_same_however_it_is_written(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    for there, given in itertools.permutations(("NFC", "NFD")):
+        room(settings, settings["rooms"][2]["name"])["name"] = unicodedata.normalize(there, "Küche")
+        rooms = rooms_as_they_are(settings, inventory)
+        rooms[2]["name"] = unicodedata.normalize(given, "Küche")
+        assert made(settings, inventory, rooms=rooms) == settings
+    # a sign nobody sees between a letter and its accent
+    assert clean("Ku\u200b\u0308che") == "Küche" and proposal._fold("KU\u200d\u0308CHE") == "küche"
+
+
+def test_the_joiners_stay_where_they_are_needed() -> None:
+    assert (
+        clean("می\u200cخواهم") == "می\u200cخواهم"
+        and clean("\U0001f469\u200d\U0001f373") == "\U0001f469\u200d\U0001f373"
+    )
+    assert clean("\u200dA \u200d B\u200c") == "A B" and clean("A\u200b\ufe0f\tB\ue000") == "A B"
+    assert clean("ab\u200dc", 3) == "ab"
+
+
+def test_names_that_are_there_already_are_never_judged(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    for number, name in enumerate(["\u3164", "Kitchen\u200d", "Kitchen", "  Two   words ", "Ku\u0308che"]):
+        settings["rooms"][number] |= {"name": name, "floor": "ground"}
+    settings["devices"]["desk_lamp"]["name"] = "\u200d"
+    settings["devices"]["arc_lamp"]["name"] = "Arc\u200d lamp\ufe0f"
+    now = present(settings, inventory)
+    assert problems(settings, inventory, now) == [] and apply(settings, inventory, now) == settings
+    assert ways(settings, inventory, now) == {}
+    # and the person can be helped out of it
+    now["rooms"][0] |= {"name": "Den", "was": "\u3164"}
+    assert made(settings, inventory, rooms=now["rooms"])["rooms"][0] == settings["rooms"][0] | {"name": "Den"}
+
+
+def big_home() -> tuple[dict[str, Any], dict[str, Any]]:
+    settings = shared()
+    for number in range(len(settings["rooms"]), 20):
+        settings["rooms"].append({"id": f"r{number}", "name": f"Room {number}", "icon": "mdi:sofa", "groups": []})
+    return settings, home(settings)
+
+
+def fastest(settings: dict[str, Any], inventory: dict[str, Any], given: dict[str, Any]) -> tuple[float, list[str]]:
+    """The best of three, so that a busy computer does not count, and what was wrong."""
+    took, found = [], []
+    for _ in range(3):
+        began = time.perf_counter()
+        try:
+            ways(settings, inventory, given)
+        except Refused as refused:
+            found = refused.problems
+        took.append(time.perf_counter() - began)
+    return min(took), found
+
+
+def test_a_very_long_text_costs_no_more_than_a_short_one() -> None:
+    settings, inventory = big_home()
+    for longer in (" " * 199_000, "\u200b" * 66_000, " \u0301" * 66_000):
+        given = {"tars": 1, "features": {"wake": {"on": True, "room": f"Study{' ' * 400}{longer}"[:199_000]}}}
+        took, found = fastest(settings, inventory, given)
+        assert took < 0.05 and not found
+        assert apply(settings, inventory, given)["options"]["wake"]["room"] == "study"
+
+
+def test_no_proposal_holds_up_home_assistant() -> None:
+    settings, inventory = big_home()
+    ids = {device["id"]: f"{number:08x}{'0' * 24}" for number, device in enumerate(inventory["devices"], 1)}
+    settings, inventory = with_ids(settings, ids), with_ids(inventory, ids)
+    names = [room["name"] for room in settings["rooms"]]
+    long = "a\u0301" * 200
+    for fields in (
+        {"rooms": [{"name": f"r{n}", "devices": [f"{m:04x}" for m in range(400)]} for n in range(50)]},
+        {"rooms": [{"name": f"{n} {long}", "was": long, "floor": long} for n in range(100)]},
+        {"names": {f"{n:x}": "" for n in range(15_000)}},
+        {"names": dict.fromkeys(ids.values(), long * 4)},
+        {"features": {"motion": {"rooms": [name + " " * 9000 for name in names]}}},
+        {str(n): 1 for n in range(17_000)},
+    ):
+        assert 10_000 < len(json.dumps(fields, ensure_ascii=False).encode()) < 200_000
+        took, found = fastest(settings, inventory, {"tars": 1, **fields})
+        assert took < 0.25 and not any("longer than" in each for each in found[:1])
 
 
 def test_half_characters_are_dropped(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
@@ -361,6 +465,54 @@ def test_all_problems_are_told_at_once(settings: dict[str, Any], inventory: dict
     ]  # fmt: skip
 
 
+def test_everything_wrong_with_a_room_is_told_at_once(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    rooms = rooms_as_they_are(settings, inventory)
+    bad = {"was": "Nowhere", "floor": "Attic", "kind": "cave", "devices": ["nope", "desk_lamp"], "icon": "x"}
+    for name in ({}, {"name": "\u200d"}, {"name": 5}):
+        found = wrong(settings, inventory, rooms=[*rooms, bad | name])
+        assert [each.partition(":")[0] for each in found] == [
+            "rooms[9].icon", "rooms[9].name", "rooms[9].floor", "rooms[9].kind", "rooms[9].was",
+            "rooms[9].devices[0]", "rooms[9].devices[1]",
+        ]  # fmt: skip
+    # a name that is taken is told together with the rest
+    found = wrong(settings, inventory, rooms=[*rooms, bad | {"name": "Den"}, {"name": "Den", "devices": ["no"]}])
+    assert found[-2:] == [
+        'rooms[10].name: two rooms are called "Den", give each its own name',
+        'rooms[10].devices[0]: there is no device "no", use the ids of the devices',
+    ]
+    twice = wrong(settings, inventory, rooms=[*rooms, {"name": "Kitchen", "kind": "cave", "devices": ["no"]}])
+    assert [each.partition(":")[0] for each in twice] == ["rooms[9].kind", "rooms[9].name", "rooms[9].devices[0]"]
+
+
+@pytest.mark.parametrize(
+    "rooms",
+    [
+        [{"name": "Den", "was": "Nowhere", "devices": ["new_bulb"]}],
+        [{"name": "Den", "was": "Nowhere"}],
+        [{"name": "Den", "floor": "Cellar", "devices": ["new_bulb"]}],
+        [{"name": "Den", "devices": ["new_bulp"]}],
+        [{"name": "Den", "devices": "new_bulb"}],
+        ["Den"],
+        {"Den": ["new_bulb"]},
+        [{"name": "Den", "devices": ["new_bulb"]}] * 101,
+    ],
+)
+def test_what_only_follows_is_no_second_problem(
+    settings: dict[str, Any], inventory: dict[str, Any], rooms: Any
+) -> None:
+    features = {"motion": {"rooms": ["Den"]}, "follow": {"lamps": ["new_bulb"]}}
+    assert len(wrong(settings, inventory, rooms=rooms, features=features)) == 1
+    # what has nothing to do with it is told all the same
+    features["guard"] = {"calm": 0}
+    assert len(wrong(settings, inventory, rooms=rooms, features=features)) == 2
+
+
+def test_a_name_two_rooms_want_is_told_once(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    rooms = [{"name": "Den", "was": "Kitchen"}, {"name": "Den", "was": "Study"}]
+    found = wrong(settings, inventory, rooms=rooms, features={"wake": {"room": "Den"}})
+    assert found == ['rooms: 2 rooms are called "den", give each its own name']
+
+
 # ------------------------------------------------------------------ rooms and devices
 
 
@@ -535,8 +687,9 @@ def test_each_part_can_be_left_out(settings: dict[str, Any], inventory: dict[str
     assert only_features["rooms"] == settings["rooms"] and only_features["devices"] == settings["devices"]
     assert only_features["house"] == settings["house"]
     options = only_features["options"]
-    # what only the rooms would have brought is left out with them, and a list is never emptied that way
-    assert options["motion"] == settings["options"]["motion"] | {"rooms": ["living_room"], "minutes": 8}
+    # What only the rooms would have brought is left out with them, and a list is never emptied that way. The other
+    # rooms were only missing in it because they go away, and now they stay.
+    assert options["motion"] == settings["options"]["motion"] | {"minutes": 8}
     assert options["follow"] == settings["options"]["follow"] and only_features["features"]["follow"]
     assert options["climate"] == settings["options"]["climate"]
 
@@ -547,6 +700,183 @@ def test_each_part_can_be_left_out(settings: dict[str, Any], inventory: dict[str
     only_rooms = made(settings, inventory, ["rooms"], **NEW)
     assert [each["name"] for each in only_rooms["rooms"]] == ["Living room", "Office"]
     assert only_rooms["features"] == settings["features"] and only_rooms["house"] == settings["house"]
+
+
+def test_a_name_means_the_same_room_without_the_rooms(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    def named(new: dict[str, str]) -> list[dict[str, Any]]:
+        rooms = rooms_as_they_are(settings, inventory)
+        return [
+            each | ({"name": new[each["name"]], "was": each["name"]} if each["name"] in new else {}) for each in rooms
+        ]
+
+    settings["options"]["motion"]["rooms"] = ["hallway", "kitchen"]
+    # a renamed room is the same room, and keeps its old name
+    given = {"rooms": named({"Hallway": "Entrance"}), "features": {"motion": {"rooms": ["Entrance", "Kitchen"]}}}
+    assert made(settings, inventory, ["features"], **given) == settings
+    given["features"]["motion"]["rooms"] = ["Entrance", "Study"]
+    assert made(settings, inventory, ["features"], **given)["options"]["motion"]["rooms"] == ["hallway", "study"]
+    # two that swap their names, and one that takes the name another one gives up
+    for new in ({"Bedroom": "Study", "Study": "Bedroom"}, {"Bedroom": "Guest room", "Study": "Bedroom"}):
+        given = {"rooms": named(new), "features": {"climate": {"rooms": ["Bedroom"]}, "wake": {"room": "Bedroom"}}}
+        for parts in (["features"], ["day", "features"], proposal.PARTS):
+            options = made(settings, inventory, parts, **given)["options"]
+            assert options["climate"]["rooms"] == ["study"] and options["wake"]["room"] == "study"
+
+
+def test_what_would_go_away_stays_in_the_options(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    """Whatever could not be named, because it is gone in the whole result, was not meant to be taken out."""
+    old = settings["options"]
+    given = {
+        "rooms": [each for each in rooms_as_they_are(settings, inventory) if each["name"] not in ("Hallway", "Bedroom")]
+        + [{"name": "Den", "devices": []}],
+        "hidden": ["desk_lamp"],
+        "features": {
+            "motion": {"rooms": ["Living room", "Den"], "minutes": 9},
+            "climate": {"rooms": ["Den"]},
+            "wake": {"room": "Den", "lamps": []},
+            "follow": {"lamps": ["sofa_strip"]},
+        },
+    }
+    whole = made(settings, inventory, **given)["options"]
+    assert whole["motion"]["rooms"] == ["living_room", "den"] and whole["wake"] == {"room": "den", "lamps": []}
+    part = made(settings, inventory, ["features"], **given)["options"]
+    assert part["motion"] == old["motion"] | {"rooms": ["living_room", "hallway"], "minutes": 9}
+    # only a new room was wanted: nothing of it is there, so nothing changes
+    assert part["climate"] == old["climate"]
+    assert part["wake"]["room"] == "bedroom" and part["wake"]["lamps"] == old["wake"]["lamps"]
+    assert part["follow"]["lamps"] == ["sofa_strip", "hallway_ceiling", "bedside_left", "bedside_right",
+                                       "bedroom_ceiling", "desk_lamp"]  # fmt: skip
+
+
+def test_the_order_of_a_list_says_nothing(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    features = present(settings, inventory)["features"]
+    features["motion"]["rooms"].reverse()
+    features["follow"]["lamps"].reverse()
+    assert made(settings, inventory, features=features) == settings
+
+
+def test_the_ways_a_person_has(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    def keys(**fields: Any) -> list[tuple[str, ...]]:
+        given = {"tars": 1, **fields}
+        found = ways(settings, inventory, given)
+        assert all(found[parts] == apply(settings, inventory, given, parts) for parts in found)
+        return list(found)
+
+    assert keys(**NEW) == [
+        ("rooms", "day", "features"), ("rooms", "day"), ("rooms", "features"), ("day", "features"),
+        ("rooms",), ("day",), ("features",),
+    ]  # fmt: skip
+    assert keys(quiet={"from": "23:00"}) == [("day",)]
+    # what changes nothing is no choice
+    now = present(settings, inventory)
+    assert keys() == [] and keys(**{key: now[key] for key in now if key != "tars"}) == []
+    assert keys(rooms=now["rooms"], names={"desk_lamp": "Green lamp"}, day=now["day"]) == [("rooms",)]
+    # a room that goes takes its place in the options with it, so naming only the others adds nothing
+    fields = {
+        "rooms": [each for each in now["rooms"] if each["name"] != "Bathroom"],
+        "features": {"climate": {"rooms": ["Living room", "Bedroom"]}},
+    }
+    assert keys(**fields) == [("rooms",)]
+    with pytest.raises(Refused) as refused:
+        ways(settings, inventory, {"tars": 1, "names": {"abc": "x"}, "backup": True})
+    assert refused.value.problems == problems(settings, inventory, {"tars": 1, "names": {"abc": "x"}, "backup": True})
+
+
+def some_home(r: random.Random) -> dict[str, Any]:
+    settings = shared()
+    ids = [each["id"] for each in settings["rooms"]]
+    for feature in settings["features"]:
+        settings["features"][feature] = r.random() < 0.5
+    settings["options"]["guests"] |= {"rooms": r.sample(ids, 2), "shared": r.sample(ids, 2)}
+    settings["options"]["motion"]["rooms"] = [*r.sample(ids, r.randint(0, 5)), "deleted_room"]
+    settings["options"]["climate"]["rooms"] = r.sample(ids, r.randint(0, 4))
+    if r.random() < 0.3:
+        del settings["options"]["wake"]["room"]
+    for placed in settings["devices"].values():
+        if r.random() < 0.08:
+            placed["hidden"] = True
+    return settings
+
+
+PLUGS = [each for each in shared()["devices"] if KINDS.get(each) == "plug"]
+
+
+def some_proposal(r: random.Random, settings: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any]:
+    now = present(settings, inventory)
+    given: dict[str, Any] = {"tars": 1}
+    if r.random() < 0.8:
+        rooms = r.sample(now["rooms"], r.randint(4, len(now["rooms"])))
+        # new names, and those that others give up
+        renamed = r.sample(rooms, r.randint(0, 4))
+        free = [each["name"] for each in renamed] + ["Den", "Nook", "KITCHEN"]
+        for each in renamed:
+            each["was"], each["name"] = each["name"], free.pop(r.randrange(len(free)))
+        for each in rooms:
+            if r.random() < 0.3:
+                del each["devices"]
+            elif each["devices"] and r.random() < 0.3:
+                each["devices"].pop()
+        given["rooms"] = rooms + [{"name": name, "devices": []} for name in ("Loft", "Porch") if r.random() < 0.4]
+    names = [each["name"] for each in given.get("rooms", now["rooms"])]
+    if r.random() < 0.3:
+        given["hidden"] = r.sample([device["id"] for device in inventory["devices"]], 3)
+    if r.random() < 0.3:
+        given["lamps"] = {r.choice(PLUGS): r.random() < 0.5}
+    if r.random() < 0.5:
+        given["day"] = {r.choice(["work", "free"]): {"waking": "06:45"}, "free_days": r.sample(proposal.DAYS, 2)}
+        given["quiet"] = {"from": "23:00"}
+        given["modes"] = {r.choice(["guests", "party"]): r.random() < 0.5}
+    features = given["features"] = {"guests": {"on": r.random() < 0.5}}
+    for feature, option in (("motion", "rooms"), ("motion", "dark"), ("climate", "rooms")):
+        if r.random() < 0.6:
+            features.setdefault(feature, {})[option] = r.sample(names, r.randint(0, min(4, len(names))))
+    if r.random() < 0.5:
+        features["wake"] = {"room": r.choice(names)}
+    lamps = ["sofa_strip", "desk_lamp", "bedside_left", "kitchen_counter", *PLUGS]
+    if r.random() < 0.5:
+        features["follow"] = {"lamps": r.sample(lamps, 2)}
+    return given
+
+
+def test_whatever_is_left_out_stays_and_nothing_else_is_meant() -> None:
+    r, fit = random.Random(5), 0
+    while fit < 200:
+        settings = some_home(r)
+        inventory = home(settings)
+        given = some_proposal(r, settings, inventory)
+        try:
+            whole = apply(settings, inventory, given)
+        except Refused:
+            continue
+        fit += 1
+        choices = [each for many in (1, 2, 3) for each in itertools.combinations(proposal.PARTS, many)]
+        results = {parts: apply(settings, inventory, given, parts) for parts in choices}
+        for parts, result in results.items():
+            if "rooms" not in parts:
+                assert (result["rooms"], result["devices"]) == (settings["rooms"], settings["devices"])
+            if "day" not in parts:
+                assert result["house"] | {"modes": 0} == settings["house"] | {"modes": 0}
+                assert result["messages"] == settings["messages"]
+            if "features" not in parts:
+                assert result["features"] == settings["features"]
+            stays_after = {each["id"] for each in whole["rooms"]}
+            for feature, option in (("motion", "rooms"), ("motion", "dark"), ("climate", "rooms"), ("follow", "lamps")):
+                old, all_of_it, now = (set(each["options"][feature][option]) for each in (settings, whole, result))
+                assert now <= old | all_of_it and old & all_of_it <= now
+                # without the rooms nothing leaves an option just because it goes away
+                if "rooms" not in parts and option != "lamps":
+                    assert old - stays_after <= now
+            old, all_of_it, now = (each["options"]["wake"].get("room") for each in (settings, whole, result))
+            assert now in (old, all_of_it) or (now is None and "rooms" in parts and old not in stays_after)
+        found = ways(settings, inventory, given)
+        assert all(found[parts] == results[parts] for parts in found)
+        if not found:
+            assert whole == settings
+            continue
+        first = next(iter(found))
+        assert found[first] == whole and set(found) == {parts for parts in choices if set(parts) <= set(first)}
+        # none of them could be left out
+        assert all(results.get(tuple(x for x in first if x != part), settings) != whole for part in first)
 
 
 def test_a_proposal_is_checked_as_a_whole_even_in_part(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
@@ -605,6 +935,19 @@ def test_a_renamed_room_keeps_everything(settings: dict[str, Any], inventory: di
     assert "has to be a name" in why({"name": "Den", "was": 5}, *rooms[1:])
 
 
+def test_whoever_says_which_room_it_was_gets_exactly_the_new_name(
+    settings: dict[str, Any], inventory: dict[str, Any]
+) -> None:
+    rooms = rooms_as_they_are(settings, inventory)
+    rooms[2] |= {"name": "KITCHEN", "was": "kitchen"}
+    result = made(settings, inventory, rooms=rooms)
+    assert result["rooms"][2] == settings["rooms"][2] | {"name": "KITCHEN"}
+    assert words(settings, result, inventory, {"tars": 1, "rooms": rooms}) == ["renamed: Kitchen is now KITCHEN"]
+    # without it the name only says which room is meant
+    del rooms[2]["was"]
+    assert made(settings, inventory, rooms=rooms) == settings
+
+
 # ------------------------------------------------------------------ short ids
 
 
@@ -628,6 +971,12 @@ def test_the_beginning_of_an_id_is_enough(settings: dict[str, Any], inventory: d
     assert "there is no device" in wrong(settings, inventory, names={"ffff": "x"})[0]
     # the same device under two of its names is still there twice
     assert "is there twice" in " ".join(wrong(settings, inventory, hidden=[lamp, short[lamp]]))
+    for value in ("Reading lamp", "Desk lamp"):
+        given = {short[lamp]: "Reading lamp", lamp[:9]: value}
+        assert wrong(settings, inventory, names=given) == [f"names.{lamp[:9]}: is there twice"]
+    plug = long["terrace_string_lights"]
+    found = wrong(settings, inventory, lamps={plug[:8]: True, plug[:9]: False})
+    assert found == [f"lamps.{plug[:9]}: is there twice"]
 
 
 def test_other_ids_stay_as_they_are(inventory: dict[str, Any]) -> None:

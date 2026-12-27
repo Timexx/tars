@@ -7,9 +7,10 @@ here switches, saves or removes anything on the word of an AI.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib.util import find_spec
@@ -196,6 +197,11 @@ def guide(language: str, way: str = "tools") -> str:
     return "\n\n".join(part[column] for part in GUIDE if part[0] in ("", way))
 
 
+def seal(settings: Settings) -> str:
+    """Names exactly these settings. It is no secret, it only says "this result"."""
+    return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+
+
 class NothingWaiting(LookupError):
     """There is no proposal to say yes or no to."""
 
@@ -207,6 +213,8 @@ class Ai:
         self.hass, self.store, self.memory = hass, store, memory
         self._possible = False
         self._lock = asyncio.Lock()
+        # what the page was told last, and the proposal, the settings and the devices it was worked out for
+        self._kept: tuple[tuple[str, int, dict[str, Any]], dict[str, Any]] | None = None
         self._listeners: list[Callable[[], None]] = []
         self._stops: list[Callable[[], None]] = []
         self._unregister: Callable[[], None] | None = None
@@ -310,35 +318,44 @@ class Ai:
         return [], words
 
     def proposal_view(self) -> dict[str, Any] | None:
-        """For the page: what it leads to, and which blocks change something. Neither if it no longer fits."""
+        """For the page: what it leads to, whole and for every choice of parts, each with its seal.
+
+        Worked out once and kept until the proposal, the settings or the devices are others.
+        """
         if (waiting := self.waiting) is None:
+            self._kept = None
             return None
+        seen = (waiting["id"], self.store.revision, async_inventory(self.hass))
+        if self._kept is None or self._kept[0] != seen:
+            self._kept = (seen, self._view(waiting, seen[2]))
+        return self._kept[1]
+
+    def _view(self, waiting: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any]:
         shown = {key: waiting[key] for key in ("id", "way", "at")}
-        shown |= {"say": proposal.said(waiting["changes"]), "settings": None, "parts": []}
+        shown |= {"say": proposal.said(waiting["changes"]), "settings": None, "parts": [], "seal": None, "fewer": []}
         if (settings := self.store.settings) is None:
             return shown
-        inventory = async_inventory(self.hass)
+        try:
+            results = proposal.ways(settings, inventory, waiting["changes"])
+        except proposal.Refused:
+            return shown
+        # nothing in it: it changes nothing
+        whole, *fewer = [
+            {"parts": list(parts), "settings": after, "seal": seal(after)}
+            for parts, after in (results or {(): settings}).items()
+        ]
+        return shown | whole | {"fewer": fewer}
 
-        def leads_to(parts: Iterable[str]) -> Settings | None:
-            try:
-                return proposal.apply(settings, inventory, waiting["changes"], parts)
-            except proposal.Refused:
-                return None
-
-        if (after := leads_to(proposal.PARTS)) is not None:
-            shown["settings"] = after
-            shown["parts"] = [
-                part for part in proposal.PARTS if leads_to([x for x in proposal.PARTS if x != part]) != after
-            ]
-        return shown
-
-    async def async_accept(self, proposal_id: str, revision: int, parts: list[str]) -> None:
-        """The yes of a person, to the proposal and the settings they have seen. Saved like any change, with undo."""
+    async def async_accept(self, proposal_id: str, revision: int, parts: list[str], seen: str) -> None:
+        """The yes of a person to the result they have seen, named by its seal. Saved like any change, with undo."""
         if (waiting := self.waiting) is None:
             raise NothingWaiting
         if waiting["id"] != proposal_id or revision != self.store.revision or self.store.settings is None:
             raise ConflictError
         after = proposal.apply(self.store.settings, async_inventory(self.hass), waiting["changes"], parts)
+        # a device that has come or gone since can lead to something else, without any news of it
+        if seal(after) != seen:
+            raise ConflictError
         await self.store.async_save(after, revision, name("ai_accepted", after["language"]))
         self._done("accepted", proposal_id, parts=[part for part in proposal.PARTS if part in parts])
 

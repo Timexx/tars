@@ -21,7 +21,7 @@ People can talk to the AI they already use, and it fills in what they would othe
   automations do. It does see names of rooms and devices, because it can't help without them. The page says so before anything is opened or copied.
 - **It never answers for the person.** A proposal that touches `others`, `huePaired`, `backup`, the start page, people and their messages, or guests is refused in words.
 - What an AI app does with the login of an administrator *outside* these tools is not in the hands of TARS. The page says: use an app you trust.
-- Text from an AI is data. It is shown as plain text, cut to its length, without signs nobody can see, and never as markup.
+- Text from an AI is data. It is shown as plain text, cut to its length, without signs nobody can see, and never as markup. A name without anything to see is a problem. Names that are in the settings already are never changed by this.
 
 ## The proposal
 
@@ -45,16 +45,17 @@ One JSON object, made to be written by an AI and read by a person. Names instead
 
 - `rooms` is the whole list when it is there: a room that is not in it is gone, a device that is in none has no room. A room that keeps its name keeps its id,
   its icon, its groups and everything that hangs on it. A room that says nothing about `devices` keeps them. `kind` is one of the kinds the setup offers
-  and gives the icon of a new room. For a room that is there already it changes nothing. `was` is the present name of a room that gets another one: it stays the same room. Names are compared without caring for capital letters. If two rooms have the same name, their `floor` has to tell them apart.
+  and gives the icon of a new room. For a room that is there already it changes nothing. `was` is the present name of a room that gets another one: it stays the same room and gets exactly the new name, also when only capital letters change. Names are compared without caring for capital letters, for signs nobody can see, or for how an accent is written. If two rooms have the same name, their `floor` has to tell them apart, or else the exact spelling.
 - A room that goes away also leaves the options of the features (motion, climate, wake, guests). Light moments stay, they are the person's work.
 - `day`: only the times that change. The phases come in their order, times after midnight belong to the night before.
 - `features`: `on` and the options of docs/features.md, with rooms by name and devices by id. The two lists of `evening` are called `turn_on` and `turn_off`,
-  because `on` switches the feature itself. A list replaces the present one, but keeps what the AI could not see, such as a hidden lamp.
+  because `on` switches the feature itself. A list replaces the present one, but keeps what the AI could not see, such as a hidden lamp. Its order says nothing.
   `choreo`, `guests` and `sound` can only be switched on or off, for the first two as a wish: the person sets them up. `simulation`, `guard` and `wake` may
   be proposed like any other.
 - The ids of Home Assistant are 32 characters long. An AI gets, and may use, only as much of the beginning as it takes to tell the devices apart, at least 4.
 - Unknown fields, unknown devices and names that fit twice are **problems**, never guesses. All problems are told at once, each with where it is and what would be right, in
-  English, so that the AI can correct itself: `rooms[2].devices[0]: there is no device "abc"`.
+  English, so that the AI can correct itself: `rooms[2].devices[0]: there is no device "abc"`. What only follows from another problem is
+  not told as well. One device named twice in `names` or `lamps` is a problem.
 - At most 200 kB of text. An answer pasted by hand may have words or a code fence around the object.
 
 ## The tools
@@ -73,15 +74,24 @@ claim that something is done: it is done when the person has accepted it in TARS
 
 ## On the server
 
-- `proposal.py`: the schema, `read(text)` for a pasted answer, `apply(settings, inventory, proposal, parts) -> Settings` and `problems(...)`. It has no side effects. What comes out always passes
+- `proposal.py`: the schema, `read(text)` for a pasted answer, `apply(settings, inventory, proposal, parts) -> Settings`, `ways(settings, inventory, proposal)` with the result of every
+  choice of parts, and `problems(...)`. It has no side effects. What comes out always passes
   `settings.check`, else it is a problem.
-- The proposal waits in `Memory` under `proposal`: `{"id", "changes", "way": "mcp" | "copy", "at"}`. It is applied to the settings **as they are when the person says yes**.
+- The proposal waits in `Memory` under `proposal`: `{"id", "changes", "way": "mcp" | "copy", "at"}`. It is applied to the settings and the devices **as they are when the person says yes**,
+  and saved only if this leads to exactly what the person has seen.
   What became of the last one is under `proposal_became`.
 - Before the settings have been saved for the first time there is nothing to apply a proposal to: the tools and the paste say so, `tars/ai` answers `not_possible`.
-- Commands, all for administrators: `tars/ai` (`{"copy": bool}` gives the text), `tars/proposal/paste` (`{"text"}`), `tars/proposal/accept` (`{"proposal", "revision", "parts"}`),
-  `tars/proposal/decline` (`{"proposal"?}`), `tars/ai/open` and `tars/ai/close`. `proposal` is the id of the one the person has seen: a newer one is never accepted unseen. `tars/get` and `tars/subscribe` carry `proposal` (with the settings it leads to, so that the page can show the difference) and `ai`.
+- Commands, all for administrators: `tars/ai` (`{"copy": bool}` gives the text), `tars/proposal/paste` (`{"text"}`), `tars/proposal/accept` (`{"proposal", "revision", "parts", "seal"}`),
+  `tars/proposal/decline` (`{"proposal"?}`), `tars/ai/open` and `tars/ai/close`. `proposal` is the id of the one the person has seen: a newer one is never accepted unseen. `tars/get` and `tars/subscribe` carry `proposal` and `ai`.
+- `proposal`: `{"id", "way", "at", "say", "settings", "parts", "seal", "fewer"}`. `settings` is the whole result, `parts` the fewest parts that lead to it, `fewer` every other choice of
+  these parts, each as `{"parts", "settings", "seal"}`. If it no longer fits, `settings` and `seal` are null and both lists are empty. If it changes nothing, `settings` is the present state
+  and `parts` is empty. It is worked out once and kept until the proposal, the revision or the devices are others.
+- A `seal` is the SHA-256 value of the settings a choice leads to. It is no secret, it only names this result. The yes brings along the seal the person saw. TARS works the result out again, and if its
+  seal is another one, for example because a lamp has come back since, nothing is saved: `conflict`.
 - Accepting saves like a person does, with a label, so that undo works. `parts` are those of the page: `rooms`, `day`, `features`. The proposal has to fit
-  as a whole. What a chosen part takes from one that is left out, such as a new room in an option of a feature, is left out too.
+  as a whole. What a proposal means is worked out once, for the whole: a name in
+  `features` always means the same room, also when the rooms are left out. A renamed room then keeps its old name and its place in the options, a new one is left out of them, and
+  one that would have gone away stays in them. The same goes for devices.
 - `ai`: `{"entrance": "open" | "closed" | "unavailable", "ours": bool}`. Opening adds the integration `mcp_server` of Home Assistant, limited to the API of TARS and to administrators. An entrance
   that is there already stays exactly as it is: `/api/mcp/tars` works with it. One that is there but not running counts as `unavailable`, TARS doesn't touch it. Closing and removing TARS take away only an entrance that TARS opened and nobody has changed since.
 - Logs say that a proposal came or was refused, never what is in it.
@@ -97,7 +107,16 @@ claim that something is done: it is done when the person has accepted it in TARS
 3. The proposal waits wherever the person is, in the setup, in the settings and on the overview of the home: a card "Your AI has a proposal". It opens the review.
 4. The review has one block for each part with what changes, in the words of the pages people know: new rooms, rooms that go away, devices with the room they come from, the day as a band before and
    after, features that go on or off and each of their options. A switch leaves a block out. Below: "Accept" and "Decline", and "You can undo it afterwards."
+   - What is shown is always the difference between the settings now and exactly what the switches as they are lead to. The names of rooms and devices are those of this result.
+   - A block that is off is dimmed and shows what it would bring. One that is on but brings nothing without another one says which one it needs.
+   - What changes where nobody has a switch for it, because the block is off or there is none, stands in one more card below: "This changes along with it". Guest access brings the mode
+     "Guests" along, and a room that goes leaves the features.
+   - If the choice changes nothing, it can't be accepted.
 5. After the yes the setup goes on with the next page, so the person sees everything once more in peace. In the settings the undo is offered at once.
 
-**Nothing goes unsaid.** `core/review.ts` compares the settings before and after. The compiler asks for a decision whenever the settings get a new field: shown, or never to be touched by an AI. If something
-changes that can't be shown, the proposal can't be accepted at all. If lamps come within the reach of guests, the review says so by name.
+**Nothing goes unsaid.** `core/review.ts` compares the settings before and after. The compiler asks for a decision whenever the settings get a new field: shown, or never to be touched by an AI. If a
+choice changes something that can't be shown, it can't be accepted. If guests can switch more than before, the review names each of these lamps, also when guest access itself goes on: before, it was
+nothing. Then it also names the rooms without a door in between, which stay dark at night from then on.
+
+**The devices come along.** News carry no devices. So before a new or changed proposal is shown, the page fetches them with `tars/get`, and shows both together. If that fails, nothing of the proposal is
+shown until the connection is back. If a proposal still gives something to a device the page does not know, it can't be accepted.

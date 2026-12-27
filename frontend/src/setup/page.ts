@@ -2,7 +2,7 @@
 // they only put a different frame around them.
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import {
-  FEATURES, LEVELS, CURVE, PHASES, adopt, canDecide, clock, cover, devicesIn, homeless, isLamp, keep, leftOut, knownRooms, limits, missing, movePhase, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
+  FEATURES, LEVELS, CURVE, PHASES, adopt, canDecide, clock, cover, devicesIn, dropRoom, homeless, isLamp, keep, leftOut, knownRooms, limits, missing, movePhase, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
   type DayPlan, type Device, type Found, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
 } from "../core/model";
 import type { Mode } from "../core/curve";
@@ -140,6 +140,9 @@ export class TarsPage extends LitElement {
     if (this._sheet) { e.stopPropagation(); this.close(); } else if (this._sel.size) { e.stopPropagation(); this._sel = new Set(); }
   };
   willUpdate(c: PropertyValues) {
+    // what is marked can be gone from Home Assistant by now
+    const there = [...this._sel].filter((id) => this.inv.devices.some((d) => d.id === id));
+    if (there.length < this._sel.size) { this._sel = new Set(there); if (!there.length && ["move", "device", "group"].includes(this._sheet)) this.close(); }
     if (c.has("page")) {
       this._sheet = ""; this._sel = new Set(); this._phone = false; this._toast = null;
       if (this.page === "rooms" && !this.inSettings && !this._looked) this.later("look", () => (this._looked = true), 2200);
@@ -263,8 +266,8 @@ export class TarsPage extends LitElement {
       ${groups.map(([name, list]) => html`<section>${name ? html`<h2 class="lab">${name}</h2>` : nothing}<div class="grid">${list.map(row)}</div></section>`)}
       ${s.rooms.length ? nothing : chips}
       <div class="chips"><button class="chip" @click=${() => this.open("new")}>${icon("plus", 18)}${t("rooms.add")}</button>
-        ${s.rooms.length ? html`<button class="chip" @click=${() => this.store.change((x) => { x.rooms = []; for (const d of Object.values(x.devices)) delete d.room; }, t("rooms.cleared"))}>${t("rooms.fresh")}</button>`
-          : known ? html`<button class="chip" @click=${() => { const f = suggest(this.inv, s.language); this.store.change((x) => { x.rooms = f.rooms; x.devices = f.devices; }, t("rooms.restored")); }}>${t("rooms.suggest")}</button>` : nothing}</div>
+        ${s.rooms.length ? html`<button class="chip" @click=${() => this.store.change((x) => { for (const r of x.rooms) dropRoom(x, r.id); }, t("rooms.cleared"))}>${t("rooms.fresh")}</button>`
+          : known ? html`<button class="chip" @click=${() => { const f = suggest(this.inv, s.language); this.store.change((x) => { x.rooms = f.rooms; x.devices = f.devices; /* they left the options when they went */ const o = x.options, y = f.options; o.motion.rooms = y.motion.rooms; o.motion.dark = y.motion.dark; o.climate.rooms = y.climate.rooms; o.wake.room = y.wake.room; }, t("rooms.restored")); }}>${t("rooms.suggest")}</button>` : nothing}</div>
       <p class="note">${t("rooms.untouched")}</p>`;
   }
   private roomSheet() {
@@ -281,7 +284,7 @@ export class TarsPage extends LitElement {
       ${same.length > 1 ? html`<div class="half"><button class="btn" ?disabled=${at < 1} @click=${() => step(-1)}>${t("rooms.up")}</button><button class="btn" ?disabled=${at >= same.length - 1} @click=${() => step(1)}>${t("rooms.down")}</button></div>` : nothing}
       <div class="stack">${this.s.rooms.length > 1 ? line("merge", t("rooms.merge"), () => this.open("merge")) : nothing}
         ${line("group", t("rooms.split"), () => { this.store.change((s) => { const i = s.rooms.findIndex((x) => x.id === r.id), name = t("rooms.split.name", r.name); s.rooms.splice(i + 1, 0, { ...r, id: this.newId(name, s), name, groups: [] }); }, t("rooms.added", t("rooms.split.name", r.name))); this.close(); })}
-        ${line("trash", t("rooms.delete"), () => { this.store.change((s) => { s.rooms = s.rooms.filter((x) => x.id !== r.id); for (const d of Object.values(s.devices)) if (d.room === r.id) delete d.room; }, t("rooms.deleted", r.name)); this.close(); })}</div></div></div>
+        ${line("trash", t("rooms.delete"), () => { this.store.change((s) => dropRoom(s, r.id), t("rooms.deleted", r.name)); this.close(); })}</div></div></div>
       <button class="btn pri" @click=${this.close}>${t("nav.done")}</button>`;
   }
   private icons(value: string, set: (i: string) => void) {
@@ -299,7 +302,7 @@ export class TarsPage extends LitElement {
   private mergeSheet() {
     const t = this.t, from = this._room, name = this.roomName(from);
     return html`${this.sheetHead(name)}<p class="note">${t("rooms.merge.pick")}</p><div class="stack">${this.s.rooms.filter((r) => r.id !== from).map((r) => html`<button class="r" @click=${() => {
-      this.store.change((s) => { const a = s.rooms.find((x) => x.id === from)!, b = s.rooms.find((x) => x.id === r.id)!; b.groups.push(...a.groups); s.rooms = s.rooms.filter((x) => x !== a); for (const d of Object.values(s.devices)) if (d.room === from) d.room = r.id; }, t("rooms.merged", r.name));
+      this.store.change((s) => dropRoom(s, from, r.id), t("rooms.merged", r.name));
       this.close(); }}><span class="disc">${roomIcon(r.icon)}</span><span class="t"><b>${r.name}</b><small>${this.count(r.id)}</small></span></button>`)}</div>`;
   }
 

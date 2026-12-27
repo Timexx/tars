@@ -150,7 +150,11 @@ const T = {
   "review.changed": ["changed", "geändert"],
   "review.yes": ["yes", "ja"],
   "review.no": ["no", "nein"],
-  "review.small": ["Only the order changes here.", "Hier ändert sich nur die Reihenfolge."],
+  "review.small": ["Nothing changes here that you would notice.", "Hier ändert sich nichts, was ihr merkt."],
+  "review.with": ["This only works together with “{0}”.", "Das geht nur zusammen mit „{0}“."],
+  "review.along": ["This changes along with it", "Das ändert sich mit"],
+  "review.reordered": ["in another order", "in anderer Reihenfolge"],
+  "review.noroom": ["no room", "kein Raum"],
   "review.accept": ["Accept", "Übernehmen"],
   "review.decline": ["Decline", "Ablehnen"],
   "review.away": ["Put it away", "Weglegen"],
@@ -187,6 +191,7 @@ const T = {
   "opt.guard.calm": ["Watches after quiet of", "Passt auf nach Ruhe von"],
   "opt.guests.rooms": ["Rooms for guests", "Räume für Gäste"],
   "opt.guests.shared": ["Guests may switch here too", "Hier dürfen Gäste auch schalten"],
+  "opt.guests.open": ["Stays dark while guests sleep", "Bleibt dunkel, solange Gäste schlafen"],
 
   // rooms
   "rooms.looking": ["TARS is looking around", "TARS sieht sich um"],

@@ -11,24 +11,37 @@ import copy
 import json
 import re
 import unicodedata
+from bisect import bisect_left
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from itertools import combinations
 from typing import Any, Final
 
 import probatio as vol
 
 from .const import DAY_END, DAY_START, FEATURES, MODES, PHASES
+from .guests.access import BLANK
 from .settings import MAX_ITEMS, MAX_ROOMS, Settings, check
 
 VERSION: Final = 1
 MOST_BYTES: Final = 200_000
 MOST_SAID: Final = 500
 MOST_NAME: Final = 80
+# a text is cut to its length and this many signs more before anything is done with it: room for those that are dropped
+MOST_DROPPED: Final = 300
 # so many braces that begin nothing are looked at: an answer in words has a few, and each one costs time
 MOST_BROKEN: Final = 50
 # the blocks of the page on which the person says yes. Each can be left out.
 PARTS: Final = ("rooms", "day", "features")
+# what of the proposal belongs to each, in the order it is applied: what a feature may choose depends on the rooms
+STEPS: Final = {
+    "rooms": ("rooms", "names", "lamps", "hidden"),
+    "day": ("day", "modes", "quiet"),
+    "features": ("features",),
+}
+# the parts that stand for themselves, and what of the settings they touch
+TOUCHED: Final = {"rooms": ("rooms", "devices", "options"), "day": ("house", "messages")}
 FIELDS: Final = ("tars", "say", "rooms", "names", "lamps", "hidden", "day", "modes", "quiet", "features")
 ROOM_FIELDS: Final = ("name", "was", "floor", "kind", "devices")
 # the kinds of rooms the setup offers, as ROOM_TYPES in frontend/src/setup/page.ts: kind, name, icon
@@ -141,6 +154,7 @@ WANTED: Final = {
     "timer": "a socket without a lamp or a media player",
     "sensors": "a motion, presence, door or window sensor",
 }
+NO_ROOM: Final = "is in no room"
 
 
 class Refused(Exception):
@@ -154,20 +168,41 @@ class Refused(Exception):
 # ------------------------------------------------------------------ small helpers
 
 
+# the two joiners belong to how some languages are written, between two signs that can be seen
+JOINERS: Final = "\u200c\u200d"
+LOOSE_JOINER: Final = re.compile(rf"(?<![^\s{JOINERS}])[{JOINERS}]|[{JOINERS}](?![^\s{JOINERS}])")
+
+
+def _shown(char: str) -> str:
+    """What is left of one sign: itself, a space for a control sign, or nothing."""
+    if char in JOINERS:
+        return char
+    kind = unicodedata.category(char)
+    if kind == "Cc":
+        return " "
+    return "" if kind[0] == "C" or ord(char) in BLANK else char
+
+
 def clean(text: str, longest: int = MOST_NAME) -> str:
     """Plain text from an AI: nothing that can't be seen or that turns the reading direction, cut to its length."""
-    # the two joiners belong to how some languages are written
-    kept = (
-        " " if unicodedata.category(char) == "Cc" else char
-        for char in text
-        if char in "\u200c\u200d" or unicodedata.category(char) not in ("Cs", "Cf")
-    )
-    return " ".join("".join(kept).split())[:longest].strip()
+    shown = LOOSE_JOINER.sub("", "".join(map(_shown, text[: longest + MOST_DROPPED])))
+    # the same letter is always written the same way
+    composed = unicodedata.normalize("NFC", shown)
+    return " ".join(composed.split())[:longest].rstrip(f" {JOINERS}")
 
 
 def _fold(name: str) -> str:
-    """Two names that people would read as the same."""
-    return clean(name).casefold()
+    """Two names that people would read as the same. Costs time: once for each name, never once for each room."""
+    joined = clean(name).replace("\u200c", "").replace("\u200d", "")
+    return unicodedata.normalize("NFC", joined.casefold())
+
+
+def _by_name(things: Iterable[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Rooms or floors, to be found by their folded name."""
+    found: dict[str, list[dict[str, Any]]] = {}
+    for thing in things:
+        found.setdefault(_fold(thing["name"]), []).append(thing)
+    return found
 
 
 def _quote(value: Any) -> str:
@@ -273,15 +308,17 @@ def _objects(text: str) -> tuple[list[dict[str, Any]], str]:
 # ------------------------------------------------------------------ what there is
 
 
-def _visible(settings: Settings, devices: dict[str, Any], device: str, what: str) -> str | None:
+def _visible(
+    settings: Settings, devices: dict[str, Any], device: str, what: str, rooms: Collection[str] | None = None
+) -> str | None:
     """Why this device can't be chosen for `what`, or None if it can. The interface offers the same ones."""
     if device not in devices:
         return "there is no such device"
     placed = settings["devices"].get(device, {})
     if placed.get("hidden"):
         return "is hidden"
-    if placed.get("room") not in {room["id"] for room in settings["rooms"]}:
-        return "is in no room"
+    if placed.get("room") not in (_room_ids(settings) if rooms is None else rooms):
+        return NO_ROOM
     kind, lamp = devices[device]["kind"], bool(placed.get("lamp"))
     fits = {
         "lamps": kind == "light" or (kind == "plug" and lamp),
@@ -291,10 +328,13 @@ def _visible(settings: Settings, devices: dict[str, Any], device: str, what: str
     return None if fits else f"is not {WANTED[what]}"
 
 
+def _room_ids(settings: Settings) -> set[str]:
+    return {room["id"] for room in settings["rooms"]}
+
+
 def _named_rooms(settings: Settings) -> dict[str, str]:
     """Rooms that can be named, by id. Two with the same name can't."""
-    times = Counter(_fold(room["name"]) for room in settings["rooms"])
-    return {room["id"]: room["name"] for room in settings["rooms"] if times[_fold(room["name"])] == 1}
+    return {same[0]["id"]: same[0]["name"] for same in _by_name(settings["rooms"]).values() if len(same) == 1}
 
 
 def _room_refs(options: dict[str, Any]) -> set[str]:
@@ -327,11 +367,23 @@ def _new_id(name: str, used: set[str]) -> str:
 class _Draft:
     """The settings while a proposal is laid on them. Collects every problem instead of stopping at the first."""
 
-    def __init__(self, settings: Settings, inventory: dict[str, Any]) -> None:
+    def __init__(
+        self, settings: Settings, inventory: dict[str, Any], proposal: Any, meant: Settings | None = None
+    ) -> None:
         self.before = settings
         self.after = copy.deepcopy(settings)
+        # the names of the proposal are always those of the whole result, also when only parts of it are taken
+        self.meant = self.after if meant is None else meant
+        self.inventory, self.proposal = inventory, proposal
         self.devices: dict[str, Any] = {device["id"]: device for device in inventory["devices"]}
+        self.ids = sorted(self.devices)
         self.problems: list[str] = []
+        # what each part made of the settings, before the features came
+        self.made: dict[str, Settings] = {}
+        # What could not be read is told once, and not again wherever something speaks of it: names of rooms that are
+        # already a problem, and whether the rooms, or the places of the devices, are known at all
+        self.unclear: set[str] = set()
+        self.rooms_known = self.places_known = True
 
     def problem(self, where: str, what: str) -> None:
         self.problems.append(f"{where}: {what}")
@@ -357,16 +409,18 @@ class _Draft:
 
     def name(self, where: str, given: Any) -> str:
         found = clean(given) if isinstance(given, str) else ""
-        if not found:
-            self.problem(where, "has to be a name")
-        return found
+        # accents alone are no name
+        if any(unicodedata.category(char)[0] in "LNPS" for char in found):
+            return found
+        self.problem(where, "has to be a name")
+        return ""
 
     def device(self, where: str, given: Any) -> str | None:
         if isinstance(given, str) and given in self.devices:
             return given
         same = []
         if isinstance(given, str) and SHORT_ID.fullmatch(given):
-            same = [device for device in self.devices if device.startswith(given)]
+            same = self.ids[bisect_left(self.ids, given) : bisect_left(self.ids, f"{given}\uffff")]
         if len(same) == 1:
             return same[0]
         if same:
@@ -394,79 +448,114 @@ class _Draft:
 
     def rooms(self, given: Any) -> None:
         """The whole list: what is not in it is gone, and a device that is in no room of it has none."""
+        told = len(self.problems)
+        items = self.items("rooms", given, MAX_ROOMS)
+        if len(self.problems) > told:
+            self.rooms_known = self.places_known = False
+            return
         rooms: list[dict[str, Any]] = []
         moved: dict[str, str] = {}
         # rooms that say nothing about their devices keep them
         keeping: set[str] = set()
-        used = {room["id"] for room in self.before["rooms"]} | _room_refs(self.before["options"])
-        for number, item in enumerate(self.items("rooms", given, MAX_ROOMS)):
+        used = _room_ids(self.before) | _room_refs(self.before["options"])
+        self.floors, self.old_rooms = _by_name(self.before["floors"]), _by_name(self.before["rooms"])
+        # the names in the new list, with how many rooms have each
+        names: Counter[str] = Counter()
+        for number, item in enumerate(items):
             where = f"rooms[{number}]"
             fields = self.fields(where, item, ROOM_FIELDS)
-            if not isinstance(item, dict) or (room := self._room(where, fields, rooms, used)) is None:
+            if not isinstance(item, dict):
+                self.rooms_known = self.places_known = False
                 continue
+            room, clear = self._room(where, fields, {room["id"] for room in rooms}, names, used)
             rooms.append(room)
             used.add(room["id"])
+            if not clear:
+                self.unclear.add(_fold(room["name"]))
             if "devices" not in item:
                 keeping.add(room["id"])
+                self.places_known &= clear
                 continue
-            for position, device in enumerate(self.items(f"{where}.devices", item["devices"])):
+            told = len(self.problems)
+            devices = self.items(f"{where}.devices", item["devices"])
+            self.places_known &= len(self.problems) == told
+            for position, device in enumerate(devices):
                 spot = f"{where}.devices[{position}]"
                 if (device := self.device(spot, device)) is None:
+                    # the one that was meant may be in no room only for that reason
+                    self.places_known = False
                     continue
                 if device in moved:
                     self.problem(spot, f"{_quote(device)} is in two places, a device has one room")
                 else:
                     moved[device] = room["id"]
         # a renamed room must not take the name of another one
-        had = Counter(_fold(room["name"]) for room in self.before["rooms"])
-        for name, times in Counter(_fold(room["name"]) for room in rooms).items():
-            if times > max(1, had[name]):
+        for name, times in names.items():
+            if times > max(1, len(self.old_rooms.get(name, []))):
                 self.problem("rooms", f"{times} rooms are called {_quote(name)}, give each its own name")
+                self.unclear.add(name)
         self._move(rooms, moved, keeping)
 
     def _room(
-        self, where: str, item: dict[str, Any], rooms: list[dict[str, Any]], used: set[str]
-    ) -> dict[str, Any] | None:
-        """One room of the new list: the one of this name as it is, or a new one."""
-        if not (name := self.name(f"{where}.name", item.get("name"))):
-            return None
+        self, where: str, item: dict[str, Any], there: set[str], names: Counter[str], used: set[str]
+    ) -> tuple[dict[str, Any], bool]:
+        """One room of the new list: the one of this name as it is, or a new one. And whether it is clear which one.
+
+        If it is not, a new one stands in for it, so that everything else about it can be looked at as well.
+        """
+        given, renamed = item.get("name"), "was" in item
+        # the name it has now: the one it gets, or the one a renamed room had
+        called = item["was"] if renamed else given
+        same = self.old_rooms.get(_fold(called), []) if isinstance(called, str) else []
+        # a name that is there already is as the person wants it, whatever it is made of
+        name = given if any(room["name"] == given for room in same) else self.name(f"{where}.name", given)
         floor = self._floor(f"{where}.floor", item["floor"]) if "floor" in item else None
         kind = item.get("kind")
         if "kind" in item and not (isinstance(kind, str) and kind in ICON_OF):
             self.problem(f"{where}.kind", f"there is no kind {_quote(kind)}, use: {_listed(ICON_OF)}")
             kind = None
-        # the name it has now: the one it gets, or the one a renamed room had
-        called = name
-        if "was" in item:
-            if not (called := self.name(f"{where}.was", item["was"])):
-                return None
-            if not any(_fold(room["name"]) == _fold(called) for room in self.before["rooms"]):
-                there = _listed(room["name"] for room in self.before["rooms"])
-                self.problem(f"{where}.was", f"there is no room {_quote(called)}, the rooms are: {there}")
-                return None
-        same = [room for room in self.before["rooms"] if _fold(room["name"]) == _fold(called)]
-        if len(same) > 1:
-            same = [room for room in same if floor and room.get("floor") == floor]
-            if len(same) != 1:
+        # `counts`: whether the new name can be compared with those of the other rooms
+        clear = counts = bool(name)
+        if renamed and not same:
+            clear = False
+            if self.name(f"{where}.was", called):
+                old = _listed(room["name"] for room in self.before["rooms"])
+                self.problem(f"{where}.was", f"there is no room {_quote(called)}, the rooms are: {old}")
+        if len(same) > 1 and not (same := self._one_of(same, called, floor, "floor" in item)):
+            clear = counts = False
+            # with a floor that does not exist it can't be known, and that is told already
+            if floor or "floor" not in item:
                 self.problem(f"{where}.name", f"two rooms are called {_quote(called)}, name their floor or rename one")
-                return None
-        if same:
-            if any(room["id"] == same[0]["id"] for room in rooms):
-                self.problem(f"{where}.name", f"the room {_quote(called)} is there twice")
-                return None
-            renamed = {"name": name} if _fold(name) != _fold(called) else {}
-            return copy.deepcopy(same[0]) | renamed | ({"floor": floor} if floor else {})
-        if any(_fold(room["name"]) == _fold(name) for room in rooms):
+        if same and same[0]["id"] in there:
+            self.problem(f"{where}.name", f"the room {_quote(called)} is there twice")
+            same, clear, counts = [], False, False
+        if not same and counts and names[_fold(name)]:
             self.problem(f"{where}.name", f"two rooms are called {_quote(name)}, give each its own name")
-            return None
+            clear = counts = False
+        if counts:
+            names[_fold(name)] += 1
+        if same:
+            # whoever says which room it was wants exactly this name. Without that, capital letters say nothing
+            new_name = {"name": name} if renamed and name else {}
+            return copy.deepcopy(same[0]) | new_name | ({"floor": floor} if floor else {}), clear
         room = {"id": _new_id(name, used), "name": name, "icon": ICON_OF.get(kind, NO_KIND_ICON), "groups": []}
         # as the setup does it: the lowest floor, but nothing for the garden
         if floor is None and kind != "outside" and self.before["floors"]:
             floor = self.before["floors"][-1]["id"]
-        return room | ({"floor": floor} if floor else {})
+        return room | ({"floor": floor} if floor else {}), clear
+
+    @staticmethod
+    def _one_of(same: list[dict[str, Any]], called: str, floor: str | None, told: bool) -> list[dict[str, Any]]:
+        """The one of several rooms with this name: its floor tells, or else that it is written exactly like this."""
+        if told:
+            same = [room for room in same if floor and room.get("floor") == floor]
+            if len(same) == 1:
+                return same
+        exactly = [room for room in same if room["name"] == called]
+        return exactly if len(exactly) == 1 else []
 
     def _floor(self, where: str, given: Any) -> str | None:
-        same = [f for f in self.before["floors"] if isinstance(given, str) and _fold(f["name"]) == _fold(given)]
+        same = self.floors.get(_fold(given), []) if isinstance(given, str) else []
         if len(same) == 1:
             return same[0]["id"]
         floors = _listed(floor["name"] for floor in self.before["floors"])
@@ -494,7 +583,7 @@ class _Draft:
                     if not (was.get(device) == room["id"] and self.after["devices"][device].get("room") != room["id"])
                 ]
         self.after["rooms"] = rooms
-        self._forget({room["id"] for room in self.before["rooms"]} - here)
+        self._forget(_room_ids(self.before) - here)
 
     def _forget(self, gone: set[str]) -> None:
         """A room that goes takes its place in the options with it. Light moments stay, they are the person's work."""
@@ -513,17 +602,20 @@ class _Draft:
     def names(self, given: Any) -> None:
         if not isinstance(given, dict):
             return self.problem("names", "has to be an object with a name for each id")
-        for key, value in given.items():
-            device = self.device("names", key)
+        for key, value, device in self._each("names", given):
+            now = self.after["devices"].get(device, {}).get("name")
+            # a name that is there already is as the person wants it, whatever it is made of
+            if now is not None and value == now:
+                continue
             name = self.name(f"names.{clean(key, 40)}", value)
-            if device and name and clean(self.after["devices"].get(device, {}).get("name", "")) != name:
+            if device and name and clean(now or "") != name:
                 self.placed(device)["name"] = name
 
     def lamps(self, given: Any) -> None:
         if not isinstance(given, dict):
             return self.problem("lamps", "has to be an object with true or false for each id of a socket")
-        for key, value in given.items():
-            if (device := self.device("lamps", key)) is None:
+        for key, value, device in self._each("lamps", given):
+            if device is None:
                 continue
             where = f"lamps.{clean(key, 40)}"
             if self.devices[device]["kind"] != "plug":
@@ -533,13 +625,24 @@ class _Draft:
             else:
                 self.placed(device)["lamp"] = value
 
+    def _each(self, where: str, given: dict[str, Any]) -> Iterable[tuple[str, Any, str | None]]:
+        """What is said about each device, and which one it is. Two lengths of an id can be the same device."""
+        found: set[str] = set()
+        for key, value in given.items():
+            device = self.device(where, key)
+            if device in found:
+                self.problem(f"{where}.{clean(key, 40)}", "is there twice")
+            elif device:
+                found.add(device)
+            yield key, value, device
+
     def hidden(self, given: Any) -> None:
         """The whole list of what is hidden."""
-        hidden = [device for _, device in self.device_list("hidden", self.items("hidden", given))]
+        hidden = {device for _, device in self.device_list("hidden", self.items("hidden", given))}
         for device, placed in self.after["devices"].items():
             if device in self.devices and device not in hidden and placed.get("hidden"):
                 del placed["hidden"]
-        for device in hidden:
+        for device in sorted(hidden):
             self.placed(device)["hidden"] = True
 
     # -------------------------------------------------------------- day, modes, quiet
@@ -632,6 +735,9 @@ class _Draft:
     # -------------------------------------------------------------- features
 
     def features(self, given: Any) -> None:
+        self.meant_rooms, self.meant_ids = _by_name(self.meant["rooms"]), _room_ids(self.meant)
+        self.named = _named_rooms(self.before)
+        self.fitting: dict[str, list[set[str]]] = {}
         for feature, wanted in self.fields("features", given, FEATURES).items():
             if feature in FEATURES:
                 self._feature(feature, wanted)
@@ -680,7 +786,7 @@ class _Draft:
             else:
                 self.problem(where, 'has to be "dark" or "evening"')
         elif option.what == "room":
-            if room := self._room_named(where, value):
+            if (room := self._room_named(where, value)) in _room_ids(self.after):
                 options[field] = room
         elif option.what == "rooms":
             self._room_list(options, field, where, value)
@@ -688,14 +794,16 @@ class _Draft:
             self._chosen(options, field, where, option.what, value)
 
     def _room_named(self, where: str, given: Any) -> str | None:
-        rooms = self.after["rooms"]
-        same = [room for room in rooms if isinstance(given, str) and _fold(room["name"]) == _fold(given)]
+        """The room this name means in the whole result. Without the part "rooms" it may not be there."""
+        called = _fold(given) if isinstance(given, str) else None
+        same = self.meant_rooms.get(called, []) if called is not None else []
         if len(same) == 1:
             return same[0]["id"]
         if same:
-            self.problem(where, f"two rooms are called {_quote(given)}, the person has to rename one in TARS")
-        else:
-            there = _listed(room["name"] for room in rooms)
+            if called not in self.unclear:
+                self.problem(where, f"two rooms are called {_quote(given)}, the person has to rename one in TARS")
+        elif self.rooms_known or called is None:
+            there = _listed(room["name"] for room in self.meant["rooms"])
             self.problem(where, f"there is no room {_quote(given)}, the rooms are: {there}")
         return None
 
@@ -709,29 +817,54 @@ class _Draft:
                 self.problem(f"{where}[{number}]", "is there twice")
             else:
                 found.append(room)
-        self._replace(options, field, given, found, _named_rooms(self.before).__contains__)
+        self._replace(options, field, given, found, self.named, self.meant_ids, _room_ids(self.after))
 
     def _chosen(self, options: dict[str, Any], field: str, where: str, what: str, value: Any) -> None:
+        if what not in self.fitting:
+            self.fitting[what] = [self._fitting(each, what) for each in (self.before, self.meant, self.after)]
+        seen, meant, here = self.fitting[what]
         given = self.items(where, value)
         found: list[str] = []
         for number, device in self.device_list(where, given):
-            if why := _visible(self.after, self.devices, device, what):
-                self.problem(f"{where}[{number}]", f"{_quote(device)} {why}")
-            else:
+            why = _visible(self.meant, self.devices, device, what, self.meant_ids)
+            if why is None:
                 found.append(device)
-        self._replace(options, field, given, found, lambda x: _visible(self.before, self.devices, x, what) is None)
+            elif why != NO_ROOM or self.places_known:
+                self.problem(f"{where}[{number}]", f"{_quote(device)} {why}")
+        self._replace(options, field, given, found, seen, meant, here)
 
-    def _replace(self, options: dict[str, Any], field: str, given: list[Any], found: list[str], seen: Any) -> None:
-        """The new list, and behind it what the AI could not see and so can't have meant to take out."""
-        old = options[field]
+    def _fitting(self, settings: Settings, what: str) -> set[str]:
+        """Every device that can be chosen for `what` with these settings."""
+        rooms = _room_ids(settings)
+        return {device for device in self.devices if _visible(settings, self.devices, device, what, rooms) is None}
+
+    def _replace(
+        self,
+        options: dict[str, Any],
+        field: str,
+        given: list[Any],
+        found: list[str],
+        seen: Collection[str],
+        meant: Collection[str],
+        here: Collection[str],
+    ) -> None:
+        """The new list. `seen`: what the AI could see, `meant`: what is in the whole result, `here`: in this one."""
+        old, new = options[field], [x for x in found if x in here]
         # nothing of it is there when the rooms were left out: then the list stays as it is
-        if found == [x for x in old if seen(x)] or (given and not found):
+        if given and not new:
             return
-        options[field] = found + [x for x in old if x not in found and not seen(x)]
+        # What the AI could not see it can't have meant to take out. And what is not there any more in the whole result
+        # it could not name: if that stays after all, it stays in the list as well.
+        chosen = set(new)
+        new += [x for x in old if x not in chosen and (x not in seen or (x in here and x not in meant))]
+        # the order says nothing
+        if set(new) != set(old):
+            options[field] = new
 
 
-def _draft(settings: Settings, inventory: dict[str, Any], proposal: Any, parts: Iterable[str]) -> _Draft:
-    draft = _Draft(settings, inventory)
+def _draft(settings: Settings, inventory: dict[str, Any], proposal: Any) -> _Draft:
+    """The whole proposal, laid on the settings."""
+    draft = _Draft(settings, inventory, proposal)
     if not isinstance(proposal, dict):
         draft.problems.append("the proposal has to be one JSON object")
         return draft
@@ -746,18 +879,25 @@ def _draft(settings: Settings, inventory: dict[str, Any], proposal: Any, parts: 
         draft.problem("tars", f"has to be {VERSION}")
     if not isinstance(proposal.get("say", ""), str):
         draft.problem("say", "has to be a short text")
-    # what a feature may choose depends on the rooms and devices, so those come first
-    steps = {
-        "rooms": ("rooms", "names", "lamps", "hidden"),
-        "day": ("day", "modes", "quiet"),
-        "features": ("features",),
-    }
-    for part in PARTS:
-        if part in parts:
-            for field in steps[part]:
-                if field in proposal:
-                    getattr(draft, field)(proposal[field])
+    for part, fields in STEPS.items():
+        for field in fields:
+            if field in proposal:
+                getattr(draft, field)(proposal[field])
+        draft.made[part] = copy.deepcopy({key: draft.after[key] for key in TOUCHED.get(part, ())})
     return draft
+
+
+def _taken(whole: _Draft, parts: Collection[str]) -> Settings:
+    """The settings with only these parts. What the proposal means is known by now, this only decides what is taken."""
+    if all(part in parts for part in PARTS):
+        return whole.after
+    draft = _Draft(whole.before, whole.inventory, whole.proposal, whole.after)
+    for part in TOUCHED:
+        if part in parts:
+            draft.after |= copy.deepcopy(whole.made[part])
+    if "features" in parts and "features" in whole.proposal:
+        draft.features(whole.proposal["features"])
+    return draft.after
 
 
 def _checked(settings: Settings) -> list[str]:
@@ -770,16 +910,24 @@ def _checked(settings: Settings) -> list[str]:
     return []
 
 
+def _whole(settings: Settings, inventory: dict[str, Any], proposal: Any) -> _Draft:
+    """The whole proposal, if it fits. Raises `Refused` with everything that is wrong with it."""
+    proposal = tidy(proposal)
+    if len(json.dumps(proposal, ensure_ascii=False, default=str).encode()) > MOST_BYTES:
+        raise Refused([f"the proposal is longer than {MOST_BYTES // 1000} kB"])
+    draft = _draft(settings, inventory, proposal)
+    if found := draft.problems or _checked(draft.after):
+        raise Refused(found)
+    return draft
+
+
 def problems(settings: Settings, inventory: dict[str, Any], proposal: Any) -> list[str]:
     """Everything that is wrong with it, or nothing."""
     try:
-        proposal = tidy(proposal)
+        _whole(settings, inventory, proposal)
     except Refused as refused:
         return refused.problems
-    if len(json.dumps(proposal, ensure_ascii=False, default=str).encode()) > MOST_BYTES:
-        return [f"the proposal is longer than {MOST_BYTES // 1000} kB"]
-    draft = _draft(settings, inventory, proposal, PARTS)
-    return draft.problems or _checked(draft.after)
+    return []
 
 
 def apply(settings: Settings, inventory: dict[str, Any], proposal: Any, parts: Iterable[str] = PARTS) -> Settings:
@@ -787,12 +935,31 @@ def apply(settings: Settings, inventory: dict[str, Any], proposal: Any, parts: I
 
     What only the parts that are left out would have brought, such as a new room a feature speaks of, is left out too.
     """
-    if found := problems(settings, inventory, proposal):
-        raise Refused(found)
-    after = _draft(settings, inventory, tidy(proposal), set(parts)).after
+    after = _taken(_whole(settings, inventory, proposal), set(parts))
     if found := _checked(after):
         raise Refused(found)
     return after
+
+
+def ways(settings: Settings, inventory: dict[str, Any], proposal: Any) -> dict[tuple[str, ...], Settings]:
+    """Every choice of parts a person has, with the settings it leads to. Raises `Refused` like `apply`.
+
+    First the smallest choice that leads to the same as all parts, then every other one out of its parts. A part that
+    changes nothing is in none, and without any change there is no choice at all.
+    """
+    whole = _whole(settings, inventory, proposal)
+    needed: tuple[str, ...] = PARTS
+    for part in PARTS:
+        less = tuple(each for each in needed if each != part)
+        if _taken(whole, less) == whole.after:
+            needed = less
+    found: dict[tuple[str, ...], Settings] = {}
+    for many in range(len(needed), 0, -1):
+        for parts in combinations(needed, many):
+            found[parts] = whole.after if parts == needed else _taken(whole, parts)
+            if parts != needed and (wrong := _checked(found[parts])):
+                raise Refused(wrong)
+    return found
 
 
 def said(proposal: dict[str, Any]) -> str:
