@@ -1,11 +1,13 @@
 """Which page Home Assistant opens with: TARS, or its own overview as before.
 
 Only after a yes, and there is always a way back: what was there before is remembered, nothing is deleted. It is the
-same setting that Home Assistant has itself under "Dashboards", so whoever changes it there is right as well.
+same setting that Home Assistant has itself under "Dashboards", so whoever changes it there is right as well: what TARS
+had hidden or put aside then comes back by itself.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Final
@@ -36,6 +38,8 @@ class StartPage:
         self._system: Any = None
         self._listeners: list[Callable[[], None]] = []
         self._stop: Callable[[], None] | None = None
+        # everything that changes the start page or what is remembered about it, one after the other
+        self._lock = asyncio.Lock()
 
     async def async_load(self) -> None:
         """These parts of Home Assistant are not made for others. If they change one day, everything else goes on."""
@@ -48,12 +52,17 @@ class StartPage:
 
     async def async_start(self) -> None:
         if self._system is not None:
-            self._stop = self._system.async_subscribe(CORE, self._tell)
+            self._stop = self._system.async_subscribe(CORE, self._changed)
+            # it may have been changed while TARS was not running
+            self._changed()
 
     async def async_stop(self) -> None:
         if self._stop:
             self._stop()
             self._stop = None
+        # what is still on its way back finishes before the memory is written for the last time
+        async with self._lock:
+            pass
 
     # ------------------------------------------------------------------ how it is
 
@@ -82,23 +91,29 @@ class StartPage:
         """For everybody. Who has chosen a page of their own keeps it, except the person who asks for this."""
         if not self.possible:
             raise RuntimeError("not possible here")
-        saved = self._memory.get(MEMORY) or {}
-        if on and not self.on:
-            core = self._core()
-            before = core.get(CHOICE)
-            # still hidden from last time, if somebody chose another page in Home Assistant itself in the meantime
-            hidden = dict(saved.get("hidden", {}))
-            for path in (OVERVIEW, before):
-                if path and path not in hidden and self._there(path):
-                    hidden[path] = self._hide(path)
-            saved = {"before": before, "hidden": hidden, "own": saved.get("own", {})}
-            await self._system.async_set_item(CORE, core | {CHOICE: TARS})
-        elif not on:
-            await self._async_back(saved)
-            saved = {}
-        if on and (own := await self._async_own(user, None)) and own != TARS:
-            saved["own"] = {**saved.get("own", {}), user: own}
-        self._memory.async_set(MEMORY, {**saved, "asked": True})
+        async with self._lock:
+            saved = self._memory.get(MEMORY) or {}
+            if on:
+                core = self._core()
+                before = saved.get("before") if self.on else core.get(CHOICE)
+                hidden = dict(saved.get("hidden", {}))
+                for path in (OVERVIEW, before):
+                    if path and self._there(path):
+                        was = self._hide(path)
+                        # hidden already: what is remembered from before TARS hid it stays
+                        if was is not False or path not in hidden:
+                            hidden[path] = was
+                saved = {"before": before, "hidden": hidden, "own": saved.get("own", {})}
+                if not self.on:
+                    await self._system.async_set_item(CORE, core | {CHOICE: TARS})
+                # an own choice of TARS is left alone, so it is still theirs after the way back
+                if (own := await self._async_own(user)) and own != TARS:
+                    await self._async_own(user, None)
+                    saved["own"] = {**saved["own"], user: own}
+            else:
+                await self._async_back(saved)
+                saved = {}
+            self._memory.async_set(MEMORY, {**saved, "asked": True})
         self._panels_changed()
         self._tell()
 
@@ -106,11 +121,32 @@ class StartPage:
         """TARS goes away: nobody may be left with a start page that does not exist."""
         if not self.possible:
             return
-        await self._async_back(self._memory.get(MEMORY) or {})
-        for user in await self._hass.auth.async_get_users():
-            if await self._async_own(user.id) == TARS:
-                await self._async_own(user.id, None)
-        self._memory.async_set(MEMORY, {"asked": True})
+        async with self._lock:
+            await self._async_back(self._memory.get(MEMORY) or {})
+            for user in await self._hass.auth.async_get_users():
+                if await self._async_own(user.id) == TARS:
+                    await self._async_own(user.id, None)
+            self._memory.async_set(MEMORY, {"asked": True})
+        self._panels_changed()
+
+    @callback
+    def _changed(self) -> None:
+        """The choice for everybody was written, by TARS or in Home Assistant itself."""
+        self._tell()
+        if not self.on:
+            self._hass.async_create_task(self._async_follow())
+
+    async def _async_follow(self) -> None:
+        """Home Assistant no longer opens with TARS: what TARS had hidden or put aside comes back, the new choice stays.
+
+        After that nothing is remembered, so it happens once, and what TARS changes itself does not start it again.
+        """
+        async with self._lock:
+            saved = self._memory.get(MEMORY) or {}
+            if self.on or not saved.keys() - {"asked"}:
+                return
+            await self._async_back(saved)
+            self._memory.async_set(MEMORY, {"asked": True})
         self._panels_changed()
 
     async def _async_back(self, saved: Json) -> None:

@@ -140,10 +140,14 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
 TARS is meant to be the only page people need. After the start, the last page of the setup asks "Should TARS be your start page?", and whoever did not
 answer finds the same question once on the overview. `start_page.py` does what the answer says:
 
-- **Yes:** Home Assistant opens with TARS on every device (`default_panel` of the whole home), and the "Overview" of Home Assistant, or whatever was
-  the start page before, disappears from the sidebar. It is the setting Home Assistant has itself, so changing it there is fine too.
+- **Yes:** Home Assistant opens with TARS on every device (`default_panel` of the whole home), and the "Overview" of Home Assistant and whatever was
+  the start page before disappear from the sidebar. It is the setting Home Assistant has itself, so changing it there is fine too: as soon as Home
+  Assistant no longer opens with TARS, what TARS had hidden or put aside comes back by itself, and what was chosen there stays. Was it changed while
+  TARS was not running, this happens at the next start.
 - **The bar on the left** folds in to its icons, so that the home has the room (`core/sidebar.ts`). Home Assistant remembers the bar on each device,
-  so TARS does this once on each device, the first time it is opened there. Whoever unfolds it again keeps it that way.
+  so TARS does this once on each device, whoever comes, the first time somebody opens it there who has TARS as start page. Whoever unfolds it again
+  keeps it that way. Once TARS is no longer the start page, for everybody or for the person for whom the bar was folded, it gets as wide as it was the
+  next time TARS is opened there, unless somebody has changed it since.
 - **The way back** is in the settings of TARS under "Start page", at any time, with a picture of both. What was there before comes back exactly as it was. Nothing
   is ever deleted.
 - Whoever has picked a page of their own keeps it, except the person who says yes.

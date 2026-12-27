@@ -57,4 +57,55 @@ describe("the bar of Home Assistant", () => {
     const shut = { ...keeps, setItem: () => { throw new Error("full"); } };
     expect(foldBar({ dockedSidebar: "docked", systemData: TARS, userData: NONE }, false, shut)).toBeUndefined();
   });
+
+  describe("on a device that two people use", () => {
+    const ann = { id: "ann" }, bob = { id: "bob" };
+    const shared = () => { const d = device({ dockedSidebar: "docked", systemData: TARS, userData: NONE, user: bob }); return { ...d, as: (user: { id: string }, userData: Bar["userData"] = NONE) => { Object.assign(d.bar, { user, userData }); return d.look(); } }; };
+
+    it("folds once, whoever comes", () => {
+      const { bar, as } = shared();
+      expect(as(bob)).toBe("auto");
+      bar.dockedSidebar = "docked";
+      expect([as(bob), as(ann, { default_panel: "history" }), as(bob), as(ann)]).toEqual([undefined, undefined, undefined, undefined]);
+    });
+
+    it("is wide again once TARS is over for everybody, whoever sees that first", () => {
+      const { bar, as } = shared();
+      as(bob);
+      bar.systemData = NONE;
+      expect(as(ann, { default_panel: "history" })).toBe("docked");
+    });
+
+    it("is wide again once the person it was folded for has another page, and is not folded a second time", () => {
+      const { bar, as } = shared();
+      as(bob);
+      expect(as(bob, { default_panel: "history" })).toBe("docked");
+      expect([as(ann), as(bob)]).toEqual([undefined, undefined]);
+      // over for everybody and then a new yes: that is a new start page
+      bar.systemData = NONE;
+      expect(as(ann)).toBeUndefined();
+      bar.systemData = TARS;
+      expect(as(ann)).toBe("auto");
+    });
+
+    it("is left alone by somebody for whom TARS never was the start page", () => {
+      const { bar, as } = shared();
+      bar.systemData = NONE;
+      expect(as(bob, TARS)).toBe("auto");
+      expect([as(ann), as(bob, TARS)]).toEqual([undefined, undefined]);
+      expect(bar.dockedSidebar).toBe("auto");
+      expect(as(bob)).toBe("docked");
+    });
+
+    it("keeps what a device remembered before it was kept for whom", () => {
+      kept.set("tars.sidebar", "docked");
+      const { bar, as } = shared();
+      bar.dockedSidebar = "auto";
+      expect([as(bob), as(ann, { default_panel: "history" }), as(bob)]).toEqual([undefined, undefined, undefined]);
+      expect(as(bob, { default_panel: "history" })).toBe("docked");
+      kept.set("tars.sidebar", "docked");
+      Object.assign(bar, { dockedSidebar: "auto", systemData: NONE });
+      expect(as(ann)).toBe("docked");
+    });
+  });
 });
