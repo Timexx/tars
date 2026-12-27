@@ -114,6 +114,23 @@ async def test_undo_goes_back_named_steps_and_keeps_twenty(hass: HomeAssistant, 
         await store.async_undo(store.revision)
 
 
+async def test_what_was_saved_before_a_field_was_new_is_complete(hass: HomeAssistant, settings: dict[str, Any]) -> None:
+    """Also the older steps that are kept for undo."""
+    store = await fresh(hass)
+    await store.async_save(settings, 0)
+    await store.async_save(named(settings, "Lounge"), 1, "renamed")
+    file = storage.Store[dict[str, Any]](hass, 1, "tars.settings", private=True)
+    data = await file.async_load()
+    assert data
+    del data["settings"]["house"]["power"], data["past"][0]["settings"]["house"]["power"]
+    await file.async_save(data)
+
+    again = await fresh(hass)
+    assert again.settings and again.settings["house"]["power"] == "usual"
+    await again.async_undo(again.revision)
+    assert again.settings["house"]["power"] == "usual" and first_room(again) != "Lounge"
+
+
 async def test_listeners_hear_every_change_and_can_leave(hass: HomeAssistant, settings: dict[str, Any]) -> None:
     store, heard = await fresh(hass), []
     leave = store.async_listen(lambda: heard.append(store.revision))

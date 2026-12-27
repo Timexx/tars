@@ -199,6 +199,28 @@ async def test_what_is_switched_on_by_hand_afterwards_goes_off_the_same_way(flat
         assert not flat.on("sofa") and flat.why("sofa") == "away"
 
 
+@pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.parametrize("power", ["usual", "stay"])
+@pytest.mark.parametrize("name", ["sofa", "desk"], ids=["with a sensor", "without"])
+async def test_a_lamp_with_power_again_does_not_burn_until_they_are_back(
+    flat: House, clock, name: str, power: str, stale: bool
+) -> None:
+    """Everybody is on holiday, there was no power for a while, and now the lamp shines by itself."""
+    flat.settings["house"]["power"] = power
+    await flat.begin()
+    await leave(flat, clock)
+    await clock.on(hours=5)
+    await flat.set(name, "unavailable")
+    await clock.on(minutes=20)
+    if stale:
+        await flat.set(name, "off")
+    await flat.set(name, "on", brightness=254)
+    await clock.on(minutes=5)
+    assert flat.lit() == {name}
+    await clock.on(minutes=5, seconds=10)
+    assert flat.lit() == set()
+
+
 async def test_movement_alone_switches_nothing_off_once_they_are_gone(hass, flat: House, clock) -> None:
     await flat.begin()
     await leave(flat, clock)

@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_ON
 from homeassistant.core import Event, State, callback
 from homeassistant.util import dt as dt_util
 
+from ..layers.automatic import alike
 from . import Feature
+
+if TYPE_CHECKING:
+    from ..runtime import Tars
 
 MEMORY: Final = "by_hand"
 # seconds after the last change until TARS looks what has become of the room
@@ -20,31 +24,20 @@ EMPTY: Final = timedelta(minutes=30)
 WITHOUT_SENSOR: Final = timedelta(minutes=60)
 
 
-def alike(one: State, other: State) -> bool:
-    """Whether two states of a lamp look the same to people. Lamps round what they were told."""
-    if one.state != other.state:
-        return False
-    if one.state != STATE_ON:
-        return True
-    a, b = one.attributes, other.attributes
-    if abs((a.get("brightness") or 0) - (b.get("brightness") or 0)) > 12:
-        return False
-    if (a.get("effect") or "off").lower() != (b.get("effect") or "off").lower():
-        return False
-    if (mode := a.get("color_mode")) and (other_mode := b.get("color_mode")) and mode != other_mode:
-        return False
-    if (warm := a.get("color_temp_kelvin")) and (cold := b.get("color_temp_kelvin")):
-        return 0.95 <= warm / cold <= 1.05
-    if (left := a.get("hs_color")) and (right := b.get("hs_color")):
-        return abs((left[0] - right[0] + 180) % 360 - 180) <= 5 and abs(left[1] - right[1]) <= 5
-    return True
-
-
 class ByHand(Feature):
     """Sees when somebody uses a lamp where TARS switches by itself, and holds the room."""
 
     key = "by_hand"
     always = True
+
+    def __init__(self, tars: Tars) -> None:
+        super().__init__(tars)
+        # a lamp may have power again before anything has begun
+        tars.automatic.sensed = self._sensed
+
+    def _sensed(self, room: str | None) -> bool:
+        """Whether a room has a sensor for motion or presence, also if it does not answer right now."""
+        return room is not None and bool(self.things.sensors(room, "motion", "presence"))
 
     def begin(self) -> None:
         # entity -> lamp and room

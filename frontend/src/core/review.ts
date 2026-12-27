@@ -33,7 +33,7 @@ export interface Review {
 
 // The compiler asks for a decision here whenever the settings get something new. "fixed": no AI may touch it.
 const FIELDS: Record<keyof Settings, "shown" | "fixed"> = { version: "fixed", language: "fixed", floors: "fixed", rooms: "shown", devices: "shown", huePaired: "fixed", house: "shown", messages: "shown", features: "shown", options: "shown", others: "fixed", backup: "fixed" };
-const HOUSE: Record<keyof Settings["house"], "shown" | "fixed"> = { freeDays: "shown", plan: "shown", freeOwn: "shown", curve: "fixed", skip: "shown", modes: "shown", hold: "fixed" };
+const HOUSE: Record<keyof Settings["house"], "shown" | "fixed"> = { freeDays: "shown", plan: "shown", freeOwn: "shown", curve: "fixed", skip: "shown", modes: "shown", hold: "fixed", power: "fixed" };
 const MESSAGES: Record<keyof Settings["messages"], "shown" | "fixed"> = { people: "fixed", quiet: "shown" };
 const PLACED: Record<keyof Placed, "shown" | "fixed"> = { room: "shown", name: "shown", lamp: "shown", at: "fixed", hidden: "shown" };
 const OPTIONS: { [F in keyof Options]: Record<keyof Options[F], Kind | "fixed" | "open"> } = {

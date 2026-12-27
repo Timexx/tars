@@ -42,7 +42,7 @@ def test_accepts_what_the_interface_suggests(file: str) -> None:
     ("path", "value"),
     [
         ("version", 2), ("version", True), ("language", "fr"), ("rooms", {}), ("unknown", 1), ("house", ...),
-        ("house/hold", "forever"), ("house/freeDays", [7]), ("house/freeDays", [1, 1]), ("house/freeDays", [True]),
+        ("house/hold", "forever"), ("house/power", "never"), ("house/power", None), ("house/freeDays", [7]), ("house/freeDays", [1, 1]), ("house/freeDays", [True]),
         ("house/plan/work/night", 1621), ("house/plan/work/early", 179), ("house/plan/work/early", 390.5),
         ("house/plan/work/evening", 400), ("house/skip/work", ["early", "waking", "active", "day", "evening", "night"]),
         ("house/skip/work", ["noon"]), ("house/curve/day/level", 0), ("house/curve/day/kelvin", 9000),
@@ -57,6 +57,12 @@ def test_accepts_what_the_interface_suggests(file: str) -> None:
 def test_refuses(settings: dict[str, Any], path: str, value: Any) -> None:
     with pytest.raises(vol.Invalid):
         check(put(settings, path, value))
+
+
+def test_without_an_answer_about_power_it_is_as_usual(settings: dict[str, Any]) -> None:
+    """Saved before it could be chosen, or sent by a page that has been open since then."""
+    assert check(put(settings, "house/power", ...)) == put(settings, "house/power", "usual")
+    assert check(put(settings, "house/power", "stay"))["house"]["power"] == "stay"
 
 
 @pytest.mark.parametrize("raw", [None, [], "tars", 1, {}])

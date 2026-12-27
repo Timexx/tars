@@ -8,20 +8,29 @@ import logging
 import math
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from homeassistant.components.automation import EVENT_AUTOMATION_TRIGGERED
 from homeassistant.components.light import ColorMode
 from homeassistant.components.script import EVENT_SCRIPT_STARTED
-from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_RESTORED,
+    EVENT_STATE_CHANGED,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from homeassistant.util.color import color_RGB_to_hs, color_temperature_to_hs
 
-from ..const import EVENT_SWITCHED
+from ..const import EVENT_SWITCHED, SETTLES
 from . import Layer
 
 if TYPE_CHECKING:
@@ -106,6 +115,15 @@ class _Deed:
     ticket: str = ""
 
 
+@dataclass(slots=True)
+class _Return:
+    """A lamp that can be reached again since a moment ago, and what it says until `stop` is due."""
+
+    # How it was before it was gone, or, if nobody knows, what it said first. None: only what TARS did is known.
+    before: State | None
+    stop: CALLBACK_TYPE
+
+
 class AutomaticLayer(Layer):
     """Switches lamps, unless something says no, and remembers why.
 
@@ -129,6 +147,8 @@ class AutomaticLayer(Layer):
         # set by features/guests.py: rooms that belong to a visit, and rooms next door that rest for the night
         self.guest_room: Callable[[str | None], bool] = nowhere
         self.resting: Callable[[str | None], bool] = nowhere
+        # set by features/by_hand.py: rooms with a sensor for motion or presence
+        self.sensed: Callable[[str | None], bool] = nowhere
         self._deeds: dict[str, _Deed] = {}
         self._watching: dict[str, CALLBACK_TYPE] = {}
         self._mine: dict[str, None] = {}
@@ -136,9 +156,16 @@ class AutomaticLayer(Layer):
         # lamp -> its last change and who it was. Whoever asks later gets the same answer, although by then it may be
         # known no longer.
         self._said: dict[str, tuple[State, Who]] = {}
+        # lamps that can't be reached, and how they were before. Not those that Home Assistant only waits for itself.
+        self._gone: dict[str, State] = {}
+        self._returns: dict[str, _Return] = {}
+        # lamps that shine by themselves since they have power again, and are to stay like this
+        self._staying: set[str] = set()
         self._stops: list[CALLBACK_TYPE] = []
 
     async def async_start(self) -> None:
+        # first of all, so that whoever asks `who` hears of a lamp after this layer has
+        self._stops = [self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._async_power, event_filter=_may_be_lamp)]
         for lamp, saved in (self.memory.get(MEMORY) or {}).items():
             settings = self.store.settings
             if settings is None or (entity_id := lamp_entity(self.hass, settings, lamp)) is None:
@@ -147,7 +174,7 @@ class AutomaticLayer(Layer):
             state = self.hass.states.get(entity_id)
             if state is None or state.state in NOTHING or self._is_as_asked(deed, state):
                 self._remember(lamp, deed)
-        self._stops = [
+        self._stops += [
             self.hass.bus.async_listen(event, self._async_ran)
             for event in (EVENT_AUTOMATION_TRIGGERED, EVENT_SCRIPT_STARTED)
         ]
@@ -157,6 +184,10 @@ class AutomaticLayer(Layer):
             self._stops.pop()()
         while self._watching:
             self._watching.popitem()[1]()
+        for lamp in list(self._returns):
+            self._end_return(lamp)
+        self._gone.clear()
+        self._staying.clear()
         self._deeds.clear()
         self._said.clear()
 
@@ -283,6 +314,8 @@ class AutomaticLayer(Layer):
         """
         wanted: dict[str, str] = {}
         for lamp in dict.fromkeys(lamps):
+            if lamp in self._staying or self._gets_its_light_back(lamp):
+                continue
             if (entity_id := self._may_switch(lamp, held)) and self.hass.states.is_state(entity_id, STATE_ON):
                 wanted[lamp] = entity_id
         order = Order(True, data)
@@ -369,7 +402,9 @@ class AutomaticLayer(Layer):
             deed = _Deed(entity_id, order.on, reason, at, contexts, _asked(order), was, fading, order.follow)
             deed.share, deed.coloured, deed.hand = order.share, order.own, hand
             deed.ticket = ticket or context.id
-            if adjust:
+            if not adjust:
+                self._staying.discard(lamp)
+            else:
                 # taking a lamp through the day changes neither who switched it on nor whose it is
                 deed.own = old is not None and old.on and old.own
                 deed.ticket = old.ticket if old else ""
@@ -463,6 +498,7 @@ class AutomaticLayer(Layer):
         if new is not None:
             if old is not None and seen(old) == seen(new):
                 return
+            who = self.who(lamp, old, new)
             if new.state in NOTHING:
                 self.async_tell()
                 return
@@ -470,15 +506,14 @@ class AutomaticLayer(Layer):
                 # it was gone for a while. If it is as TARS left it, nobody has touched it.
                 ours = self._is_as_asked(deed, new)
             else:
-                ours = self.who(lamp, old, new) in ("tars", "echo")
-            if ours:
-                if deed.shown is None or self._is_fading(deed):
+                ours = who in ("tars", "echo")
+            coming_back = who in ("nobody", "echo") and new.state == STATE_ON and self._goes_on(lamp)
+            if ours or (coming_back and lamp in self._returns):
+                if (deed.shown is None or self._is_fading(deed)) and not self._gets_its_light_back(lamp):
                     deed.shown = new
                 self.async_tell()
                 return
-        self._remember(lamp, None)
-        self._save()
-        self.async_tell()
+        self._let_go(lamp)
 
     @callback
     def _save(self) -> None:
@@ -525,16 +560,47 @@ class AutomaticLayer(Layer):
     @callback
     def who(self, lamp: str, old: State | None, new: State | None) -> Who:
         """Who is behind this change of a lamp?"""
-        if old is None or new is None or old.state in NOTHING or new.state in NOTHING:
+        if new is None:
             return "nobody"
         if (said := self._said.get(lamp)) is None or said[0] is not new:
-            said = self._said[lamp] = (new, self._who(lamp, old, new))
+            said = self._said[lamp] = (new, self._judge(lamp, old, new))
         return said[1]
+
+    @callback
+    def shines_by_itself(self, lamp: str) -> bool:
+        """Whether it has power again since a moment ago, and a light that neither TARS nor anybody has asked for."""
+        if (back := self._returns.get(lamp)) is None or (settings := self.store.settings) is None:
+            return False
+        entity_id = lamp_entity(self.hass, settings, lamp)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return state is not None and state.state == STATE_ON and not self._is_as_it_was(lamp, back.before, state)
+
+    @callback
+    def _judge(self, lamp: str, old: State | None, new: State) -> Who:
+        """`who`, asked for the first time: also notices when a lamp goes and comes back."""
+        # of a change that is history by now nothing new can be learned
+        current = self.hass.states.get(new.entity_id) is new
+        if new.state in NOTHING:
+            if current:
+                self._left(lamp, old, new)
+            return "nobody"
+        if old is None or old.state in NOTHING:
+            return self._came_back(lamp, old, new) if current else "nobody"
+        who = self._who(lamp, old, new)
+        if lamp not in self._returns or not current:
+            return who
+        if self._has_name(new.context) or (who == "hand" and new.state != STATE_ON):
+            # Somebody's, whatever it looks like. And power makes light, so in the dark it was somebody as well.
+            self._end_return(lamp)
+            return who
+        if who != "hand" or (not self._goes_on(lamp) and self._is_as_it_was(lamp, self._returns[lamp].before, new)):
+            return who
+        return self._shines(lamp, "echo")
 
     def _who(self, lamp: str, old: State, new: State) -> Who:
         deed, context = self._deeds.get(lamp), new.context
         # an automation that reacts to what TARS did has the context of TARS as its parent, and yet it is somebody else
-        if context.id in self._mine or (context.parent_id in self._mine and context.id not in self._ran):
+        if self._is_mine(context):
             # A wall switch used seconds after TARS can carry the context of TARS, so the direction has to fit too.
             # An older one than the last is the answer to the switch before.
             fits = deed is None or new.state == old.state or new.state == (STATE_ON if deed.on else STATE_OFF)
@@ -551,6 +617,159 @@ class AutomaticLayer(Layer):
         if not deed.on and old.state == new.state == STATE_ON:  # going out, but not dark yet
             return "echo" if self._is_fading(deed) and _dimmer(new, deed.was) else "hand"
         return "echo" if self._is_as_asked(deed, new) else "hand"
+
+    def _is_mine(self, context: Context) -> bool:
+        return context.id in self._mine or (context.parent_id in self._mine and context.id not in self._ran)
+
+    def _has_name(self, context: Context) -> bool:
+        """Whether somebody in Home Assistant, an automation or a script is behind it. TARS is none of them."""
+        return not self._is_mine(context) and bool(context.user_id or context.parent_id or self.behind(context))
+
+    # ------------------------------------------------------------------ a lamp has power again
+
+    @callback
+    def _async_power(self, event: Event[EventStateChangedData]) -> None:
+        """Any light or socket. Lamps that TARS has never switched count as well."""
+        entity_id, old, new = event.data["entity_id"], event.data["old_state"], event.data["new_state"]
+        entry = er.async_get(self.hass).async_get(entity_id)
+        lamp = entry.id if entry else entity_id
+        if (settings := self.store.settings) is None or lamp_entity(self.hass, settings, lamp) != entity_id:
+            return
+        if new is None:
+            self._end_return(lamp)
+            self._gone.pop(lamp, None)
+            return
+        if new.state == STATE_OFF:
+            self._staying.discard(lamp)
+        if lamp in self._returns or new.state in NOTHING or old is None or old.state in NOTHING:
+            self.who(lamp, old, new)
+
+    @callback
+    def _left(self, lamp: str, old: State | None, new: State) -> None:
+        """It can't be reached. Whether it has no power will show when it comes back."""
+        back = self._end_return(lamp)
+        if new.attributes.get(ATTR_RESTORED):
+            # Home Assistant has just started, or loads the integration anew: this says nothing about the lamp
+            self._gone.pop(lamp, None)
+        elif old is not None and old.state not in NOTHING:
+            self._gone[lamp] = (back and back.before) or old
+
+    @callback
+    def _came_back(self, lamp: str, old: State | None, new: State) -> Who:
+        """It answers again. If it is not as it was, it had no power, and whoever gave it power has chosen no light."""
+        before = self._gone.pop(lamp, None)
+        # Unseen, such as over a restart: some integrations say for a moment that they can't reach a lamp they have not
+        # heard of yet. Then nobody can tell power from somebody who used the lamp meanwhile, and people win.
+        was_gone = before is not None or (
+            old is not None
+            and old.state == STATE_UNAVAILABLE
+            and not old.attributes.get(ATTR_RESTORED)
+            and dt_util.utcnow() - old.last_updated >= SETTLES
+        )
+        # in the room of a visit their page asks what they want
+        if not was_gone or lamp in self.kept or self.guest_room(self._room(lamp)):
+            return "nobody"
+        known = before or (None if lamp in self._deeds else new)
+        strange = new.state == STATE_ON and not self._is_as_it_was(lamp, known, new)
+        if strange and self._has_name(new.context):
+            return self._who(lamp, old or new, new)
+        settled = partial(self._async_settled, lamp)
+        stop = async_track_point_in_utc_time(self.hass, settled, dt_util.utcnow() + SETTLES)
+        self._returns[lamp] = _Return(known, stop)
+        return self._shines(lamp, "nobody") if strange else "nobody"
+
+    @callback
+    def _shines(self, lamp: str, nobody: Who) -> Who:
+        """A lamp that is just coming back has a light of its own. That is nobody's, or it counts as by hand."""
+        if self._goes_on(lamp):
+            return nobody
+        self._end_return(lamp)
+        self._staying.add(lamp)
+        return "hand"
+
+    def _is_as_it_was(self, lamp: str, before: State | None, now: State) -> bool:
+        """As TARS has left it, or as it was before it was gone."""
+        deed = self._deeds.get(lamp)
+        return (deed is not None and self._is_as_asked(deed, now)) or (before is not None and alike(before, now))
+
+    def _room(self, lamp: str) -> str | None:
+        return (settings["devices"].get(lamp) or {}).get("room") if (settings := self.store.settings) else None
+
+    def _goes_on(self, lamp: str) -> bool:
+        """Whether TARS goes on as usual when this lamp has power again. Otherwise its light stays."""
+        settings = self.store.settings
+        return settings is not None and settings["house"]["power"] == "usual" and self.sensed(self._room(lamp))
+
+    def _gets_its_light_back(self, lamp: str) -> bool:
+        """Whether it has just come back with another light than the one of TARS, which it will get in a moment."""
+        deed = self._deeds.get(lamp)
+        if lamp not in self._returns or deed is None or not deed.on or not self._goes_on(lamp):
+            return False
+        state = self.hass.states.get(deed.entity_id)
+        return state is not None and state.state == STATE_ON and not self._is_as_asked(deed, state)
+
+    @callback
+    def _end_return(self, lamp: str) -> _Return | None:
+        if back := self._returns.pop(lamp, None):
+            back.stop()
+        return back
+
+    @callback
+    def _async_settled(self, lamp: str, _: datetime) -> None:
+        """By now the lamp has said how it is."""
+        wants_light = self._gets_its_light_back(lamp)
+        back, deed = self._returns.pop(lamp), self._deeds.get(lamp)
+        if deed is None or (state := self.hass.states.get(deed.entity_id)) is None:
+            return
+        if wants_light:
+            self.hass.async_create_task(self._async_give_back(lamp, deed, back.before), "tars power again")
+        elif not self._is_as_asked(deed, state) and not self._is_fading(deed):
+            self._let_go(lamp)
+
+    async def _async_give_back(self, lamp: str, deed: _Deed, before: State | None) -> None:
+        """The light it should have now. Who switched it on, when and why stays as it is."""
+        room = self._room(lamp)
+        # A room is held as soon as somebody uses a lamp there. What somebody asked TARS for goes on in it, and so do
+        # the night light and a lamp that only goes with the day. If somebody asked for the hold, TARS stays out.
+        theirs = deed.hand or not deed.own or deed.reason == "guests"
+        urgent = theirs and room is not None and self.hold.is_held(room) and self.hold.is_by_hand(room)
+        done: list[str] = []
+        if (deed.hand or deed.reason == "guests" or not self._rests(lamp)) and (
+            entity_id := self._may_switch(lamp, urgent)
+        ):
+            order = Order(True, self._light_now(deed, before))
+            done = await self._async_do({lamp: entity_id}, order, deed.reason, adjust=True)
+        if not done and self._deeds.get(lamp) is deed:
+            self._let_go(lamp)
+
+    def _light_now(self, deed: _Deed, before: State | None) -> dict[str, Any]:
+        """With the day if it follows it, otherwise what was asked for, and for the rest how the lamp was."""
+        data = dict(deed.asked)
+        if deed.follow and (light := self.day.light):
+            data["brightness_pct"] = min(100, max(1, math.floor(light.level * deed.share / 100 + 0.5)))
+            if not deed.coloured:
+                data.pop("rgb_color", None)
+                data["color_temp_kelvin"] = light.kelvin
+        if before is None or before.state != STATE_ON:
+            return data
+        was = before.attributes
+        if "brightness_pct" not in data and (level := was.get("brightness")):
+            data["brightness_pct"] = max(1, round(level / 2.55))
+        if "rgb_color" not in data and "color_temp_kelvin" not in data:
+            if kelvin := was.get("color_temp_kelvin"):
+                data["color_temp_kelvin"] = kelvin
+            elif rgb := was.get("rgb_color"):
+                data["rgb_color"] = list(rgb)
+        return data
+
+    @callback
+    def _let_go(self, lamp: str) -> None:
+        """What TARS did with this lamp no longer counts."""
+        self._remember(lamp, None)
+        self._save()
+        self.async_tell()
+
+    # ------------------------------------------------------------------ what a lamp looks like
 
     def _is_as_asked(self, deed: _Deed, state: State) -> bool:
         """Whether a lamp shows what TARS asked for, or something on the way there."""
@@ -594,6 +813,31 @@ class AutomaticLayer(Layer):
 
 def nowhere(room: str | None) -> bool:
     return False
+
+
+@callback
+def _may_be_lamp(data: EventStateChangedData) -> bool:
+    return data["entity_id"].startswith(("light.", "switch."))
+
+
+def alike(one: State, other: State) -> bool:
+    """Whether two states of a lamp look the same to people. Lamps round what they were told."""
+    if one.state != other.state:
+        return False
+    if one.state != STATE_ON:
+        return True
+    a, b = one.attributes, other.attributes
+    if abs((a.get("brightness") or 0) - (b.get("brightness") or 0)) > 12:
+        return False
+    if (a.get("effect") or "off").lower() != (b.get("effect") or "off").lower():
+        return False
+    if (mode := a.get("color_mode")) and (other_mode := b.get("color_mode")) and mode != other_mode:
+        return False
+    if (warm := a.get("color_temp_kelvin")) and (cold := b.get("color_temp_kelvin")):
+        return 0.95 <= warm / cold <= 1.05
+    if (left := a.get("hs_color")) and (right := b.get("hs_color")):
+        return abs((left[0] - right[0] + 180) % 360 - 180) <= 5 and abs(left[1] - right[1]) <= 5
+    return True
 
 
 def _context(by: Context | None) -> Context:

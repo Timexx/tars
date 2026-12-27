@@ -153,7 +153,8 @@ guest makes real light (more than 12 %), or at 10:00, with a later alarm at 13:0
 **The night light goes off again**, whatever happens in between: it belongs to the room, not to the rest or the visit. Both may be over, guest access may be
 off by then, Home Assistant may have started anew. It goes off the minutes of "Light on motion" after the last motion in that room, and without a sensor that
 answers that long after it went on. A lamp that can't be reached then is looked at again every minute and when it comes back. A lamp that somebody made
-brighter or switched by hand is theirs and stays, and so does one that had no power for a moment and comes back with a light of its own, as Hue lamps do, and so is a room that belongs to a guest by then. A room or lamp that is taken out of TARS is forgotten.
+brighter or switched by hand is theirs and stays, and so is a room that belongs to a guest by then. One that had no power for a moment and comes back with a light of its own, as Hue lamps
+do, is a night light again after 30 seconds, or stays on if that is chosen ("Power again" in [features.md](features.md)). A room or lamp that is taken out of TARS is forgotten.
 
 **No power.** If a lamp of the room can't be reached for a minute while others of the same maker can, somebody has used the switch on the wall. The page says so, with a
 picture, until it is back, and then asks once whether the light should stay on.

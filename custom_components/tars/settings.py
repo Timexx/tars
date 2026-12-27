@@ -9,7 +9,7 @@ from typing import Any
 
 import probatio as vol
 
-from .const import DAY_END, DAY_START, FEATURES, HOLDS, LANGUAGES, LEVELS, PHASES
+from .const import DAY_END, DAY_START, FEATURES, HOLDS, LANGUAGES, LEVELS, PHASES, POWERS
 
 VERSION = 1
 MAX_ROOMS = 100
@@ -261,6 +261,8 @@ SCHEMA = vol.Schema(
                     vol.Required("party"): bool,
                 },
                 vol.Required("hold"): vol.In(HOLDS),
+                # what was saved before this could be chosen, and a page that is still open, do not have it
+                vol.Optional("power", default=POWERS[0]): vol.In(POWERS),
             },
             vol.Required("messages"): {
                 vol.Required("people"): vol.All(

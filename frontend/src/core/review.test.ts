@@ -94,7 +94,7 @@ describe("a proposal shows everything it changes", () => {
 describe("what can't be shown is never silent", () => {
   const cases: [string, (s: Settings) => void][] = [
     ["others", (s) => { s.others.x = { do: "replace" }; }], ["huePaired", (s) => { s.huePaired = !s.huePaired; }], ["backup", (s) => { s.backup = !s.backup; }], ["language", (s) => { s.language = "de"; }],
-    ["floors", (s) => { s.floors = []; }], ["messages.people", (s) => { s.messages.people.somebody = ["danger"]; }], ["house.curve", (s) => { s.house.curve.night.level = 100; }], ["house.hold", (s) => { s.house.hold = s.house.hold === "hour" ? "night" : "hour"; }],
+    ["floors", (s) => { s.floors = []; }], ["messages.people", (s) => { s.messages.people.somebody = ["danger"]; }], ["house.curve", (s) => { s.house.curve.night.level = 100; }], ["house.hold", (s) => { s.house.hold = s.house.hold === "hour" ? "night" : "hour"; }], ["house.power", (s) => { s.house.power = "stay"; }],
     ["guests.wifi", (s) => { s.options.guests.wifi = "x"; }], ["guests.open", (s) => { s.options.guests.open.study = ["kitchen"]; }], ["choreo.moments", (s) => { s.options.choreo.moments = [{ id: "x" } as never]; }],
     ["rooms.groups", (s) => { s.rooms[0].groups.push({ id: "g", name: "G", devices: [] }); }], ["rooms.icon", (s) => { s.rooms[0].icon = "mdi:other"; }], ["devices.at", (s) => { Object.values(s.devices)[0].at = [1, 2]; }],
     ["something", (s) => { (s as unknown as Record<string, unknown>).something = 1; }], ["house.something", (s) => { (s.house as unknown as Record<string, unknown>).something = 1; }], ["motion.something", (s) => { (s.options.motion as unknown as Record<string, unknown>).something = 1; }],

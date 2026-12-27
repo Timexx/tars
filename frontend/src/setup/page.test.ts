@@ -44,3 +44,25 @@ describe("the setup takes a room away", () => {
     expect([[...el._sel], el._sheet]).toEqual([[], ""]);
   });
 });
+
+describe("when a lamp has power again", () => {
+  const house = (lang: "en" | "de", change?: (s: Settings) => void) => { const x = open((s) => { s.language = lang; change?.(s); }); x.el.page = "house"; return x; };
+  const blind = (s: Settings) => { for (const d of inv.devices) if (d.kind === "motion" || d.kind === "presence") s.devices[d.id] = { ...s.devices[d.id], hidden: true }; };
+  it.each(["en", "de"] as const)("is asked below what you switch by hand, saved, and says what it means (%s)", (lang) => {
+    const { el, store } = house(lang), w = say(lang), shown = () => text(el.house());
+    expect(store.s.house.power).toBe("usual");
+    expect(shown().indexOf(w("house.power"))).toBeGreaterThan(shown().indexOf(w("house.hold")));
+    expect([shown().includes(w("house.power.usual.sub")), shown().includes(w("house.power.stay.sub"))]).toEqual([true, false]);
+    button(el.house(), w("house.power.stay"))!();
+    expect(store.s.house.power).toBe("stay");
+    expect([shown().includes(w("house.power.usual.sub")), shown().includes(w("house.power.stay.sub"))]).toEqual([false, true]);
+    button(el.house(), w("house.power.usual"))!();
+    expect(store.s.house.power).toBe("usual");
+  });
+  it("is no question without a sensor in a room", () => {
+    for (const change of [blind, (s: Settings) => { for (const d of inv.devices) if (d.kind === "motion" || d.kind === "presence") s.devices[d.id] = {}; }]) {
+      const { el } = house("en", change);
+      expect([text(el.house()).includes(t("house.hold")), text(el.house()).includes(t("house.power"))]).toEqual([true, false]);
+    }
+  });
+});

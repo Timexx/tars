@@ -88,7 +88,8 @@ ignore a hold. A hold survives a restart and ends on time even if Home Assistant
 
 There are two kinds. One is asked for: "Pause" on the page of a room, or `tars.hold`. The other comes by itself when
 somebody uses a lamp at the wall, in an app or by voice (`features/by_hand.py`). What an automation does is not by hand,
-unless all it does is pass on a press of a button.
+unless all it does is pass on a press of a button. A lamp that has power again and shines by itself counts as by hand or as nobody, as chosen in
+`house.power`, see "Power again" in [features.md](features.md).
 
 ## 4 Automatic
 

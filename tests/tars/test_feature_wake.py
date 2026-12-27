@@ -161,6 +161,7 @@ async def test_a_lamp_elsewhere_does_not_matter(flat: House, clock) -> None:
 
 @pytest.mark.parametrize("back", ["as it was", "off", "bright"])
 async def test_a_lamp_that_is_away_for_a_while_is_no_touch(flat: House, clock, back: str) -> None:
+    flat.sensor("eye", "bedroom")  # without one, a lamp that comes back bright counts as by hand
     await begin(flat)
     await clock.to(at(6, 15, 10))
     level = flat.now("left").attributes["brightness"]
@@ -174,6 +175,19 @@ async def test_a_lamp_that_is_away_for_a_while_is_no_touch(flat: House, clock, b
     assert flat.lit() == set(CHOSEN) and flat.why("left") == "wake" and flat.level("left") == 60
     await clock.to(at(7, 30))
     assert flat.lit() == set()
+
+
+async def test_without_a_sensor_a_lamp_that_comes_back_bright_was_touched(flat: House, clock) -> None:
+    """See "Power again" in docs/features.md: its light stays, and the room is held as after any other touch."""
+    await begin(flat)
+    await clock.to(at(6, 15, 10))
+    await flat.set("left", "unavailable")
+    await clock.to(at(6, 17, 10))
+    await flat.set("left", "on", brightness=255)
+    await clock.to(at(6, 17, 20))
+    flat.calls.clear()
+    await clock.to(at(6, 45))
+    assert flat.tars.hold.is_by_hand("bedroom") and flat.level("left") == 100 and flat.calls == []
 
 
 async def test_and_a_touch_after_it_has_come_back_still_counts(flat: House, clock) -> None:
@@ -486,14 +500,15 @@ async def test_restart_in_the_middle_after_somebody_did_something(flat: House, c
 
 
 async def test_restart_in_the_middle_with_a_lamp_out_of_reach(flat: House, clock) -> None:
+    flat.sensor("eye", "bedroom")
     await begin(flat)
     await clock.to(at(6, 15, 30))
     await flat.restart(flat.set("left", "unavailable"))
     await clock.to(at(6, 18, 30))
-    # it comes back brighter than the waking light is by now: that lamp is only ever made brighter
+    # it had no power and comes back bright: it is a waking lamp again, and goes on with the others
     await flat.set("left", "on", brightness=250)
     await clock.to(at(6, 25, 30))
-    assert flat.level("left") == 98 and flat.level("reading") == LEVELS[15]
+    assert flat.level("left") == flat.level("reading") == LEVELS[15]
 
 
 async def test_restart_after_the_alarm_time(flat: House, clock) -> None:

@@ -14,6 +14,7 @@ from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Event, State, callback
 from homeassistant.util import dt as dt_util
 
+from ..const import SETTLES
 from ..layers.automatic import NOTHING, lamp_entity
 from .light import DIM, REST_LEVEL, course, in_night, next_time, night_light, rest_ends
 from .room import REASON
@@ -29,8 +30,6 @@ QUIET: Final = {"light": timedelta(minutes=2), "time": timedelta(minutes=10)}
 PATIENCE: Final = timedelta(minutes=90)
 # how often a night light that should be out and is not gets looked at again
 RETRY: Final = timedelta(minutes=1)
-# a lamp that has power again first says how it was, and only then how it is
-SETTLES: Final = timedelta(seconds=30)
 
 
 def _at(moment: str) -> datetime:
@@ -233,7 +232,7 @@ class Rest:
             if out:
                 self._still_owed(room, [lamp for lamp in night["lamps"] if self._entity(room, lamp) != entity])
             # a moment later: by then layer 4 has heard of this too and knows whether a lamp is still ours. One that
-            # had no power and comes back with a light of its own is no night light any more, and stays on.
+            # had no power and comes back with a light of its own is a night light again by then, or somebody's.
             back = new is not None and new.state == STATE_ON and (old is None or old.state in NOTHING)
             if room in self.house.data["night"]:
                 look = dt_util.utcnow() + (SETTLES if back else timedelta())

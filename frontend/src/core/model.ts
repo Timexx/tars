@@ -161,6 +161,8 @@ export interface Settings {
     modes: { holiday: boolean; away: boolean; guests: boolean; party: boolean };
     /** how long something set by hand wins over the automatic */
     hold: "hour" | "night" | "morning";
+    /** a lamp that has power again. `usual`: in rooms with a sensor TARS goes on as before · `stay`: its light stays on everywhere */
+    power: "usual" | "stay";
   };
   messages: { people: Record<string, Level[]>; quiet: { from: number; to: number } };
   features: Record<Feature, boolean>;
@@ -298,6 +300,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       skip: { work: [], free: times.filter((l) => l.phase === "waking" && l.days === "work").map((l) => l.phase) },
       modes: { holiday: true, away: true, guests: false, party: false },
       hold: "night",
+      power: "usual",
     },
     messages: {
       people: Object.fromEntries(inv.people.map((p) => [p.id, ["danger", "urgent", "normal"] as Level[]])),

@@ -272,7 +272,8 @@
    "guests": false,
    "party": false
   },
-  "hold": "night"
+  "hold": "night",
+  "power": "usual"
  },
  "messages": {
   "people": {

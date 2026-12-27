@@ -712,3 +712,64 @@ async def test_nothing_is_left_behind(hass, flat: House, clock) -> None:
     assert flat.feature("motion").waits("off hallway")
     await flat.stop()
     assert (listeners(hass), timers(hass)) == before
+
+
+# ------------------------------------------------------------------ a lamp has power again
+
+
+async def power_again(flat: House, clock, name: str = "ceiling") -> None:
+    await flat.set(name, "unavailable")
+    await clock.on(minutes=2)
+    await flat.set(name, "on", brightness=254, color_mode="color_temp", color_temp_kelvin=2732)
+
+
+@pytest.mark.parametrize("had", ["off", "nothing"])
+async def test_power_again_in_a_room_long_empty(flat: House, clock, had: str) -> None:
+    """Somebody may have used the switch on the wall to have light. The minutes count from then on."""
+    await begin(flat)
+    if had == "off":
+        await come(flat)
+        await leave(flat)
+    await clock.on(hours=5)
+    assert not flat.lit()
+    await power_again(flat, clock)
+    await clock.on(minutes=4.5)
+    assert flat.lit() == {"ceiling"} and flat.level("ceiling") == 100
+    await clock.on(minutes=1)
+    assert not flat.lit()
+
+
+async def test_power_again_while_somebody_is_there(flat: House, clock) -> None:
+    await begin(flat)
+    await come(flat)
+    await clock.on(minutes=1)
+    await power_again(flat, clock)
+    assert flat.level("ceiling") == 100
+    await clock.on(seconds=31)
+    assert flat.level("ceiling") == flat.tars.day.light.level and flat.why("ceiling") == "motion"
+    assert flat.ids["ceiling"] in flat.tars.automatic.following
+    await leave(flat)
+    await clock.on(minutes=6)
+    assert not flat.lit()
+
+
+async def test_power_again_stays_until_the_hold_is_over(flat: House, clock) -> None:
+    flat.settings["house"]["power"] = "stay"
+    await begin(flat)
+    await come(flat)
+    await leave(flat)
+    await power_again(flat, clock)
+    await clock.on(minutes=50)
+    assert flat.on("ceiling") and flat.level("ceiling") == 100
+    await clock.on(minutes=20)  # the hold of an hour, and the minutes
+    assert not flat.lit()
+
+
+async def test_power_again_leaves_the_evening_light_to_the_evening(flat: House, clock) -> None:
+    lamp = flat.ids["ceiling"]
+    options = {"rooms": ["hallway"], "without": [], "dark": [], "minutes": 5}
+    await flat.begin("motion", "evening", motion=options, evening={"on": [lamp], "off": [lamp]})
+    assert flat.why("ceiling") == "evening"
+    await power_again(flat, clock)
+    await clock.on(minutes=30)
+    assert flat.why("ceiling") == "evening" and flat.level("ceiling") == flat.tars.day.light.level

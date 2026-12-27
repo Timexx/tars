@@ -72,7 +72,27 @@ the light of the moment tells of itself (`tars.day.async_listen`).
 - **After a restart** the reason still counts for every lamp that is as TARS left it. Any other was touched in between.
 - **Who was it?** `who(event)` says `tars`, `hand`, `other` or `echo`. A person in Home Assistant: `hand`. An automation, or a
   script that no person started: `other`, also if it reacts to what TARS did. No name at all (wall switch, remote, the app of the maker): `hand`, except for a
-  lamp in other hands, there it is `other`. Coming back from `unavailable` is nobody.
+  lamp in other hands, there it is `other`. Coming back from `unavailable` is nobody, unless the lamp has a light of its own then,
+  see "Power again".
+
+## Power again
+
+Somebody switches a lamp off at the wall, or takes its power away for a moment so that it connects anew. When it has power again, a Hue lamp shines at
+full brightness in warm white, whatever it did before. `house.power` says what happens then. Layer 4 decides it in one place, for everybody who asks `who`.
+
+- **Power again** is a lamp that was `unavailable` or `unknown` and comes back on, looking neither like TARS left it nor like it was before. As it was: nothing has
+  happened. What Home Assistant shows while it starts or loads an integration anew says nothing about a lamp, so a different light after that was somebody.
+- **Never by its light.** A lamp that was not gone and jumps to full warm white is `hand`: a person can choose exactly this light, and nobody can tell the
+  difference.
+- **30 seconds** (`SETTLES`) belong to coming back: many lamps first say how they were, and then how they are. A change with a name behind it (somebody in Home Assistant,
+  an automation) is always theirs and ends this at once. So does a lamp that goes off: power makes light, it does not take it.
+- **`usual`**, the default, in rooms with a motion or presence sensor that is not hidden, whether it answers or not: it was nobody. What TARS had on gets the light it should have
+  now after the 30 seconds, with the same reason, ticket and `follow`: the light of the day, or what was asked for last. Not in a room that is held, except for
+  what a person asked TARS for, the night light and lamps that only go with the day, if it is held by hand. What TARS had off or knows nothing about stays on, for whoever used the
+  switch on the wall to have light. "Light on motion" switches it off when nobody is there, its minutes count from when it came back.
+- **`stay`**, and always in rooms without a sensor: it counts as switched on by hand, with everything that follows from that, and TARS does not dim it, not even a lamp that
+  goes with the day, until it has been off or TARS is asked to switch it.
+- In the room of a guest neither applies, see "No power" in [guests.md](guests.md).
 
 ## By hand
 
@@ -180,7 +200,7 @@ cancel).
 
 - Nothing changes at first. As soon as nobody has moved or touched anything for 10 minutes, everybody counts as **gone**, and all
   lamps that are on go off (reason `away`), except what "Looks lived in" wants to be on. Whatever is switched on by hand after that, for
-  example by a neighbour, goes off the same way.
+  example by a neighbour, goes off the same way, and so does a lamp that has power again and shines by itself.
 - "Gone" survives a restart.
 - When `away` is switched off, the lamps that are on because of "Looks lived in" go off, except those of the evening light if it
   is evening: they stay on and belong to it from then on. Everything reacts as usual.

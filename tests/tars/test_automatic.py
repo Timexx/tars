@@ -12,6 +12,8 @@ from homeassistant.core import Context, Event, HomeAssistant, ServiceCall, callb
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from house import House as Flat
+from house import timers
 
 from custom_components.tars.layers.automatic import AutomaticLayer, Order
 from custom_components.tars.store import Memory, SettingsStore
@@ -869,3 +871,432 @@ async def test_together_only_all_of_them(home: Home) -> None:
     assert ran == [] and home.layer.why(home.sofa) is None
     assert await home.layer.async_together(orders, "choreo", works, urgent=True)
     assert not await home.layer.async_together({}, "choreo", works)
+
+
+# ---------------------------------------------------------------------- a lamp has power again
+
+# how a lamp of Hue shines when it gets power, whatever it did before
+BRIGHT = {"brightness": 254, "color_mode": "color_temp", "color_temp_kelvin": 2732, "hs_color": None}
+SOMEBODY = Context(user_id="somebody")
+
+
+async def flat_with(house: Flat, power: str = "usual", sensor: bool = True, can: str = "color") -> Flat:
+    house.lamp("ceiling", "hallway", can)
+    if sensor:
+        house.sensor("eye", "hallway")
+    house.settings["house"]["power"] = power
+    await house.begin()
+    return house
+
+
+async def lit_by_tars(house: Flat, **more: Any) -> None:
+    data = {"brightness_pct": 40, "color_temp_kelvin": 3500}
+    await house.tars.automatic.async_switch([house.ids["ceiling"]], True, "motion", data, **more)
+
+
+def said(house: Flat) -> list[str]:
+    """Who is behind every change of the ceiling from now on, asked the way the features do."""
+    heard: list[str] = []
+
+    @callback
+    def note(event: Event[Any]) -> None:
+        if event.data["entity_id"] == house.entity("ceiling"):
+            layer = house.tars.automatic
+            heard.append(layer.who(house.ids["ceiling"], event.data["old_state"], event.data["new_state"]))
+
+    house.hass.bus.async_listen("state_changed", note)
+    return heard
+
+
+async def power_again(house: Flat, clock, stale: bool = False, name: str = "ceiling", **shines: Any) -> None:
+    """No power for three minutes. `stale`: the lamp first says how it was, and then how it is."""
+    before = house.now(name)
+    await house.set(name, "unavailable")
+    await clock.on(minutes=3)
+    if stale:
+        await house.set(name, before.state, **before.attributes)
+        await clock.on(seconds=2)
+    await house.set(name, "on", **(shines or BRIGHT))
+
+
+@pytest.mark.parametrize("stale", [False, True])
+async def test_with_power_again_a_lamp_gets_its_light_back(house: Flat, clock, stale: bool) -> None:
+    await flat_with(house)
+    await lit_by_tars(house, share=50, person=True, ticket="run")
+    layer, lamp = house.tars.automatic, house.ids["ceiling"]
+    before = layer.why(lamp)
+    house.calls.clear()
+    heard = said(house)
+
+    await power_again(house, clock, stale)
+    assert "hand" not in heard and "other" not in heard
+    await clock.on(seconds=25)
+    assert house.level("ceiling") == 100 and house.calls == []  # it may still have more to say
+    await clock.on(seconds=6)
+
+    assert (house.level("ceiling"), house.now("ceiling").attributes["color_temp_kelvin"]) == (40, 3500)
+    assert layer.why(lamp) == before and layer.mark(lamp) == "run"
+    assert layer.by_person(lamp) and layer.light_share(lamp) == (50, False) and layer.following == []
+    [(_, action, _, values)] = house.calls
+    assert action == "light.turn_on" and values["transition"] == 1
+
+
+@pytest.mark.parametrize("share", [100, 50])
+async def test_a_lamp_that_follows_the_day_gets_the_light_of_now(house: Flat, clock, share: int) -> None:
+    await flat_with(house)
+    await lit_by_tars(house, follow=True, share=share)
+    await house.set("ceiling", "unavailable")
+    await clock.on(hours=11.5)  # it was noon
+
+    await house.set("ceiling", "on", **BRIGHT)
+    await clock.on(seconds=31)
+
+    light = house.tars.day.light
+    assert light.level != 40
+    assert house.level("ceiling") == pytest.approx(light.level * share / 100, abs=1)
+    assert house.now("ceiling").attributes["color_temp_kelvin"] == light.kelvin
+    assert house.tars.automatic.following == [house.ids["ceiling"]]
+
+
+async def test_a_lamp_with_a_colour_of_its_own_gets_that_back(house: Flat, clock) -> None:
+    """While it goes with the day only its brightness is asked for, so the colour is that of before."""
+    await flat_with(house)
+    lamp = house.ids["ceiling"]
+    colour = {"brightness_pct": 80, "rgb_color": [255, 0, 0]}
+    await house.tars.automatic.async_switch([lamp], True, "choreo", colour, follow=True, own=True)
+    await house.tars.automatic.async_adjust([lamp], {"brightness_pct": 60})
+    await house.set("ceiling", "on", rgb_color=(255, 0, 0))
+    await clock.on(minutes=1)
+
+    white = {"hs_color": (28.0, 65.0), "rgb_color": (255, 169, 90)}
+    await power_again(house, clock, **BRIGHT | white)
+    await clock.on(seconds=31)
+
+    assert house.now("ceiling").attributes["hs_color"] == (0.0, 100.0)
+    assert house.level("ceiling") == house.tars.day.light.level
+
+
+@pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.parametrize(("power", "sensor"), [("stay", True), ("stay", False), ("usual", False)])
+async def test_its_light_stays_as_if_switched_by_hand(
+    house: Flat, clock, power: str, sensor: bool, stale: bool
+) -> None:
+    await flat_with(house, power, sensor)
+    await lit_by_tars(house, follow=True)
+    house.calls.clear()
+    heard = said(house)
+
+    await power_again(house, clock, stale)
+
+    assert heard[-1] == "hand" and heard.count("hand") == 1
+    assert house.why("ceiling") is None and house.tars.automatic.following == []
+    await clock.on(hours=1)
+    assert house.level("ceiling") == 100 and house.calls == []
+
+
+@pytest.mark.parametrize("power", ["usual", "stay"])
+async def test_a_lamp_that_was_never_gone_was_used_by_somebody(house: Flat, clock, power: str) -> None:
+    """Exactly this light can be chosen with a remote or in the app of the maker, and nobody can tell the difference."""
+    await flat_with(house, power)
+    await lit_by_tars(house, follow=True)
+    await clock.on(minutes=5)
+    house.calls.clear()
+    heard = said(house)
+
+    await house.set("ceiling", "on", **BRIGHT)
+
+    assert heard == ["hand"] and house.why("ceiling") is None
+    await clock.on(minutes=5)
+    assert house.level("ceiling") == 100 and house.calls == []
+
+
+@pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.parametrize("had", ["off", "nothing"])
+@pytest.mark.parametrize("power", ["usual", "stay"])
+async def test_a_lamp_tars_did_not_have_on_is_left_on(house: Flat, clock, power: str, had: str, stale: bool) -> None:
+    await flat_with(house, power)
+    if had == "off":
+        await lit_by_tars(house)
+        await house.tars.automatic.async_switch([house.ids["ceiling"]], False, "motion")
+        await clock.on(minutes=1)
+    house.calls.clear()
+    heard = said(house)
+
+    await power_again(house, clock, stale)
+    await clock.on(minutes=5)
+
+    assert ("hand" in heard) is (power == "stay")
+    assert house.level("ceiling") == 100 and house.calls == [] and house.why("ceiling") is None
+
+
+@pytest.mark.parametrize("power", ["usual", "stay"])
+@pytest.mark.parametrize("had", ["tars", "somebody"])
+async def test_a_lamp_that_comes_back_as_it_was(house: Flat, clock, power: str, had: str) -> None:
+    """As lamps of other makers do. Rounded a little, as always."""
+    await flat_with(house, power)
+    if had == "tars":
+        await lit_by_tars(house, follow=True)
+    else:
+        await house.set("ceiling", "on", brightness=102, color_mode="color_temp", color_temp_kelvin=3500)
+    why = house.tars.automatic.why(house.ids["ceiling"])
+    house.calls.clear()
+    heard = said(house)
+
+    await power_again(house, clock, brightness=100, color_mode="color_temp", color_temp_kelvin=3521)
+    await clock.on(minutes=5)
+
+    assert heard == ["nobody", "nobody"] and house.calls == []
+    assert house.tars.automatic.why(house.ids["ceiling"]) == why
+
+
+@pytest.mark.parametrize("power", ["usual", "stay"])
+@pytest.mark.parametrize("placeholder", [False, True], ids=["bridge away", "loaded anew"])
+async def test_ten_lamps_that_are_loaded_anew(house: Flat, clock, power: str, placeholder: bool) -> None:
+    names = [f"lamp_{number}" for number in range(10)]
+    for name in names:
+        house.lamp(name, "hallway")
+    await flat_with(house, power)
+    layer = house.tars.automatic
+    data = {"brightness_pct": 40, "color_temp_kelvin": 3500}
+    await layer.async_switch([house.ids[name] for name in names[:5]], True, "motion", data)
+    await clock.on(minutes=5)
+    house.calls.clear()
+    before = {name: house.now(name) for name in names}
+    whys = [house.why(name) for name in names]
+
+    for name in names:
+        await house.set(name, "unavailable", **({"restored": True} if placeholder else {}))
+    for name in names:
+        house.hass.states.async_set(house.entity(name), before[name].state, before[name].attributes, context=Context())
+    await clock.on(minutes=5)
+
+    assert house.calls == [] and house.tars.hold.holds == {}
+    assert [house.why(name) for name in names] == whys == ["motion"] * 5 + [None] * 5
+
+
+@pytest.mark.parametrize("unheard", [False, True], ids=["at once", "unreachable for a moment"])
+async def test_different_after_a_start_of_home_assistant_was_touched_meanwhile(
+    house: Flat, clock, unheard: bool
+) -> None:
+    """What Home Assistant shows until the integration is there says nothing about the lamp."""
+    await flat_with(house)
+    await lit_by_tars(house)
+    house.calls.clear()
+
+    async def rebooted() -> None:
+        await house.set("ceiling", "unavailable", restored=True)
+
+    await house.restart(rebooted())
+    if unheard:
+        await house.set("ceiling", "unavailable", restored=None)
+        await clock.on(seconds=3)
+    await house.set("ceiling", "on", brightness=200, restored=None)
+    await clock.on(minutes=2)
+
+    assert house.why("ceiling") is None and house.calls == [] and house.level("ceiling") == 78
+
+
+@pytest.mark.parametrize("power", ["usual", "stay"])
+async def test_a_restart_while_the_lamp_has_no_power(house: Flat, clock, power: str) -> None:
+    await flat_with(house, power)
+    await lit_by_tars(house)
+
+    async def rebooted() -> None:
+        await house.set("ceiling", "unavailable", restored=True)
+
+    await house.set("ceiling", "unavailable")
+    await house.restart(rebooted())
+    await house.set("ceiling", "unavailable", restored=None)  # now the bridge says so
+    await clock.on(minutes=20)
+    await house.set("ceiling", "on", **BRIGHT)
+    await clock.on(seconds=31)
+
+    assert house.level("ceiling") == (40 if power == "usual" else 100)
+    assert house.why("ceiling") == ("motion" if power == "usual" else None)
+
+
+@pytest.mark.parametrize("after", [10, 40])
+@pytest.mark.parametrize(
+    ("state", "values", "who"),
+    [
+        ("on", {"brightness": 128}, "hand"),
+        ("on", {"brightness": 255, "color_temp_kelvin": 4000}, "hand"),
+        ("on", {"brightness": 128}, "other"),
+        ("off", {}, "hand"),
+    ],
+    ids=["dimmed", "full on purpose", "an automation", "switched off"],
+)
+async def test_somebody_else_after_the_lamp_is_back(
+    hass: HomeAssistant, house: Flat, clock, after: int, state: str, values: dict[str, Any], who: str
+) -> None:
+    await flat_with(house)
+    await lit_by_tars(house, follow=True)
+    await power_again(house, clock)
+    await clock.on(seconds=after)
+    house.calls.clear()
+    by = SOMEBODY
+    if who == "other":
+        by = Context()
+        hass.bus.async_fire("automation_triggered", {"name": "x", "entity_id": "automation.x"}, context=by)
+    heard = said(house)
+
+    await house.set("ceiling", state, by=by, **values)
+
+    assert heard == [who] and house.why("ceiling") is None
+    await clock.on(minutes=2)
+    assert house.calls == [] and house.now("ceiling").state == state
+    assert state == "off" or house.now("ceiling").attributes["brightness"] == values["brightness"]
+
+
+@pytest.mark.parametrize("after", [10, 40])
+async def test_switched_off_at_the_wall_after_the_lamp_is_back(house: Flat, clock, after: int) -> None:
+    """Nobody's name, but a lamp that has just got power does not go dark by itself."""
+    await flat_with(house)
+    await lit_by_tars(house, follow=True)
+    await power_again(house, clock)
+    await clock.on(seconds=after)
+    house.calls.clear()
+    heard = said(house)
+    await house.set("ceiling", "off")
+    assert heard == ["hand"]
+    await clock.on(minutes=2)
+    assert house.lit() == set() and house.calls == [] and house.why("ceiling") is None
+
+
+async def test_dimmed_at_the_wall_once_the_lamp_has_settled(house: Flat, clock) -> None:
+    await flat_with(house)
+    await lit_by_tars(house)
+    await power_again(house, clock)
+    await clock.on(seconds=45)
+    await house.set("ceiling", "on", brightness=200)
+    assert house.why("ceiling") is None
+
+
+async def test_full_brightness_of_somebody_as_the_first_thing(house: Flat, clock) -> None:
+    await flat_with(house)
+    await lit_by_tars(house)
+    heard = said(house)
+    await house.set("ceiling", "unavailable")
+    await house.set("ceiling", "on", by=SOMEBODY, **BRIGHT)
+    await clock.on(minutes=2)
+    assert heard == ["nobody", "hand"] and house.level("ceiling") == 100 and house.why("ceiling") is None
+
+
+async def test_a_lamp_that_can_only_dim_has_power_again(house: Flat, clock) -> None:
+    await flat_with(house, can="dim")
+    await lit_by_tars(house)
+    await power_again(house, clock, brightness=255)
+    await clock.on(seconds=31)
+    assert house.level("ceiling") == 40 and house.why("ceiling") == "motion"
+
+
+@pytest.mark.parametrize(("how", "level"), [("unavailable", 40), ("hidden", 100), ("moved", 100), ("a door", 100)])
+async def test_what_is_a_room_with_a_sensor(house: Flat, clock, how: str, level: int) -> None:
+    await flat_with(house, sensor=how != "a door")
+    if how == "a door":
+        house.sensor("door", "hallway", "door")
+        await house.save()
+    elif how == "unavailable":
+        await house.set("eye", "unavailable")
+    else:
+        house.settings["devices"][house.ids["eye"]] |= {"hidden": True} if how == "hidden" else {"room": "kitchen"}
+        await house.save()
+    await lit_by_tars(house)
+    await power_again(house, clock)
+    await clock.on(seconds=31)
+    assert house.level("ceiling") == level
+
+
+async def test_gone_twice_it_still_gets_its_light_back(house: Flat, clock) -> None:
+    await flat_with(house)
+    await lit_by_tars(house)
+    await power_again(house, clock)
+    await clock.on(seconds=20)
+    await house.set("ceiling", "unavailable")
+    await clock.on(seconds=20)
+    assert house.level("ceiling") == 0
+    await house.set("ceiling", "on", **BRIGHT)
+    await clock.on(seconds=20)
+    assert house.level("ceiling") == 100  # its time begins anew
+    await clock.on(seconds=11)
+    assert house.level("ceiling") == 40
+
+
+@pytest.mark.parametrize("against", ["held", "kept", "another room", "chosen meanwhile"])
+async def test_what_speaks_against_giving_the_light_back(house: Flat, clock, against: str) -> None:
+    await flat_with(house)
+    await lit_by_tars(house)
+    await power_again(house, clock)
+    layer, lamp = house.tars.automatic, house.ids["ceiling"]
+    if against == "held":
+        await house.tars.hold.async_hold(["hallway"])
+    elif against == "kept":
+        layer.kept = {lamp}
+    elif against == "another room":
+        layer.guest_room = lambda room: room == "hallway"
+    else:
+        house.settings["house"]["power"] = "stay"
+        await house.save()
+    house.calls.clear()
+    await clock.on(seconds=31)
+    assert house.calls == [] and house.level("ceiling") == 100
+    assert house.why("ceiling") is None  # it is not the light of TARS
+
+
+@pytest.mark.parametrize("person", [False, True])
+async def test_in_a_room_held_by_hand_only_what_a_person_asked_for_comes_back(house: Flat, clock, person: bool) -> None:
+    await flat_with(house)
+    await lit_by_tars(house, person=person)
+    house.tars.hold.hold_by_hand("hallway")  # somebody used another lamp there
+    await power_again(house, clock)
+    await clock.on(seconds=31)
+    assert house.level("ceiling") == (40 if person else 100)
+
+
+async def test_nothing_changes_in_the_room_of_a_guest(house: Flat, clock) -> None:
+    await flat_with(house)
+    house.tars.automatic.guest_room = lambda room: room == "hallway"
+    await lit_by_tars(house, person=True)
+    heard = said(house)
+    house.calls.clear()
+    await power_again(house, clock)
+    await house.set("ceiling", "on", brightness=128)
+    await clock.on(minutes=2)
+    assert heard == ["nobody", "nobody", "hand"] and house.calls == [] and house.level("ceiling") == 50
+
+
+async def test_tars_stops_while_a_lamp_settles(hass: HomeAssistant, house: Flat, clock) -> None:
+    before = listeners(hass), timers(hass)
+    await flat_with(house)
+    await lit_by_tars(house)
+    await power_again(house, clock)
+    await clock.on(seconds=10)
+    assert timers(hass) > before[1]
+    await house.stop()
+    assert (listeners(hass), timers(hass)) == before
+    await clock.on(minutes=1)
+    assert house.level("ceiling") == 100
+
+
+@pytest.mark.parametrize(("power", "level"), [("usual", None), ("stay", 100)])
+@pytest.mark.parametrize("stale", [False, True])
+async def test_a_lamp_that_goes_with_the_day_no_matter_who(
+    house: Flat, clock, power: str, level: int | None, stale: bool
+) -> None:
+    """In the list of "Light follows the day", and somebody had switched it on."""
+    house.lamp("ceiling", "hallway")
+    house.sensor("eye", "hallway")
+    house.settings["house"]["power"] = power
+    await clock.to(clock.now.replace(hour=22))
+    await house.begin("follow", follow={"lamps": [house.ids["ceiling"]]})
+    await house.set("ceiling", "on")
+    await clock.on(minutes=1)
+    assert house.level("ceiling") == house.tars.day.light.level
+    await power_again(house, clock, stale)
+    await clock.on(minutes=10)
+    assert house.level("ceiling") == (level or house.tars.day.light.level)
+    # used again, it is a lamp like any other
+    await house.set("ceiling", "off")
+    await house.set("ceiling", "on", brightness=254)
+    await clock.on(minutes=1)
+    assert house.level("ceiling") == house.tars.day.light.level

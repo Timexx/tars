@@ -337,3 +337,60 @@ async def test_the_first_state_after_a_restart_is_no_empty_room(hall: House, clo
     await clock.on(seconds=5)  # the radio of the sensor needs a moment
     await hall.set("eye", "on")
     assert held(hall) == {"hallway"}
+
+
+# ------------------------------------------------------------------ a lamp has power again
+
+
+@pytest.mark.parametrize("stale", [False, True])
+@pytest.mark.parametrize("was", ["on", "off"])
+@pytest.mark.parametrize(
+    ("lamp", "power", "holds"),
+    [("ceiling", "usual", False), ("ceiling", "stay", True), ("desk", "usual", True), ("desk", "stay", True)],
+    ids=["with a sensor, usual", "with a sensor, stay", "without, usual", "without, stay"],
+)
+async def test_a_lamp_that_has_power_again(
+    hall: House, clock, lamp: str, power: str, holds: bool, was: str, stale: bool
+) -> None:
+    hall.settings["house"]["power"] = power
+    await hall.save()
+    if was == "on":
+        await hall.tars.automatic.async_switch([hall.ids[lamp]], True, "motion", {"brightness_pct": 40})
+    before = hall.now(lamp)
+    await hall.set(lamp, "unavailable")
+    await clock.on(minutes=2)
+    if stale:
+        await hall.set(lamp, before.state, **before.attributes)
+        await clock.on(seconds=1)
+    await hall.set(lamp, "on", brightness=254)
+    await clock.on(seconds=3)
+    assert held(hall) == ({"hallway" if lamp == "ceiling" else "study"} if holds else set())
+    await clock.on(minutes=2)
+    assert hall.level(lamp) == (40 if was == "on" and not holds else 100)
+
+
+@pytest.mark.parametrize("power", ["usual", "stay"])
+async def test_a_jump_to_full_brightness_without_a_break_is_by_hand(hall: House, clock, power: str) -> None:
+    hall.settings["house"]["power"] = power
+    await hall.save()
+    await hall.tars.automatic.async_switch([hall.ids["ceiling"]], True, "motion", {"brightness_pct": 40}, follow=True)
+    await clock.on(minutes=1)
+    await hall.set("ceiling", "on", brightness=254, color_mode="color_temp", color_temp_kelvin=2732)
+    await clock.on(seconds=3)
+    assert held(hall) == {"hallway"}
+    await clock.on(minutes=30)
+    assert hall.level("ceiling") == 100
+
+
+@pytest.mark.parametrize("power", ["usual", "stay"])
+async def test_back_as_it_was_holds_nothing(hall: House, clock, power: str) -> None:
+    hall.settings["house"]["power"] = power
+    await hall.save()
+    for name, state in (("ceiling", "on"), ("desk", "on"), ("wall", "off")):
+        if state == "on":
+            await hall.tars.automatic.async_switch([hall.ids[name]], True, "motion", {"brightness_pct": 40})
+        before = hall.now(name)
+        await hall.set(name, "unavailable")
+        await hall.set(name, state, **before.attributes)
+    await clock.on(minutes=1)
+    assert held(hall) == set()

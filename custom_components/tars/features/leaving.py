@@ -115,13 +115,11 @@ class Leaving(Feature):
                 self._touched = now
         else:
             lamp = self._lamps.get(entity_id)
-            if (
-                lamp is None
-                or old is None
-                or new is None
-                or alike(old, new)
-                or self.tars.automatic.who(lamp, old, new) != "hand"
-            ):
+            if lamp is None or old is None or new is None or alike(old, new):
+                return
+            by_hand = self.tars.automatic.who(lamp, old, new) == "hand"
+            # a lamp that has power again shines by itself, and nobody is there to switch it off
+            if not by_hand and not (self.gone and self.tars.automatic.shines_by_itself(lamp)):
                 return
             self._touched = now
             if new.state == STATE_ON and self.gone:
