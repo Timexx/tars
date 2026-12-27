@@ -71,8 +71,12 @@ export const style = css`
   .hint b { font-weight: 500; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .spin { display: block; width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .9s linear infinite; } @keyframes spin { to { rotate: 1turn; } }
-  /* what looks smaller than a fingertip can still be hit like one */
-  .chip, .round, .btn.small { position: relative; } .chip::before, .round::before, .btn.small::before { content: ""; position: absolute; inset: -2px; border-radius: inherit; }
+  /* What looks smaller than a fingertip can still be hit like one: a layer nobody sees reaches 44 px. Where the
+     neighbours are closer than that, a part says with --reach how far it may go, so that both meet in the middle.
+     In a segment and in a row of tabs they stand shoulder to shoulder: only up and down. */
+  .chip, .round, .btn.small, .seg button, .tabs button, .swb, .r > .open, .top2 > .more, .toast button, button.dev, button.mini, button.leave, button.later, button.disc, .rh > .all { position: relative; }
+  :is(.chip, .round, .btn.small, .seg button, .tabs button, .swb, .r > .open, .top2 > .more, .toast button, button.dev, button.mini, button.leave, button.later, button.disc, .rh > .all)::before { content: ""; position: absolute; inset: var(--reach, min(0px, calc((100% - 44px) / 2))); border-radius: inherit; }
+  .seg button, .tabs button { --reach: min(0px, calc((100% - 44px) / 2)) 0; }
   @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
   @media (hover: hover) and (pointer: fine) { .chip:not([aria-pressed="true"]):not([aria-checked="true"]):hover, .btn:not(.pri):not(.line):not(:disabled):hover, button.r:hover, .round:not(:disabled):hover { background: var(--row-hi); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
