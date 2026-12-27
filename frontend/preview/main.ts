@@ -1,6 +1,7 @@
 // Design preview: the real assistant and settings with a played Home Assistant around them.
 import type { Paired } from "../src/core/bridge";
 import { playAi, proposed, spare } from "./ai";
+import { played } from "./report";
 import "@fontsource-variable/geist/wght.css";
 import { LitElement, css, html, nothing } from "lit";
 import { fitting } from "../src/core/compose";
@@ -95,6 +96,7 @@ class Preview extends LitElement {
       play: async () => true, back: async () => true,
       look: async (lamps) => Object.fromEntries(lamps.map((l, i) => { const can = this.store.inv.devices.find((d) => d.id === l)?.can; return [l, fitting(i % 3 === 0 ? { bri: 45, rgb: [255, 140, 58] } : { bri: 30 + i * 6, kelvin: 2400 }, can)]; })),
     },
+    report: async () => played(this.store),
     testMessage: () => new Promise((r) => setTimeout(() => r(true), 500)),
     open: () => { this.view = "ha"; },
     leave: () => { this.view = "ha"; },

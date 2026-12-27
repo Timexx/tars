@@ -66,6 +66,7 @@ export class TarsPanel extends LitElement {
     pairBridge: (left) => pair(this.hass!.connection, left),
     unpairBridge: () => this.asks({ type: "tars/hue/unpair" }),
     bridge: () => this.hass!.connection.sendMessagePromise({ type: "tars/hue/state" }),
+    report: () => this.hass!.connection.sendMessagePromise<{ text: string }>({ type: "tars/report" }).then((r) => r.text),
     testMessage: async () => { await this.sync!.settled(); const r = await this.hass!.connection.sendMessagePromise<{ sent: string[]; failed: string[] }>({ type: "tars/test_message" }).catch(() => ({ sent: [], failed: [] })); return r.sent.length > 0; },
     start: async () => {
       if (!(await this.sync!.settled())) return "failed";

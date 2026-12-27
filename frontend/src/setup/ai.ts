@@ -12,6 +12,7 @@ import { copyText } from "../ui/copy";
 import { icon, roomIcon, type IconName } from "../ui/icons";
 import { Glide, haptic } from "../ui/motion";
 import { style } from "../ui/style";
+import { wayStyle } from "../ui/way";
 
 /** What only Home Assistant can do. The preview plays it. */
 export interface AiActions {
@@ -178,7 +179,7 @@ export class TarsAi extends LitElement {
   private rooms({ rooms: r }: Review) {
     const t = this.t, floor = (id?: string) => this.store.s.floors.find((f) => f.id === id)?.name ?? "";
     const card = (room: Room, tag: Key | "", body: unknown, sub = "", how = "") => html`<div class="room ${how}"><h3>${roomIcon(room.icon, 18)}<b>${room.name}</b>${tag ? html`<span class="pill ${how === "gone" ? "amber" : "warm"}">${t(tag)}</span>` : nothing}</h3>${body}${sub ? html`<p class="note">${sub}</p>` : nothing}</div>`;
-    return html`${r.changed.length + r.gone.length ? html`<div class="cards">${r.changed.map((c) => card(c.room, c.fresh ? "review.new" : c.was ? "review.renamed" : "", c.came.length ? html`<div class="devs">${c.came.map((d) => this.chip(d.id, d.from ? t("review.from", this.room(d.from) ?? "") : t("review.loose"), "in"))}</div>` : nothing, [c.was ? t("review.was", c.was) : "", c.floor ? floor(c.floor) : "", c.stay ? t(c.stay === 1 ? "review.stay.1" : "review.stay", c.stay) : ""].filter(Boolean).join(" · ")))}
+    return html`${r.changed.length + r.gone.length ? html`<div class="cards">${r.changed.map((c) => card(c.room, c.fresh ? "review.new" : c.was ? "review.renamed" : c.kind ? "review.sign" : "", c.came.length ? html`<div class="devs">${c.came.map((d) => this.chip(d.id, d.from ? t("review.from", this.room(d.from) ?? "") : t("review.loose"), "in"))}</div>` : nothing, [c.was ? t("review.was", c.was) : "", c.floor ? floor(c.floor) : "", c.stay ? t(c.stay === 1 ? "review.stay.1" : "review.stay", c.stay) : ""].filter(Boolean).join(" · ")))}
         ${r.gone.map((x) => card(x, "review.gone", nothing, "", "gone"))}</div>` : nothing}
       ${r.guests.length ? html`<p class="hint">${icon("group")}<span>${t("review.guests", listed(r.guests.map((d) => this.exact(d)), this.store.s.language))}</span></p>` : nothing}
       ${r.homeless.length ? this.line(t("review.homeless"), r.homeless.map((d) => this.chip(d.id, d.from ? t("review.from", this.room(d.from) ?? "") : "", "out"))) : nothing}
@@ -266,12 +267,8 @@ export class TarsAi extends LitElement {
     return keyed(view, html`<div class="pg ${view}">${view === "review" ? this.look() : view === "done" ? this.finished() : view === "copy" ? this.byHand() : view === "open" ? this.opened() : this.ask()}</div>`);
   }
 
-  static styles = [style, css`
-    :host { display: block; container-type: inline-size; } .pg { display: grid; gap: 20px; align-content: start; } .pg > * { animation: rise .5s var(--out) backwards; } .pg > :nth-child(2) { animation-delay: 50ms; } .pg > :nth-child(n + 3) { animation-delay: 95ms; }
+  static styles = [style, wayStyle, css`
     header { display: grid; gap: 10px; max-width: 46em; } h2, h3 { font-weight: 500; } .acts { max-width: 460px; } .btn .spin, .soon .spin { width: 18px; height: 18px; }
-    aside { display: grid; gap: 10px; max-width: 46em; } @container (min-width: 500px) { .ask aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } } .only { grid-column: 1 / -1; } .sees ul { display: grid; gap: 9px; } .sees li { display: flex; gap: 10px; line-height: 1.35; } .sees li svg { margin-top: 1px; } .ok svg { color: var(--green); } .no svg { color: var(--red); }
-    .way, .steps, .side { display: grid; gap: 20px; align-content: start; } .steps section { display: grid; gap: 10px; } .steps h2 { display: flex; gap: 10px; align-items: baseline; font-size: 15.5px; line-height: 1.3; } .steps h2 i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 500 12.5px/1 inherit; font-style: normal; background: var(--warm-bg); color: var(--warm); translate: 0 2px; } .steps .btn { justify-self: start; width: auto; min-width: 180px; } .steps .note { margin-top: -4px; }
-    .side { gap: 12px; } .side aside { max-width: none; } .code { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; padding: 12px 16px; resize: vertical; user-select: text; -webkit-user-select: text; } textarea.code { font-size: 16px; } @media (pointer: fine) { textarea.code { font-size: 13px; } } code.code { display: block; min-height: 0; overflow-wrap: anywhere; } .soon { display: grid; place-items: center; min-height: 140px; color: var(--dim); }
     .wait { display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 18px; background: var(--card); box-shadow: var(--edge); line-height: 1.35; } .wait i { flex: none; width: 12px; height: 12px; margin: 0 6px; border-radius: 50%; background: var(--warm); box-shadow: 0 0 18px 4px rgba(255, 178, 104, .5); animation: breathe 2.8s ease-in-out infinite; } @keyframes breathe { 50% { opacity: .35; scale: .72; box-shadow: 0 0 6px 0 rgba(255, 178, 104, .2); } }
     .gate { background: var(--card); box-shadow: var(--edge); flex-wrap: wrap; } .gate .t { flex: 1 1 140px; } .gate .btn { flex: none; } .wrong > div { display: grid; gap: 10px; } .wrong .btn { background: rgba(255, 255, 255, .12); }
     .said { margin: 0; display: flex; gap: 12px; align-items: flex-start; max-width: 46em; } .said p { padding: 12px 16px; border-radius: 6px 20px 20px 20px; background: linear-gradient(110deg, rgba(255, 183, 101, .26), rgba(255, 170, 90, .14)); line-height: 1.45; overflow-wrap: anywhere; } .said .disc { box-shadow: 0 0 22px rgba(255, 178, 104, .28); }
@@ -286,7 +283,7 @@ export class TarsAi extends LitElement {
     .rows, .feats { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); } .rows .r { padding-left: 16px; } .rows .r > svg { color: var(--dim); } .feat { border-radius: 18px; background: var(--row); padding: 10px 14px 12px 10px; } .fh { display: flex; align-items: center; gap: 12px; } .fh .t { flex: 1; line-height: 1.3; } .fh b { font-weight: 500; } .fh small { display: block; font-size: 12.5px; color: var(--dim); text-wrap: pretty; } .feat ul { display: grid; gap: 7px; margin: 10px 0 0 48px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; } .feat li { display: grid; gap: 1px; } .feat li > span:first-child { color: var(--dim); font-size: 12.5px; } .list { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
     .end { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 10px; margin: 0 -20px; padding: 26px 20px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 26px); } .end .note { text-align: center; } .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
     .fin { display: grid; gap: 18px; } .ok:not(li) { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: var(--green-bg); animation: pop .7s var(--spring) backwards; box-shadow: 0 0 40px rgba(127, 214, 164, .2); } @keyframes pop { from { scale: .4; opacity: 0; } }
-    @container (min-width: 760px) { .way { grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 36px; } .end { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .end .note { text-align: left; } .two { grid-template-columns: 160px 240px; } }
+    @container (min-width: 760px) { .end { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .end .note { text-align: left; } .two { grid-template-columns: 160px 240px; } }
     @container (max-width: 330px) { .feat ul { margin-left: 4px; } .fh { flex-wrap: wrap; } .fh .t { flex-basis: 60%; } }
   `];
 }

@@ -12,7 +12,7 @@ from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, STATE_U
 from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from . import proposal
+from . import proposal, report
 from .ai import NothingWaiting
 from .backup import async_backup
 from .const import DOMAIN, PHASES
@@ -393,10 +393,18 @@ def ws_moment_look(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 
 
 @callback
+@websocket_api.websocket_command({vol.Required("type"): "tars/report"})
+@websocket_api.require_admin
+@callback
+def ws_report(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """What helps to find a mistake, without a name or an address. It goes nowhere: the person copies it."""
+    connection.send_result(msg["id"], {"text": report.async_text(hass, _tars(hass))})
+
+
 def async_register(hass: HomeAssistant) -> None:
     for command in (
         ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_start_page, ws_replace, ws_blink,
-        ws_test_message,
+        ws_test_message, ws_report,
         ws_moment_try, ws_moment_back, ws_moment_look,
         ws_ai, ws_ai_open, ws_ai_close, ws_proposal_paste, ws_proposal_accept, ws_proposal_decline,
     ):  # fmt: skip

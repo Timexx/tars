@@ -16,7 +16,7 @@ describe("names of the drawings", () => {
     expect([...names(own)].filter((name) => drawn.has(name) && name !== "art")).toEqual([]);
   });
   it("are no pages: the name of a page is a class too", () => {
-    const pages = ["language", "why", "way", "ai", "rooms", "devices", "hue", "house", "messages", "features", "moments", "others", "overview", "front", "done"];
+    const pages = ["language", "why", "way", "ai", "rooms", "devices", "hue", "house", "messages", "features", "moments", "others", "overview", "front", "help", "done"];
     // pages may style themselves, but nothing inside a page may be called like one
     const inside = [...page.matchAll(/class="([^"$]*)"/g)].flatMap(([, all]) => all.split(" "));
     expect(pages.filter((name) => inside.includes(name))).toEqual([]);

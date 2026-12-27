@@ -9,6 +9,7 @@ import type { Mode } from "../core/curve";
 import { PHASE_COLOR } from "../core/ribbon";
 import "./ai";
 import type { AiActions } from "./ai";
+import "./help";
 import type { Ask, PageId } from "../core/flow";
 import { Follow } from "../core/follow";
 import type { Place, Store } from "../core/store";
@@ -41,6 +42,8 @@ export interface Actions {
   unpairBridge(): Promise<boolean>;
   /** how the pairing really stands. "lost": the bridge does not know TARS any more */
   bridge?(): Promise<{ paired: boolean; lost: boolean }>;
+  /** what helps to find a mistake, without a name or an address. Missing where there is none */
+  report?(): Promise<string>;
   /** whether a phone got it */
   testMessage(): Promise<boolean>;
   /** Starts TARS. "backup": the backup before it didn't work, nothing was started. */
@@ -775,7 +778,7 @@ export class TarsPage extends LitElement {
   private content() {
     const p = this.page;
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
-    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, others: () => this.others(), overview: () => this.overview(), front: () => this.front(), done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
+    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, others: () => this.others(), overview: () => this.overview(), front: () => this.front(), help: () => html`<tars-help .store=${this.store} .report=${this.act.report}></tars-help>`, done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
   private sheetBody() {
     return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();

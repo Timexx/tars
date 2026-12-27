@@ -5,7 +5,7 @@ import type { Place } from "./store";
 export const ASKS = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests"] as const satisfies readonly Feature[];
 export type Ask = (typeof ASKS)[number];
 export type PageId =
-  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "moments" | "others" | "overview" | "front" | "done";
+  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "moments" | "others" | "overview" | "front" | "help" | "done";
 
 export const CHAPTERS = ["start", "home", "rules", "features", "finish"] as const;
 export type Chapter = (typeof CHAPTERS)[number];
@@ -48,4 +48,5 @@ export const SECTIONS: { id: string; icon: string; pages: PageId[] }[] = [
   { id: "front", icon: "dashboard", pages: ["front"] },
   { id: "ai", icon: "ai", pages: ["ai"] },
   { id: "language", icon: "language", pages: ["language"] },
+  { id: "help", icon: "help", pages: ["help"] },
 ];

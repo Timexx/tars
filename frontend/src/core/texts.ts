@@ -664,6 +664,27 @@ const T = {
   "settings.front": ["Start page", "Startseite"],
   "settings.ai": ["AI access", "KI-Zugang"],
   "settings.language": ["Language", "Sprache"],
+  "settings.help": ["Help", "Hilfe"],
+
+  // when something does not work
+  "help.title": ["Something isn't working?", "Etwas klappt nicht?"],
+  "help.lead": ["This report shows how TARS is set up here. With it, a mistake is found much faster.", "Dieser Bericht zeigt, wie TARS bei euch eingestellt ist. Mit ihm ist ein Fehler viel schneller gefunden."],
+  "help.copy": ["Copy the report", "Bericht kopieren"],
+  "help.report": ["Report", "Bericht"],
+  "help.none": ["The report could not be made.", "Der Bericht konnte nicht erstellt werden."],
+  "help.again": ["Try again", "Noch einmal versuchen"],
+  "help.tell": ["Say what happened", "Erzählen, was passiert ist"],
+  "help.tell.sub": ["This opens GitHub, where TARS is made. You need an account there, and everybody can read along.", "Das öffnet GitHub, dort entsteht TARS. Du brauchst dort ein Konto, und alle können mitlesen."],
+  "help.open": ["Open GitHub", "GitHub öffnen"],
+  "help.in": ["In the report", "Das steht im Bericht"],
+  "help.in.1": ["What kinds of rooms and devices there are", "Welche Arten von Räumen und Geräten es gibt"],
+  "help.in.2": ["Which features are on", "Welche Funktionen an sind"],
+  "help.in.3": ["Which mistakes TARS noticed", "Welche Fehler TARS bemerkt hat"],
+  "help.never": ["Never in the report", "Das steht nie drin"],
+  "help.never.1": ["Names, addresses and keys", "Namen, Adressen und Schlüssel"],
+  "help.never.2": ["When you get up or sleep", "Wann ihr aufsteht oder schlaft"],
+  "help.never.3": ["Who lives here and who is at home", "Wer hier wohnt und wer zu Hause ist"],
+  "help.only": ["TARS sends nothing. The report only goes where you paste it.", "TARS schickt nichts ab. Der Bericht kommt nur dorthin, wo du ihn einfügst."],
 
   // technology page
   "tech.title": ["Technology", "Technik"],
