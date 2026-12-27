@@ -1,4 +1,8 @@
-"""Night rest for the rooms next door, those without a door to the guest room: dark, and only a night light."""
+"""Night rest for the rooms next door, those without a door to the guest room: dark, and only a night light.
+
+Whoever switches a night light on has to put it out again. That is a matter of the room, saved under `night`: it
+outlasts the rest, the visit and a restart, and ends when the lamp is off or somebody else has made it theirs.
+"""
 
 from __future__ import annotations
 
@@ -7,10 +11,11 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.const import STATE_OFF, STATE_ON
-from homeassistant.core import State, callback
+from homeassistant.core import Event, State, callback
 from homeassistant.util import dt as dt_util
 
-from .light import DIM, REST_LEVEL, Lamp, course, in_night, next_time, night_light, rest_ends
+from ..layers.automatic import NOTHING, lamp_entity
+from .light import DIM, REST_LEVEL, course, in_night, next_time, night_light, rest_ends
 from .room import REASON
 
 if TYPE_CHECKING:
@@ -22,6 +27,10 @@ type Json = dict[str, Any]
 QUIET: Final = {"light": timedelta(minutes=2), "time": timedelta(minutes=10)}
 # so long after the time to switch off TARS waits for it to get quiet
 PATIENCE: Final = timedelta(minutes=90)
+# how often a night light that should be out and is not gets looked at again
+RETRY: Final = timedelta(minutes=1)
+# a lamp that has power again first says how it was, and only then how it is
+SETTLES: Final = timedelta(seconds=30)
 
 
 def _at(moment: str) -> datetime:
@@ -31,6 +40,8 @@ def _at(moment: str) -> datetime:
 class Rest:
     def __init__(self, house: Guests) -> None:
         self.house = house
+        # lamps and sensors of the rooms whose night light is still to be put out
+        self.watched: set[str] = set()
 
     def open_rooms(self, room: str) -> list[str]:
         """The rooms that are one space with this one. Never the room of another guest."""
@@ -62,8 +73,6 @@ class Rest:
         rest = self.house.stay(visit)["rest"]
         if rest["on"]:
             self.house.at(f"rest {visit}", _at(rest["until"]), partial(self.end, visit))
-            for room in self.open_rooms(self.house.stay(visit)["room"]):
-                self._night_off(room)
         elif rest["wait"]:
             self.check(visit)
 
@@ -168,40 +177,145 @@ class Rest:
         stay = self.house.stay(visit)
         if stay["rest"]["wait"]:
             self.check(visit)
-        if not stay["rest"]["on"] or room not in self.open_rooms(stay["room"]):
+        if state.state != STATE_ON or not stay["rest"]["on"] or room not in self.open_rooms(stay["room"]):
             return
         hold, lights = self.house.tars.hold, self.house.lights
-        if state.state == STATE_ON:
-            if not lights.lit(room) and (not hold.is_held(room) or hold.is_by_hand(room)):
-                lamps = lights.reachable(room)
-                self.house.do(self._async_night_light(room, lamps))
-        else:
-            self._night_off(room)
+        if lights.lit(room) or (hold.is_held(room) and not hold.is_by_hand(room)):
+            return
+        lamps = lights.reachable(room)
+        if shines := night_light(lamps):
+            # before the call: whatever happens during it, the night light is not forgotten
+            self._take_on(room, list(shines))
+            self.house.do(lights.async_shine(lamps, shines, 1, person=False))
 
-    async def _async_night_light(self, room: str, lamps: list[Lamp]) -> None:
-        await self.house.lights.async_shine(lamps, night_light(lamps), 1, person=False)
-        self._night_off(room)
+    # ------------------------------------------------------------------ and the night light goes off again
 
     @callback
-    def _night_off(self, room: str) -> None:
-        """The night light goes off once the room has been empty for a while, also when the rest is over by then."""
-        if (settings := self.house.store.settings) is None:
+    def _take_on(self, room: str, lamps: list[str]) -> None:
+        nights = self.house.data["night"]
+        night = nights.get(room, {"lamps": [], "sent": {}})
+        nights[room] = {
+            # one that could not be reached so far is still to be put out as well
+            "lamps": list(dict.fromkeys([*night["lamps"], *lamps])),
+            "since": dt_util.utcnow().isoformat(),
+            # these go on anew
+            "sent": {lamp: level for lamp, level in night["sent"].items() if lamp not in lamps},
+        }
+        self.watch()
+        self.house.changed()
+        self.night_off(room)
+
+    @callback
+    def review(self) -> None:
+        """Every night light that is still to be put out, after a start too and also when guest access is off."""
+        for room in list(self.house.data["night"]):
+            self.night_off(room)
+        self.watch()
+
+    @callback
+    def watch(self) -> None:
+        self.watched = {
+            entity
+            for room, night in self.house.data["night"].items()
+            for entity in (*(self._entity(room, lamp) for lamp in night["lamps"]), *self.house.lights.sensors([room]))
+            if entity
+        }
+
+    @callback
+    def night_changed(self, event: Event[Any]) -> None:
+        """One of these lamps or sensors: it came back, went out, or somebody came or went."""
+        entity, old, new = event.data["entity_id"], event.data["old_state"], event.data["new_state"]
+        if old is not None and new is not None and old.state == new.state:
             return
-        lights, now = self.house.lights, dt_util.utcnow()
-        # only what is still the night light: not what somebody made brighter
-        lamps = [
-            lamp
-            for lamp in lights.lit(room)
-            if self.house.tars.automatic.is_on_for(lamp, REASON)
-            and (self.house.tars.automatic.asked(lamp) or {}).get("brightness_pct", 0) <= REST_LEVEL
+        out = old is not None and new is not None and (old.state, new.state) == (STATE_ON, STATE_OFF)
+        for room, night in list(self.house.data["night"].items()):
+            # a lamp that goes out is done with: whoever switches it on again has chosen that
+            if out:
+                self._still_owed(room, [lamp for lamp in night["lamps"] if self._entity(room, lamp) != entity])
+            # a moment later: by then layer 4 has heard of this too and knows whether a lamp is still ours. One that
+            # had no power and comes back with a light of its own is no night light any more, and stays on.
+            back = new is not None and new.state == STATE_ON and (old is None or old.state in NOTHING)
+            if room in self.house.data["night"]:
+                look = dt_util.utcnow() + (SETTLES if back else timedelta())
+                self.house.at(f"night {room}", look, partial(self.night_off, room))
+
+    @callback
+    def night_off(self, room: str) -> None:
+        """Once the room has been empty for a while, its night light goes out. Until it has, this comes again."""
+        nights, settings = self.house.data["night"], self.house.store.settings
+        if (night := nights.get(room)) is None or settings is None:
+            return
+        now = dt_util.utcnow()
+        states = [
+            state
+            for entity in self.house.lights.sensors([room])
+            if (state := self.house.hass.states.get(entity)) and state.state in (STATE_ON, STATE_OFF)
         ]
-        if not lamps:
-            self.house.forget(f"night {room}")
-            return
-        states = [state for entity in lights.sensors([room]) if (state := self.house.hass.states.get(entity))]
+        # without a sensor that answers it counts from when the light went on, or it would never go off
         since = [now if state.state == STATE_ON else state.last_changed for state in states]
-        due = max(since, default=now) + timedelta(minutes=settings["options"]["motion"]["minutes"])
-        if now < due:
-            self.house.at(f"night {room}", due, partial(self._night_off, room))
-        else:
-            self.house.do(lights.async_off(lamps, 3, person=False))
+        since.append(datetime.fromisoformat(night["since"]))
+        due = max(since) + timedelta(minutes=settings["options"]["motion"]["minutes"])
+        left: list[str] = []
+        out: list[str] = []
+        before = dict(night["sent"])
+        for lamp in night["lamps"]:
+            if (entity := self._entity(room, lamp)) is None:
+                continue
+            if now >= due:
+                # one that can't be reached stays on the list
+                state = self.house.hass.states.get(entity)
+                if state and state.state == STATE_OFF:
+                    continue
+                if state and state.state == STATE_ON:
+                    level = state.attributes.get("brightness")
+                    if not self._still_night_light(lamp, level, night["sent"]):
+                        continue
+                    out.append(lamp)
+                    night["sent"][lamp] = level
+            left.append(lamp)
+        if night["sent"] != before:
+            self.house.changed()
+        self._still_owed(room, left)
+        if left:
+            self.house.at(f"night {room}", due if now < due else now + RETRY, partial(self.night_off, room))
+        if out:
+            # layer 4 keeps away from a room that belongs to a guest by now
+            self.house.do(self.house.lights.async_off(out, 3, person=False))
+
+    @callback
+    def _still_owed(self, room: str, lamps: list[str]) -> None:
+        """What is left to put out in this room. Nothing: the duty has ended."""
+        night = self.house.data["night"][room]
+        if lamps == night["lamps"]:
+            return
+        night["lamps"] = lamps
+        if not lamps:
+            del self.house.data["night"][room]
+            self.house.forget(f"night {room}")
+        self.watch()
+        self.house.changed()
+
+    def _entity(self, room: str, lamp: str) -> str | None:
+        """None: the room or the lamp has been taken out of TARS."""
+        if (settings := self.house.store.settings) is None:
+            return None
+        known = {each["id"] for each in settings["rooms"]}
+        placed = settings["devices"].get(lamp)
+        if room not in known or placed is None or placed.get("hidden") or placed.get("room") not in known:
+            return None
+        return lamp_entity(self.house.hass, settings, lamp)
+
+    def _still_night_light(self, lamp: str, level: int | None, sent: Json) -> bool:
+        """Nobody has made it brighter or used it by hand, and it is not light that somebody asked TARS for.
+        `sent`: how bright each lamp was that has been asked to go out and has not been out since.
+        """
+        automatic = self.house.tars.automatic
+        if automatic.by_person(lamp):
+            return False
+        if (why := automatic.why(lamp)) is None:
+            # gone just as it was asked to go out, it comes back as it was: layer 4 expects it dark and forgets it
+            return lamp in sent and sent[lamp] == level
+        # asked to be off and still on: putting it out has not arrived
+        return why["reason"] == REASON and (
+            not why["on"] or (automatic.asked(lamp) or {}).get("brightness_pct", 0) <= REST_LEVEL
+        )

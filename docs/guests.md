@@ -22,7 +22,8 @@ This is the only part of TARS that answers without a Home Assistant login. So th
 `settings.options.guests`: `rooms` (where guests sleep), `shared` (rooms whose light a visit may be given), `wifi` (its name), `open` (guest room → rooms
 without a door in between, "The kitchen is part of the same space").
 
-Everything else lies in `.storage/tars.guests` and in no export: people, phones, visits, tickets, what is set in each room. Of keys, codes and tickets only the
+Everything else lies in `.storage/tars.guests` and in no export: people, phones, visits, tickets, what is set in each room, and which night lights
+are still to be switched off. Of keys, codes and tickets only the
 SHA-256 value is kept. All of them are 256 bits of chance. The password of the Wi-Fi is entered in the options of the integration in Home Assistant and stays
 there. It only goes to connected phones and to administrators who show the code. Without a name or a password that step does not exist.
 
@@ -30,6 +31,7 @@ there. It only goes to connected phones and to administrators who show the code.
 person   { name, phones: { id: { keys: [hash, at most 4], kind, since, home, wifi } }, last }
 visit    { room, people: [id], from, days: 1-6, until, shared: [room] }        one per room, at most 8 people, 4 phones each
 ticket   { visit, person, phone, until }                                       once, for the icon of an iPhone, 24 hours
+night    room -> { lamps: [id], since, sent: { id: brightness } }              only until its night light is off
 ```
 
 - A person without a visit is known and has no rights whatsoever. Whoever never connected is forgotten after the visit.
@@ -147,6 +149,11 @@ or when their time to switch off has come and it has been quiet there for ten (a
 Then those rooms are dark, nothing else goes on there by itself, and motion only gives a night light: at most two low lamps, 5 % in deep orange, until
 nobody has been there for the minutes of "Light on motion". It ends with the waking light, when the
 guest makes real light (more than 12 %), or at 10:00, with a later alarm at 13:00 at the latest.
+
+**The night light goes off again**, whatever happens in between: it belongs to the room, not to the rest or the visit. Both may be over, guest access may be
+off by then, Home Assistant may have started anew. It goes off the minutes of "Light on motion" after the last motion in that room, and without a sensor that
+answers that long after it went on. A lamp that can't be reached then is looked at again every minute and when it comes back. A lamp that somebody made
+brighter or switched by hand is theirs and stays, and so does one that had no power for a moment and comes back with a light of its own, as Hue lamps do, and so is a room that belongs to a guest by then. A room or lamp that is taken out of TARS is forgotten.
 
 **No power.** If a lamp of the room can't be reached for a minute while others of the same maker can, somebody has used the switch on the wall. The page says so, with a
 picture, until it is back, and then asks once whether the light should stay on.

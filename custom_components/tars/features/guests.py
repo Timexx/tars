@@ -60,8 +60,9 @@ class Guests(Feature):
     def __init__(self, tars: Tars) -> None:
         super().__init__(tars)
         self._store: Store[Json] = Store(self.hass, 1, STORE, private=True, atomic_writes=True)
-        # what is saved: people, visits and tickets of guests/access.py, what is set in each room, and the mode
-        self.data: Json = nothing() | {"stays": {}, "mode": {"had": False, "ours": False}}
+        # what is saved: people, visits and tickets of guests/access.py, what is set in each room, the mode, and by
+        # room the night lights that are still to be put out, see guests/rest.py
+        self.data: Json = nothing() | {"stays": {}, "mode": {"had": False, "ours": False}, "night": {}}
         self.access = Access(self.data, dt_util.now, self._guest_rooms, self._shared_rooms)
         self.tries = Brake(10, 600, 900, time.monotonic)
         self.pace = Brake(80, 20, 20, time.monotonic)
@@ -98,8 +99,14 @@ class Guests(Feature):
         def watched(data: Mapping[str, Any]) -> bool:
             return data["entity_id"] in self._watched
 
+        @callback
+        def night(data: Mapping[str, Any]) -> bool:
+            return data["entity_id"] in self.rest.watched
+
         self.stops += [
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._state_changed, event_filter=watched),
+            # apart from the visits: a night light may outlast them
+            self.hass.bus.async_listen(EVENT_STATE_CHANGED, self.rest.night_changed, event_filter=night),
             self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._config_changed),
         ]
 
@@ -159,6 +166,7 @@ class Guests(Feature):
         self._watch(running)
         self._sync_mode(bool(running) and not self.away)
         self.rooms_changed()
+        self.rest.review()
         if self.data != before:
             self._keep()
         self.async_tell()

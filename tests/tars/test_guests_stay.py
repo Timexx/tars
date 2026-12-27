@@ -10,7 +10,9 @@ import pytest
 from conftest import BERLIN, Clock
 from guest_home import connect, do, guest_home, invite
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers.storage import Store
 
+from custom_components.tars.features.guests import STORE
 from custom_components.tars.guests.access import Refused
 from custom_components.tars.layers.automatic import Order
 
@@ -372,6 +374,266 @@ async def test_a_night_light_made_brighter_stays(hass: HomeAssistant, settings: 
     assert house.on("sofa")
 
 
+async def walked_through(hass: HomeAssistant, settings: dict[str, Any], clock: Clock) -> Any:
+    """Somebody has just walked through the room that rests: its night light is on."""
+    house, grant = await resting(hass, settings, clock)
+    await house.set("living_motion", "on")
+    assert house.level("sofa") == 5
+    return house, grant
+
+
+def owed(house: Any) -> dict[str, Any]:
+    """The night lights that are still to be put out."""
+    return house.feature("guests").data["night"]
+
+
+def look_of(house: Any) -> dict[str, Any]:
+    """What the night light looks like, for a lamp that comes back as it was."""
+    return dict(house.now("sofa").attributes)
+
+
+async def end_visit(house: Any) -> None:
+    guests: Any = house.feature("guests")
+    guests.access.end(next(iter(guests.data["visits"])))
+    guests.async_review()
+    await house.hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("over", ["rest", "visit"])
+async def test_a_restart_after_it_is_over_still_ends_the_night_light(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, over: str
+) -> None:
+    house, grant = await walked_through(hass, settings, clock)
+    if over == "rest":
+        await do(house, grant, "scene", "bright")
+    else:
+        await end_visit(house)
+    await house.set("living_motion", "off")
+    await clock.on(minutes=1)
+    await house.restart()
+    assert house.on("sofa")
+    await clock.on(minutes=5)
+    assert not house.on("sofa") and owed(house) == {}
+
+
+async def test_guest_access_switched_off_still_ends_the_night_light(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    house.settings["features"]["guests"] = False
+    await house.save()
+    await house.set("living_motion", "off")
+    await house.restart()
+    await clock.on(minutes=6)
+    assert not house.on("sofa") and owed(house) == {}
+
+
+@pytest.mark.parametrize("late", [20, 600])
+async def test_a_lamp_that_answers_late_after_a_restart_still_goes_off(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, late: int
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    look = look_of(house)
+    await house.set("living_motion", "off")
+    await house.restart(house.set("sofa", "unavailable"))
+    await clock.on(seconds=late)
+    await house.set("sofa", "on", **look)
+    await clock.on(minutes=6)
+    assert not house.on("sofa") and owed(house) == {}
+
+
+@pytest.mark.parametrize("gone", [1, 120])
+async def test_a_lamp_out_of_reach_when_it_is_due_goes_off_when_it_is_back(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, gone: int
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    look = look_of(house)
+    await house.set("living_motion", "off")
+    await clock.on(minutes=4.5)
+    await house.set("sofa", "unavailable")
+    await clock.on(minutes=gone)
+    assert list(owed(house)) == ["living_room"]
+    await house.set("sofa", "on", **look)
+    await clock.on(seconds=35)
+    assert not house.on("sofa") and owed(house) == {}
+
+
+async def test_a_night_light_that_does_not_go_off_is_asked_again(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    house.silent.add("sofa")
+    await house.set("living_motion", "off")
+    await clock.on(minutes=20)
+    assert house.on("sofa")
+    house.silent.clear()
+    await clock.on(seconds=65)
+    assert not house.on("sofa")
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_a_lamp_that_was_gone_just_as_it_was_to_go_off_still_goes_off(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, restart: bool
+) -> None:
+    """It is asked to go off before anybody knows that it can't be reached."""
+    house, _ = await walked_through(hass, settings, clock)
+    look = look_of(house)
+    house.silent.add("sofa")
+    await house.set("living_motion", "off")
+    await clock.on(minutes=5.5)
+    house.silent.clear()
+    if restart:
+        await house.restart()
+    else:
+        await house.set("sofa", "unavailable")
+        await house.set("sofa", "on", **look)
+    await clock.on(seconds=65)
+    assert not house.on("sofa") and owed(house) == {}
+
+
+@pytest.mark.parametrize("level", [13, 200])
+async def test_switched_off_and_on_again_it_is_theirs(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, level: int
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    await house.set("sofa", "off")
+    assert owed(house) == {}
+    await house.set("sofa", "on", brightness=level)
+    await house.set("living_motion", "off")
+    await clock.on(minutes=6)
+    assert house.on("sofa")
+
+
+@pytest.mark.parametrize("how", ["hidden", "moved"])
+async def test_without_its_sensor_the_night_light_still_goes_off(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, how: str
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    sensor = house.settings["devices"][house.ids["living_motion"]]
+    sensor |= {"hidden": True} if how == "hidden" else {"room": "hallway"}
+    await house.save()
+    await house.set("living_motion", "off")
+    await clock.on(minutes=4)
+    assert house.on("sofa")
+    await clock.on(minutes=2)
+    assert not house.on("sofa") and owed(house) == {}
+
+
+async def test_a_night_light_made_brighter_stays_also_after_a_restart(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    await clock.on(seconds=30)
+    await house.set("sofa", "on", brightness=200)
+    await house.set("living_motion", "off")
+    await house.restart()
+    await clock.on(minutes=6)
+    assert house.level("sofa") == 78 and owed(house) == {}
+
+
+async def test_motion_again_keeps_the_night_light_on_also_after_the_rest(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    house, grant = await walked_through(hass, settings, clock)
+    await do(house, grant, "scene", "bright")
+    await house.set("living_motion", "off")
+    await house.restart()
+    await clock.on(minutes=4)
+    await house.set("living_motion", "on")
+    await clock.on(minutes=20)
+    assert house.on("sofa")
+    await house.set("living_motion", "off")
+    await clock.on(minutes=4)
+    assert house.on("sofa")
+    await clock.on(minutes=2)
+    assert not house.on("sofa")
+
+
+async def test_five_percent_that_somebody_chose_stays(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    house, grant = await resting(hass, settings, clock)
+    house.lamp("corner", "living_room", "dim")
+    await house.save()
+    # the guest in their own room, and somebody at home with another lamp of the room that rests
+    await do(house, grant, "level", 5)
+    await house.set("living_motion", "on")
+    await house.set("corner", "on", brightness=13)
+    theirs = house.lit() - {"sofa"}
+    await house.set("living_motion", "off")
+    await house.restart()
+    await clock.on(minutes=6)
+    assert house.lit() == theirs and "corner" in theirs and len(theirs) > 1
+
+
+@pytest.mark.parametrize("who", ["hand", "asked"])
+async def test_the_same_lamp_at_five_percent_by_choice_stays(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, who: str
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    if who == "hand":
+        await house.set("sofa", "off")
+        await house.set("sofa", "on", brightness=13)
+    else:
+        sofa = [house.ids["sofa"]]
+        await house.tars.automatic.async_switch(sofa, True, "guests", {"brightness_pct": 5}, by=Context())
+    await house.set("living_motion", "off")
+    await clock.on(minutes=6)
+    assert house.level("sofa") == 5 and owed(house) == {}
+
+
+async def test_the_room_of_a_new_guest_is_left_alone(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    house.settings["options"]["guests"]["rooms"].append("living_room")
+    await house.save()
+    visit = await invite(house, "Kim", room="living_room")
+    await house.set("living_motion", "off")
+    await clock.on(minutes=30)
+    assert house.level("sofa") == 5
+    guests: Any = house.feature("guests")
+    guests.access.end(visit)
+    guests.async_review()
+    await clock.on(minutes=2)
+    assert not house.on("sofa") and owed(house) == {}
+
+
+@pytest.mark.parametrize("what", ["lamp", "room"])
+async def test_what_is_taken_out_of_tars_is_forgotten(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, caplog: pytest.LogCaptureFixture, what: str
+) -> None:
+    house, _ = await walked_through(hass, settings, clock)
+    if what == "lamp":
+        house.settings["devices"][house.ids["sofa"]]["hidden"] = True
+    else:
+        house.settings["rooms"] = [room for room in house.settings["rooms"] if room["id"] != "living_room"]
+        for name in ("sofa", "living_motion"):
+            del house.settings["devices"][house.ids[name]]["room"]
+        house.settings["options"]["guests"]["open"] = {}
+    await house.save()
+    assert owed(house) == {}
+    await house.set("living_motion", "off")
+    await clock.on(minutes=6)
+    assert house.on("sofa") and not [record for record in caplog.records if record.levelname == "ERROR"]
+
+
+async def test_a_file_from_before_the_night_lights_loads(hass: HomeAssistant, settings: dict[str, Any]) -> None:
+    house = await guest_home(hass, settings)
+    visit = await invite(house)
+
+    async def as_it_was() -> None:
+        store: Store[dict[str, Any]] = Store(hass, 1, STORE, private=True)
+        saved = await store.async_load()
+        assert saved
+        saved.pop("night", None)
+        await store.async_save(saved)
+
+    await house.restart(as_it_was())
+    guests: Any = house.feature("guests")
+    assert visit in guests.data["visits"] and guests.data["night"] == {}
+
+
 @pytest.mark.parametrize("level", [10, 90])
 async def test_dimming_at_the_wall_means_they_are_awake(
     hass: HomeAssistant, settings: dict[str, Any], clock: Clock, level: int
@@ -446,3 +708,26 @@ async def test_the_other_features_leave_the_room(hass: HomeAssistant, settings: 
     assert house.tars
     await house.set("ceiling", "on")
     assert not house.tars.hold.is_held("study")
+
+
+@pytest.mark.parametrize("sensor", ["on", "off", "unavailable"])
+@pytest.mark.parametrize("gone", [0, 1, 30])
+@pytest.mark.parametrize("stale", [False, True])
+async def test_a_lamp_that_had_no_power_and_comes_back_bright_stays_on(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock, sensor: str, gone: int, stale: bool
+) -> None:
+    """The switch on the wall, or somebody lets it connect anew. Lamps of Hue then shine at full by themselves."""
+    house, _ = await walked_through(hass, settings, clock)
+    look = look_of(house)
+    await house.set("living_motion", sensor)
+    if gone:
+        await house.set("sofa", "unavailable")
+        await clock.on(minutes=gone)
+        if stale:  # first how it was before, and a moment later how it is
+            await house.set("sofa", "on", **look)
+            await clock.on(seconds=2)
+    await house.set("sofa", "on", brightness=254, color_mode="color_temp", color_temp_kelvin=2732, hs_color=None)
+    await clock.on(hours=2)
+    assert house.level("sofa") == 100
+    if sensor != "on":
+        assert owed(house) == {}
