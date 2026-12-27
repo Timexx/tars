@@ -1,10 +1,18 @@
 #!/bin/sh
 # Every check that needs no running Home Assistant, in parts at the same time. Takes less than a minute.
-# With "all" as well: the real test instances.
+# With "all" as well: the real test instances. With "homes" only those, one after the other.
 cd "$(dirname "$0")/.." || exit 1
 out=$(mktemp -d)
 python=.local/venv-ha/bin/python
 cases=tests/takeover/test_cases.py
+# a fresh computer: Home Assistant and the packages of the interface
+if [ ! -x $python ]; then
+  python3 -c 'import sys; sys.path.insert(0, "dev"); import run; run.ensure_venv()' || exit 1
+fi
+[ -d frontend/node_modules ] || (cd frontend && npm ci) || exit 1
+if [ "$1" = homes ]; then
+  exec $python -m pytest tests/dev -q -W ignore -p no:cacheprovider
+fi
 some="test_reading and not (safety or targets or triggers or steps)"
 more="test_reading and (safety or targets or triggers or steps)"
 
@@ -46,7 +54,8 @@ tests cases-2 $cases -k "$more" &
 tests cases-3 $cases -k "not test_reading" &
 part types sh -c "cd frontend && npx tsc --noEmit" &
 part page sh -c "cd frontend && npx vitest run --testTimeout=30000" &
-part privacy python3 tools/privacy/check.py tree &
+# the private blocklist is only on the computer of the maker
+part privacy python3 tools/privacy/check.py tree ${CI:+--public-only} &
 wait
 if [ "$1" = all ]; then
   for file in tests/dev/test_*.py; do

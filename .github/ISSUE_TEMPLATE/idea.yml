@@ -1,0 +1,24 @@
+name: An idea / Eine Idee
+description: Something that would make living with TARS nicer. / Etwas, das den Alltag mit TARS schöner macht.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this. Leave out names, addresses and anything that shows where you live. German is fine.
+
+        Das hier können alle lesen. Lass Namen, Adressen und alles weg, was zeigt, wo ihr wohnt. Schreib gern auf Deutsch.
+  - type: textarea
+    id: moment
+    attributes:
+      label: When do you miss it? / Wann fehlt es dir?
+      description: A moment from your day says more than a finished plan. / Ein Moment aus dem Alltag sagt mehr als ein fertiger Plan.
+      placeholder: |
+        My father looks for the switch in the wrong place.
+        Mein Vater sucht den Schalter an der falschen Stelle.
+    validations:
+      required: true
+  - type: textarea
+    id: wish
+    attributes:
+      label: What should happen then? / Was soll dann passieren?

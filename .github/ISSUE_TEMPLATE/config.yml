@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security hole / Eine Sicherheitslücke
+    url: https://github.com/Timexx/tars/security/advisories/new
+    about: Only the makers of TARS see this. / Das sehen nur die Macher von TARS.

@@ -1,0 +1,45 @@
+# A tag such as v0.2.0 makes a draft with everything in it. Nobody sees it until a person publishes it: docs/release.md
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  draft:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The tag has to be the version in the manifest
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("custom_components/tars/manifest.json"))["version"])')
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "The tag is $GITHUB_REF_NAME, the manifest says $version"; exit 1; }
+      - name: Build the interface
+        run: npm ci && npm run build
+        working-directory: frontend
+      - name: Pack tars.zip and look into it
+        run: |
+          python3 tools/release/pack.py
+          python3 tools/privacy/check.py tree .local/release/tars.zip --public-only
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" .local/release/tars.zip
+          --draft --verify-tag --generate-notes --title "TARS ${GITHUB_REF_NAME#v}"

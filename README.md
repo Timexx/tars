@@ -177,8 +177,9 @@ automations are switched on again.
 The best ideas come from living with it. "My father looks for the switch in the wrong place" is as useful as a finished
 fix.
 
-- **Something is odd, or missing?** [Write it down here](https://github.com/Timexx/tars/issues). Say what you did, what
-  happened and what you expected. Leave out names and addresses.
+- **Something is odd, or missing?** [Write it down here](https://github.com/Timexx/tars/issues/new/choose). Under <b>TARS
+  settings</b>, <b>Help</b> there is a report to paste, [without names, addresses or times](docs/report.md).
+- **You found a security hole?** [Tell us privately](SECURITY.md).
 - **You like to build?** [Your own automations can use what TARS knows](docs/build.md), and there is
   [an invented home to try things in](dev/README.md).
 - **TARS makes your evenings nicer?** A star helps others to find it.

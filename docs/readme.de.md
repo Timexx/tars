@@ -177,8 +177,10 @@ Automationen werden wieder eingeschaltet.
 Die besten Ideen kommen aus dem Alltag. „Mein Vater sucht den Schalter an der falschen Stelle“ hilft genauso wie eine
 fertige Lösung.
 
-- **Etwas ist komisch oder fehlt?** [Schreib es hier auf](https://github.com/Timexx/tars/issues), gern auf Deutsch. Was
-  hast du gemacht, was ist passiert, was hast du erwartet? Lass Namen und Adressen weg.
+- **Etwas ist komisch oder fehlt?** [Schreib es hier auf](https://github.com/Timexx/tars/issues/new/choose), gern auf
+  Deutsch. Unter <b>TARS einstellen</b>, <b>Hilfe</b> gibt es dafür einen Bericht zum Einfügen,
+  [ohne Namen, Adressen und Zeiten](report.md).
+- **Du hast eine Sicherheitslücke gefunden?** [Sag es uns vertraulich](../SECURITY.md).
 - **Du baust gern?** [Eigene Automationen können nutzen, was TARS weiß](build.md), und es gibt
   [eine erfundene Wohnung zum Ausprobieren](../dev/README.md) (beides auf Englisch).
 - **TARS macht eure Abende schöner?** Ein Stern hilft anderen, es zu finden.
