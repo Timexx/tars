@@ -81,6 +81,8 @@ def _mail(m: re.Match[str]) -> bool:
     user, host = m.group(1).lower(), m.group(2).lower()
     if host.endswith("users.noreply.github.com") or user in {"noreply", "no-reply", "git"}:
         return False
+    if re.fullmatch(r"[23]x\.png", host):  # a picture in double size, such as icon@2x.png. Nobody has a domain like that.
+        return False
     return not re.search(r"(^|\.)example(\.(com|org|net))?$|\.(test|invalid|localhost)$", host)
 
 

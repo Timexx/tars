@@ -21,3 +21,9 @@ d7ad9d6af98a6280410ddfd43e46dd023e6386cd84360f1bf94c6f3c524cac6d  docs/pictures/
 0574e013e6766253276920b744cd5fabf9733f999550a29e8835d837712bad15  docs/pictures/share.jpg
 19f9c92546aa300c312235e3125af1b81394d8db9a4bc4a425cd5b641d2d54e1  tars.zip: Geist, latin, as @fontsource-variable/geist 5.3.1 has it
 824f485b5d26e2f2da3c2b236132ece1bc8e4e43373452950bb0e40548b4313f  tars.zip: Geist, latin-ext, as @fontsource-variable/geist 5.3.1 has it
+2c5a41d173dbcacfd31165b00f2ff1600f918faec961175ff7899ef69f972626  custom_components/tars/brand/dark_logo.png
+d70b237cc7166cd7ec1e47d38253fcd91a631bed62965470edbf0a60790c2299  custom_components/tars/brand/dark_logo@2x.png
+d5303d5a1035aae7088b4e30d32ac4ca3854d8194dcc0008203f6944b404f6c5  custom_components/tars/brand/icon.png
+510217242c9154623d56390e5fd30f3534782623de1a6303d6f13bde776df408  custom_components/tars/brand/icon@2x.png
+948aa708c3bdbe97abb95aab971f26a4fef28a74476a983be90bf22a9c24c88e  custom_components/tars/brand/logo.png
+1d62a5147fd52e10a135993f71659b95fa62e2f71bf9672e9fe64f0d3a8e455e  custom_components/tars/brand/logo@2x.png

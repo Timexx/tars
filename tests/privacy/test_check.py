@@ -65,6 +65,7 @@ class PublicRules(unittest.TestCase):
             "192.0.2.10 and 192.168.0.0/16 and 127.0.0.1",
             "version 2026.12.3 or 1.2.3",
             "hello@example.com, 1+demo@users.noreply.github.com",
+            "brand/icon@2x.png",
             "00000000-0000-4000-8000-000000000001",
             "person.alex notify.mobile_app_sam_phone",
             "position: 12.5, latitude of the home",
@@ -72,6 +73,11 @@ class PublicRules(unittest.TestCase):
         ):
             with self.subTest(line):
                 self.assertEqual(rules(line), set())
+
+    def test_a_picture_in_double_size_hides_no_address(self):
+        for line in (f"icon@2x.png {MAIL}", MAIL.partition("@")[0] + "@2x.png.org", MAIL.partition("@")[0] + "@2x.pn"):
+            with self.subTest(line):
+                self.assertIn("e-mail", rules(line))
 
     def test_inline_exception_is_per_rule(self):
         self.assertEqual(rules(f"{IP}  # privacy: allow ip-address"), set())

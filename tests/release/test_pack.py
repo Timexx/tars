@@ -32,6 +32,21 @@ def test_the_zip_is_the_integration(tmp_path):
         assert json.loads(packed.read("manifest.json"))["domain"] == "tars"
 
 
+def test_the_logo_is_what_home_assistant_and_the_marketplace_take():
+    """The folder `brand`, see homeassistant/components/brands: only these names, only these sizes."""
+    image = pytest.importorskip("PIL.Image")
+    found = {}
+    for path in (pack.SOURCE / "brand").iterdir():
+        with image.open(path) as opened:
+            assert (opened.format, opened.mode) == ("PNG", "RGBA"), path.name
+            found[path.stem] = opened.size
+    assert (found.pop("icon"), found.pop("icon@2x")) == ((256, 256), (512, 512))
+    for name in ("logo", "dark_logo"):
+        (wide, high), (wider, higher) = found.pop(name), found.pop(f"{name}@2x")
+        assert (high, higher) == (256, 512) and wide > high and wider > higher
+    assert not found
+
+
 def test_it_refuses_without_the_interface(tmp_path, monkeypatch):
     monkeypatch.setattr(pack, "SOURCE", tmp_path)
     with pytest.raises(SystemExit, match="Build the interface first"):
