@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GARDEN, airOf, allGood, outsideOf, tipOf, tipsOf, valueAt, water, wordOf } from "./air";
+import type { Ctx } from "../home/ctx";
+import { tipWords } from "../home/air";
+import { GARDEN, airOf, allGood, outsideOf, tipOf, tipsOf, valueAt, water, waterOutside, wordOf } from "./air";
 import type { Home, HomeDevice, HomeRoom } from "./home";
 import type { Ent, States } from "./live";
+import { say } from "./texts";
 
 const NOW = Date.UTC(2026, 0, 5, 18, 0), ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}, minutes = 0): Ent => ({ entity_id, state, attributes, last_changed: ago(minutes), last_updated: ago(minutes) });
@@ -46,6 +49,39 @@ describe("what would help", () => {
   it("says to air a damp room when it is drier outside, though the percentage is higher there", () => expect(tip(home(), ...inside(23, 70), weather(4, 90))).toBe("damp"));
   it("warns when airing would not help", () => expect(tip(home(), ...inside(18, 70), weather(24, 65))).toBe("wet"));
   it("says to air when nothing is known about outside", () => expect(tip(home({ outside: null }), ...inside(23, 70))).toBe("damp"));
+  it("is sure that airing dries only with temperature and humidity on both sides", () => {
+    const sure = (h: Home, ...list: Ent[]) => { const s = states(...list), t = tipOf(h, s, airOf(h, s, h.rooms[0])!, outsideOf(h, s), NOW)!; return [t.is, t.sure]; };
+    expect(sure(home(), ...inside(23, 70), weather(4, 90))).toEqual(["damp", true]);
+    expect([
+      sure(home(), ...inside("unavailable", 70), weather(30, 90)),
+      sure(home({ devices: [device("h", "air", { main: "sensor.h", humidity: "sensor.h" })] }), ent("sensor.h", "70"), weather(30, 90)),
+      sure(home(), ...inside(23, 70), weather(undefined, 90)),
+      sure(home(), ...inside(23, 70), weather(4)),
+      sure(home({ outside: null }), ...inside(23, 70)),
+    ]).toEqual(Array(5).fill(["damp", false]));
+  });
+  it("says that it is drier outside only where that was reckoned", () => {
+    const why = (lang: "en" | "de", ...list: Ent[]) => { const h = home(), s = states(...list), out = outsideOf(h, s), t = tipOf(h, s, airOf(h, s, h.rooms[0])!, out, NOW)!; return tipWords({ t: say(lang), lang, home: h, states: s, now: new Date(NOW) } as Ctx, t, out).why; };
+    expect(why("en", ...inside(23, 70), weather(4, 90))).toContain("drier outside");
+    // both values of the report are there, so the sentence may not be decided by what is known outside alone
+    expect(why("en", ...inside("unavailable", 70), weather(30, 90))).toBe("70\u202f% humidity. Airing may help.");
+    expect(why("de", ...inside("unavailable", 70), weather(30, 90))).toBe("70\u202f% Luftfeuchte. Lüften kann helfen.");
+  });
+  it("reckons the water outside from the garden only when it knows both, else from the weather report", () => {
+    const report = { temperature: "weather.home@temperature", humidity: "weather.home@humidity" };
+    const thermometer = home({ outside: { room: "garden", temperature: "sensor.g", report } }), both = home({ outside: { room: "garden", temperature: "sensor.g", humidity: "sensor.gh", report } });
+    const g = (t: number | string) => ent("sensor.g", String(t), { unit_of_measurement: "°C" }), gh = (h: number | string) => ent("sensor.gh", String(h));
+    // the report is full of water, though the garden in the sun says 21 degrees
+    expect(tip(thermometer, ...inside(23, 66), g(21), weather(22, 97))).toBe("wet");
+    expect(waterOutside(thermometer, states(g(21), weather(22, 97)))).toBeCloseTo(water(22, 97));
+    expect(outsideOf(thermometer, states(g(21), weather(22, 97)))).toMatchObject({ warm: 21, damp: undefined });
+    expect(waterOutside(both, states(g(21), gh(40), weather(22, 97)))).toBeCloseTo(water(21, 40));
+    expect(waterOutside(both, states(g(21), gh("unavailable"), weather(22, 97)))).toBeCloseTo(water(22, 97));
+    expect(waterOutside(both, states(g("unavailable"), gh("unavailable"), weather(22, 97)))).toBeCloseTo(water(22, 97));
+    // a thermometer here and a humidity there are never put together
+    expect(waterOutside(thermometer, states(g(21), weather(undefined, 97)))).toBeUndefined();
+    expect(waterOutside(home({ outside: { room: "garden", temperature: "sensor.g" } }), states(g(21), weather(22, 97)))).toBeUndefined();
+  });
   it("is quiet while somebody airs already, and with good air", () => {
     expect(tip(home(), ...inside(23, 70), weather(15, 60), open(3))).toBeUndefined();
     expect(tip(home(), ...inside(21, 50), weather(4, 80))).toBeUndefined();
@@ -92,5 +128,15 @@ describe("in a word", () => {
     expect([[21, 50], [21, 70], [15, 50], [27, 50]].map(([t, v]) => allGood(h, [of(h, t, v)]))).toEqual([true, false, false, false]);
     expect(allGood(h, [of(h, 21, "unavailable")])).toBe(false);
     expect(allGood(h, [])).toBe(false);
+  });
+  it("good air looks at every room something is known of, and at the shower a moment ago", () => {
+    const h = home(), fine = of(h, 21, 50), thermometer = (t: number | string) => ({ ...of(h, 0, 0), damp: undefined, celsius: typeof t === "number" ? t : undefined });
+    expect([9, 16, 21, 31].map((t) => allGood(h, [fine, thermometer(t)]))).toEqual([false, false, true, false]);
+    expect(allGood(h, [fine, thermometer("unavailable")])).toBe(true);
+    // a thermometer alone says nothing about the air
+    expect(allGood(h, [thermometer(21)])).toBe(false);
+    expect(allGood(h, [fine, { ...thermometer(3), room: room({ icon: GARDEN }) }])).toBe(true);
+    const watched = home({ band: { from: 40, to: 60 }, air: { bath: { mean: 50 } } });
+    expect([69, 70, 84].map((v) => allGood(watched, [of(watched, 23, v)]))).toEqual([true, false, false]);
   });
 });

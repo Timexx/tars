@@ -24,7 +24,7 @@ export const CLIMATE = {
   "climate.tip.cold.why": ["{0}, open since {1}. It is {2} outside.", "{0}, offen seit {1}. Draußen sind es {2}."],
   "climate.tip.damp": ["{0}: open a window", "{0}: kurz lüften"],
   "climate.tip.damp.why": ["{0} humidity, and it is drier outside. Ten minutes are enough.", "{0} Luftfeuchte, und draußen ist es trockener. Zehn Minuten reichen."],
-  "climate.tip.damp.only": ["{0} humidity. Ten minutes with the window wide open help.", "{0} Luftfeuchte. Zehn Minuten mit weit offenem Fenster helfen."],
+  "climate.tip.damp.only": ["{0} humidity. Airing may help.", "{0} Luftfeuchte. Lüften kann helfen."],
   "climate.tip.wet": ["{0}: airing doesn't help now", "{0}: Lüften hilft gerade nicht"],
   "climate.tip.wet.why": ["The air outside is no drier. Better wait until it is cooler.", "Die Luft draußen ist nicht trockener. Warte lieber, bis es kühler ist."],
   "climate.tip.cool": ["{0}: airing cools", "{0}: Lüften kühlt"],

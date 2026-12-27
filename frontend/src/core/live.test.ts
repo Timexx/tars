@@ -166,5 +166,8 @@ describe("what is going on", () => {
     const strip = device("s", { segments: ["light.s_1", "light.s_2"], entities: { main: "light.s", battery: "sensor.s", lux: "sensor.s" } });
     const h = home([strip], { rooms: [room({ scenes: [{ id: "scene.cosy", name: "Cosy" }] })], modes: { away: { entity: "switch.tars_away", on: false } }, outside: { temperature: "weather.home@temperature", humidity: "weather.home@humidity" } });
     expect(watched(h).sort()).toEqual(["light.s", "light.s_1", "light.s_2", "scene.cosy", "sensor.s", "switch.tars_away", "weather.home", "zone.home"]);
+    // the report beside a thermometer in the garden is what the water in the air is reckoned from
+    const garden = home([], { outside: { room: "garden", temperature: "sensor.garden", report: { temperature: "weather.home@temperature", humidity: "weather.home@humidity" } } });
+    expect(watched(garden).sort()).toEqual(["sensor.garden", "weather.home", "zone.home"]);
   });
 });

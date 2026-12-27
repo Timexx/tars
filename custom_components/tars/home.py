@@ -225,7 +225,23 @@ def _rooms(
 
 
 def _outside(hass: HomeAssistant, settings: Settings, devices: list[Json], user: User) -> Json | None:
-    """Where the air outside is measured: best by something in the garden, else by the weather report."""
+    """Where the air outside is measured: best by something in the garden, else by the weather report.
+
+    The garden may not know both values, and a thermometer in the sun does not fit the humidity of a report. So the
+    report comes along whole, for the interface to reckon the water in the air from one of the two.
+    """
+    report = None
+    if reports := [state for state in hass.states.async_all("weather") if may(user, state.entity_id)]:
+        # one that knows both, else at least the temperature
+        best = min(
+            reports,
+            key=lambda state: (
+                not all(role in state.attributes for role in MEASURED),
+                "temperature" not in state.attributes,
+                state.entity_id,
+            ),
+        )
+        report = {role: f"{best.entity_id}@{role}" for role in sorted(MEASURED)}
     for room in settings["rooms"]:
         if room["icon"] != GARDEN:
             continue
@@ -233,12 +249,8 @@ def _outside(hass: HomeAssistant, settings: Settings, devices: list[Json], user:
         # who knows both comes first
         here.sort(key=lambda entities: len(MEASURED & entities.keys()), reverse=True)
         if here and (found := {role: here[0][role] for role in sorted(MEASURED & here[0].keys())}):
-            return {"room": room["id"], **found}
-    reports = [state for state in hass.states.async_all("weather") if may(user, state.entity_id)]
-    if not reports:
-        return None
-    report = min(reports, key=lambda state: ("temperature" not in state.attributes, state.entity_id))
-    return {role: f"{report.entity_id}@{role}" for role in sorted(MEASURED)}
+            return {"room": room["id"], **found} | ({"report": report} if report else {})
+    return report
 
 
 @callback
@@ -247,7 +259,7 @@ def _new_weather(data: Mapping[str, Any]) -> bool:
     if not data["entity_id"].startswith("weather."):
         return False
     old, new = data["old_state"], data["new_state"]
-    return old is None or new is None or ("temperature" in old.attributes) != ("temperature" in new.attributes)
+    return old is None or new is None or any((role in old.attributes) != (role in new.attributes) for role in MEASURED)
 
 
 def _modes(tars: Tars, hass: HomeAssistant, settings: Settings, user: User) -> Json:

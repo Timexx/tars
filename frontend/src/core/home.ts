@@ -1,6 +1,5 @@
 // What TARS tells everybody who is signed in: rooms, devices and what is going on. No settings, no people, nothing about
 // other automations. The twin is custom_components/tars/home.py. What the devices are doing comes from `hass.states`.
-import type { Source } from "./air";
 import type { Can, Kind, Lang, Level, Phase } from "./model";
 import type { Place } from "./tone";
 
@@ -70,8 +69,8 @@ export interface Home {
   air: Record<string, { mean?: number; bad?: "damp" | "dry"; since?: string }>;
   /** good air, in percent of humidity */
   band: { from: number; to: number } | null;
-  /** where the air outside is measured: in the garden, with the `room` it is, or by the weather report */
-  outside: (Source & { room?: string }) | null;
+  /** where the air outside is measured: in the garden or by the weather report */
+  outside: HomeOutside | null;
   /** in which temperatures are told where nothing else says so, "°C" or "°F" */
   unit?: string;
   /** while everybody is away. `gone`: they have really left · `simulation`: when there is light in between */
@@ -85,6 +84,9 @@ export interface Home {
   /** who watches over the house, and what has moved, the newest first */
   guard: { state: "waiting" | "watching"; since: string; seen: HomeSight[] } | null;
 }
+/** Where the air outside is measured, by entity or "entity@attribute". `room`: the garden, if something there measures ·
+ *  `report`: then the weather report as well, to reckon with where the garden does not know both */
+export interface HomeOutside { room?: string; temperature?: string; humidity?: string; report?: { temperature: string; humidity: string } }
 export interface HomeMoment {
   id: string;
   name: string;

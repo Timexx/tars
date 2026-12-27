@@ -23,7 +23,7 @@ const MARK: Record<Tip["is"], IconName> = { heat: "open", cold: "open", damp: "o
 export function tipWords(ctx: Ctx, tip: Tip, out?: Air, bare = false): { mark: IconName; title: string; why: string } {
   const { t, lang } = ctx, { is, air, open } = tip, name = air.room.name, cold = out?.warm === undefined ? "" : degrees(lang, out.warm), wet = air.damp === undefined ? "" : damp(air.damp);
   const say = { heat: [open?.d.name ?? "", open ? when(ctx, open.since) : ""], cold: [open?.d.name ?? "", open ? when(ctx, open.since) : "", cold], damp: [wet], wet: [], cool: [air.warm === undefined ? "" : degrees(lang, air.warm), cold], shut: [cold], dry: [wet] }[is];
-  return { mark: MARK[is], title: bare ? upper(t(`climate.tip.${is}`, "").replace(/^:\s*/, ""), lang) : t(`climate.tip.${is}`, name), why: t(is === "damp" && (out?.damp === undefined || out.warm === undefined) ? "climate.tip.damp.only" : (`climate.tip.${is}.why` as Key), ...say) };
+  return { mark: MARK[is], title: bare ? upper(t(`climate.tip.${is}`, "").replace(/^:\s*/, ""), lang) : t(`climate.tip.${is}`, name), why: t(is === "damp" && !tip.sure ? "climate.tip.damp.only" : (`climate.tip.${is}.why` as Key), ...say) };
 }
 /** One that heats or cools, with its target. A touch beside the buttons opens it. */
 export function heatCard(ctx: Ctx, d: HomeDevice, withRoom = true) {

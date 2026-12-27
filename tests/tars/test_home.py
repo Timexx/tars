@@ -17,7 +17,7 @@ from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_READ_ONLY, GROUP_I
 from homeassistant.auth.models import User
 from homeassistant.auth.permissions import PolicyPermissions
 from homeassistant.components.frontend import DATA_PANELS
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import Unauthorized, UnknownUser
 from homeassistant.helpers import entity_registry as er
 from test_inventory import Home as Registry
@@ -987,11 +987,25 @@ async def test_a_thermometer_in_the_garden_knows_better(hass: HomeAssistant, wor
     study = world.settings["rooms"][1]
     study["icon"] = "mdi:flower-outline"
     await world.save()
-    expected = {"room": study["id"], "temperature": "sensor.radar_temperature", "humidity": "sensor.radar_humidity"}
-    assert world.of(admin)["outside"] == expected
+    whole = {"temperature": "weather.home@temperature", "humidity": "weather.home@humidity"}
+    garden = {"room": study["id"], "temperature": "sensor.radar_temperature", "humidity": "sensor.radar_humidity"}
+    assert world.of(admin)["outside"] == garden | {"report": whole}
+    Shape().fits(world.of(admin)["outside"], "HomeOutside", "HomeOutside")
     seen = await only(hass, "weather.home", "binary_sensor.radar", "sensor.radar_temperature")
-    assert world.of(seen)["outside"] == {"room": study["id"], "temperature": "sensor.radar_temperature"}
-    assert world.of(await only(hass, "weather.home"))["outside"]["temperature"] == "weather.home@temperature"
+    thermometer = {"room": study["id"], "temperature": "sensor.radar_temperature"}
+    assert world.of(seen)["outside"] == thermometer | {"report": whole}
+    # the report comes along only for who may see it
+    unseen = await only(hass, "binary_sensor.radar", "sensor.radar_temperature")
+    assert world.of(unseen)["outside"] == thermometer
+    assert world.of(await only(hass, "weather.home"))["outside"] == whole
+
+
+async def test_the_report_that_knows_both_is_taken(hass: HomeAssistant, world: World, admin: User) -> None:
+    report(hass, "a", temperature=4.0)
+    report(hass, "b", temperature=4.2, humidity=81)
+    assert world.of(admin)["outside"]["humidity"] == "weather.b@humidity"
+    report(hass, "b", humidity=81)
+    assert world.of(admin)["outside"]["temperature"] == "weather.a@temperature"
 
 
 async def test_pages_hear_of_a_new_weather_report(hass: HomeAssistant, world: World, admin: User) -> None:
@@ -1008,3 +1022,15 @@ async def test_pages_hear_of_a_new_weather_report(hass: HomeAssistant, world: Wo
     assert await after(temperature=4.2, humidity=81) == 1 and told[-1]["outside"]
     assert await after(temperature=4.3, humidity=80) == 0
     leave()
+
+
+def test_a_report_that_gains_or_loses_a_value_is_looked_at_again() -> None:
+    """Which report is taken depends on what it tells. Its values changing is no reason."""
+
+    def looks(**attributes: Any) -> bool:
+        old = State("weather.home", "cloudy", {"temperature": 4.2, "humidity": 81})
+        new = State("weather.home", "cloudy", attributes)
+        return home._new_weather({"entity_id": "weather.home", "old_state": old, "new_state": new})
+
+    assert not looks(temperature=4.3, humidity=80)
+    assert looks(temperature=4.3) and looks(humidity=80)

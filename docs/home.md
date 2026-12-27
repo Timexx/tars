@@ -93,13 +93,19 @@ that is off it says "Switch on for". While the time runs: when it goes off, a li
 outside and every room as a list: temperature, humidity, the line of the last 24 hours, and in words the most important thing
 (damp, open since, heats to), else lowest and highest. Below it everything that heats or cools.
 
+The calm line comes only if no room that anything is known of is damp, dry, cold or hot, and none is as damp right now as
+after a shower, also where TARS watches the air. The humidity of one room at least has to be known. The garden does not count.
+
 - A tap on a room, here or on the page of the room, opens its air: both values, both lines in one picture for a day or a week, the
   values of any moment under the finger, what would help and why, what is open, the target of its heating, outside, and which device
   measured it. Where TARS watches the air, a line shows what is good and where a whole day in this room was.
 - What would help is reckoned in `core/air.ts` with the water in the air, not with percentages: at 4 °C and 90 % it is far drier outside than in a
-  bathroom at 23 °C and 70 %. When airing would not help, it says so. It also sees heating with something open, something that is
-  open for long in the cold, and when fresh air cools. It only says so: nothing is switched and nobody gets a message.
-- Outside (`outside` in the home) is a sensor in a room with the icon of a garden, else the weather report of Home Assistant.
+  bathroom at 23 °C and 70 %. When airing would not help, it says so. It says that it is drier outside only when it has reckoned
+  that, with temperature and humidity inside and outside; else only that airing may help. It also sees heating with something open,
+  something that is open for long in the cold, and when fresh air cools. It only says so: nothing is switched and nobody gets a message.
+- Outside (`outside` in the home) is a sensor in a room with the icon of a garden, else the weather report of Home Assistant. The
+  water in the air is reckoned from two values of one of them, never one of each: where the garden does not measure both, from
+  the weather report, while the page goes on showing what the garden measures.
 
 **Technology.** What can't be reached, weak batteries, doors and windows, sockets and other devices. Administrators find
 the settings here.

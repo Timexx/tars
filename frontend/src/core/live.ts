@@ -89,5 +89,5 @@ export const weak = (home: Home, states: States) =>
 
 /** The entities the page shows. Only a change of one of these is worth drawing again. */
 export function watched(home: Home): string[] {
-  return [...new Set([...home.devices.flatMap((d) => [...(Object.values(d.entities) as string[]), ...(d.segments ?? [])]), ...home.rooms.flatMap((r) => r.scenes.map((s) => s.id)), ...Object.values(home.modes).map((m) => m.entity), ...[home.outside?.temperature, home.outside?.humidity].flatMap((key) => key?.split("@")[0] ?? []), "zone.home"])];
+  return [...new Set([...home.devices.flatMap((d) => [...(Object.values(d.entities) as string[]), ...(d.segments ?? [])]), ...home.rooms.flatMap((r) => r.scenes.map((s) => s.id)), ...Object.values(home.modes).map((m) => m.entity), ...[home.outside, home.outside?.report].flatMap((at) => [at?.temperature, at?.humidity]).flatMap((key) => key?.split("@")[0] ?? []), "zone.home"])];
 }

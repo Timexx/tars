@@ -1,5 +1,6 @@
 // A played Home Assistant for the design preview and for tests: the two invented homes, with states that look and react
 // as Home Assistant 2026.12 does. Nothing is real and nothing leaves the page.
+import { GARDEN } from "../src/core/air";
 import { compose } from "../src/core/compose";
 import { lightAt, type Mode } from "../src/core/curve";
 import type { Home, HomeDevice, HomeMessage, HomeMoment, HomeRoom, HomeScene, ModeName } from "../src/core/home";
@@ -256,7 +257,20 @@ export class World extends EventTarget {
     const modes: Home["modes"] = {};
     for (const [mode, used] of Object.entries(s.house.modes) as [ModeName, boolean][]) if (used) modes[mode] = { entity: `switch.tars_${mode}`, on: false };
     const message: HomeMessage = { id: "message_1", level: "normal", title: this.de("Recycling", "Altpapier"), message: this.de("Paper is collected tomorrow.", "Morgen wird das Altpapier abgeholt."), at: new Date(this.born - 40 * 60_000).toISOString() };
-    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], offer: "start_page", timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, outside: HOMES[this.id].weather ? { temperature: "weather.home@temperature", humidity: "weather.home@humidity" } : null, unit: "°C", away: null, guard: null, guests: s.features.guests ? [] : null };
+    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], offer: "start_page", timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, outside: this.outside(devices), unit: "°C", away: null, guard: null, guests: s.features.guests ? [] : null };
+  }
+
+  /** As the server says it: what measures in the garden with the weather report beside it, else the report alone */
+  private outside(devices: HomeDevice[]): Home["outside"] {
+    const report = HOMES[this.id].weather ? { temperature: "weather.home@temperature", humidity: "weather.home@humidity" } : undefined;
+    const knows = (d: HomeDevice) => +!!d.entities.temperature + +!!d.entities.humidity;
+    for (const room of this.settings.rooms.filter((r) => r.icon === GARDEN)) {
+      const best = devices.filter((d) => d.room === room.id).sort((a, b) => knows(b) - knows(a))[0];
+      if (!best || !knows(best)) continue;
+      const { temperature, humidity } = best.entities;
+      return { room: room.id, ...(temperature ? { temperature } : {}), ...(humidity ? { humidity } : {}), ...(report ? { report } : {}) };
+    }
+    return report ?? null;
   }
 
   /** The mean of a day in the rooms where TARS watches the air */

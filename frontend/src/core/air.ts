@@ -43,6 +43,12 @@ function measure(home: Home, states: States, at: Source): Air {
 /** Grams of water in a cubic metre of air (Magnus formula). */
 export const water = (celsius: number, percent: number) => (216.7 * (percent / 100) * 6.112 * Math.exp((17.62 * celsius) / (243.12 + celsius))) / (273.15 + celsius);
 const waterOf = (a?: Air) => (a?.celsius === undefined || a.damp === undefined ? undefined : water(a.celsius, a.damp));
+/** The water in the air outside, from two values of one source: what measures in the garden if it knows both, else the
+ *  weather report. A thermometer in the sun does not fit the humidity of a report, so the two are never put together. */
+export function waterOutside(home: Home, states: States): number | undefined {
+  const at = home.outside;
+  return at ? (waterOf(measure(home, states, at)) ?? (at.report && waterOf(measure(home, states, at.report)))) : undefined;
+}
 
 export const outsideOf = (home: Home, states: States): Air | undefined => {
   const found = home.outside && measure(home, states, home.outside);
@@ -71,7 +77,8 @@ export function airOf(home: Home, states: States, room: HomeRoom): RoomAir | und
  *  heat: heating with something open · cold: open for long and cold outside · damp: airing dries · wet: airing does not
  *  cool: airing cools · shut: warmer outside, so keep it closed · dry: very dry */
 export type TipKind = "heat" | "cold" | "damp" | "wet" | "cool" | "shut" | "dry";
-export interface Tip { is: TipKind; air: RoomAir; open?: { d: HomeDevice; since: string } }
+/** `sure`: for "damp", that it was reckoned that airing dries */
+export interface Tip { is: TipKind; air: RoomAir; open?: { d: HomeDevice; since: string }; sure?: boolean }
 const ORDER: TipKind[] = ["heat", "cold", "damp", "cool", "shut", "wet", "dry"];
 
 function heats(states: States, d: HomeDevice): boolean {
@@ -89,10 +96,10 @@ export function tipOf(home: Home, states: States, air: RoomAir, out: Air | undef
   // where TARS watches the air a whole day counts, but the shower a moment ago is worth a window as well
   const damp = watched ? watched.bad === "damp" || (air.damp ?? 0) >= SHOWER : Math.round(air.damp ?? 0) >= DAMP;
   const dry = watched ? watched.bad === "dry" : air.damp !== undefined && Math.round(air.damp) < PARCHED;
-  const inside = waterOf(air), outside = waterOf(out), helps = inside !== undefined && outside !== undefined ? inside - outside : undefined;
+  const inside = waterOf(air), outside = waterOutside(home, states), helps = inside !== undefined && outside !== undefined ? inside - outside : undefined;
   if (open && minutes >= 5 && air.heaters.some((d) => heats(states, d))) return { is: "heat", air, open };
   if (open && minutes >= 30 && out?.celsius !== undefined && out.celsius < COLD) return { is: "cold", air, open };
-  if (damp && !open) return { is: helps === undefined || helps >= 1 ? "damp" : "wet", air };
+  if (damp && !open) return helps === undefined || helps >= 1 ? { is: "damp", air, sure: helps !== undefined } : { is: "wet", air };
   if ((air.celsius ?? 0) >= HOT && out?.celsius !== undefined && !air.heaters.some((d) => cools(states, d))) {
     if (!open && out.celsius <= air.celsius! - 2) return { is: "cool", air };
     if (open && out.celsius >= air.celsius! + 1) return { is: "shut", air, open };
@@ -110,8 +117,9 @@ export function wordOf(home: Home, air: RoomAir): "damp" | "dry" | undefined {
   if (watched) return watched.bad;
   return air.damp === undefined ? undefined : Math.round(air.damp) >= DAMP ? "damp" : Math.round(air.damp) < DRY ? "dry" : undefined;
 }
-/** Worth saying: every room that is measured is neither damp nor dry, nor cold, nor hot. */
+/** Worth saying: no room that anything is known of is damp, dry, cold or hot, or as damp right now as after a shower,
+ *  and the humidity of one at least is known. */
 export const allGood = (home: Home, rooms: RoomAir[]) => {
-  const known = rooms.filter((r) => r.room.icon !== GARDEN && r.damp !== undefined);
-  return known.length > 0 && known.every((r) => !wordOf(home, r) && (r.celsius === undefined || (r.celsius >= 17 && r.celsius < HOT)));
+  const inside = rooms.filter((r) => r.room.icon !== GARDEN);
+  return inside.some((r) => r.damp !== undefined) && inside.every((r) => !wordOf(home, r) && (r.damp ?? 0) < SHOWER && (r.celsius === undefined || (r.celsius >= 17 && r.celsius < HOT)));
 };
