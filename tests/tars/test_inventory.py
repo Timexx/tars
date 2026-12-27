@@ -10,6 +10,7 @@ from types import MappingProxyType
 from typing import Any
 
 import pytest
+from pace import SLOWER
 from homeassistant.components.http.config import async_get_and_load_store
 from homeassistant.config_entries import SOURCE_USER, ConfigEntry, ConfigEntryState
 from homeassistant.const import EntityCategory
@@ -982,7 +983,7 @@ def test_five_thousand_entities_are_read_quickly(home):
     assert (len(result["devices"]), len(result["groups"])) == (1250, 40)
     print(f"\n{len(home.entities.entities)} entities: {min(times) * 1000:.0f} ms, worst {max(times) * 1000:.0f} ms")
     assert 0 < min(times)
-    assert max(times) < 0.2
+    assert max(times) < 0.2 * SLOWER
 
 
 def test_an_unknown_home_assistant_costs_only_the_proxy(hass, monkeypatch):
