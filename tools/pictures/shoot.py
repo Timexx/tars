@@ -721,10 +721,20 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
 
 def record() -> None:
     """Note the pictures in tools/privacy/binaries.txt. Only after somebody has looked at every one of them."""
-    lines = [line for line in BINARIES.read_text(encoding="utf-8").splitlines() if "docs/pictures/" not in line]
-    for file in sorted(file for file in PICTURES.rglob("*") if file.suffix in {".webp", ".jpg"}):
-        lines.append(f"{hashlib.sha256(file.read_bytes()).hexdigest()}  docs/pictures/{file.relative_to(PICTURES).as_posix()}")
-    BINARIES.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    note(PICTURES, sorted(file for file in PICTURES.rglob("*") if file.suffix in {".webp", ".jpg"}))
+
+
+def note(folder: Path, files: list[Path]) -> None:
+    """Those that were there before stay on the list as earlier ones: they are still in the history, which is checked too."""
+    here = f"  {folder.relative_to(REPO).as_posix()}/"
+    now = {hashlib.sha256(file.read_bytes()).hexdigest(): file.relative_to(folder).as_posix() for file in files}
+    kept = []
+    for line in BINARIES.read_text(encoding="utf-8").splitlines():
+        if here not in line:
+            kept.append(line)
+        elif line.split()[0] not in now:
+            kept.append(line.replace(here, "  earlier: "))
+    BINARIES.write_text("\n".join([*kept, *(f"{digest}{here}{name}" for digest, name in now.items())]) + "\n", encoding="utf-8")
 
 
 def main() -> None:

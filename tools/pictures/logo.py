@@ -14,11 +14,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
-import hashlib
 import json
 from pathlib import Path
 
-from shoot import BINARIES, FONT, REPO, Chrome, shot
+from shoot import FONT, REPO, Chrome, note, shot
 
 BRAND = REPO / "custom_components" / "tars" / "brand"
 LIGHT, DARK = "#f6f1ea", "#241c17"
@@ -97,11 +96,7 @@ async def make(look: Path | None) -> None:
 
 def record() -> None:
     """Note them in tools/privacy/binaries.txt. Only after somebody has looked at every one of them."""
-    here = BRAND.relative_to(REPO).as_posix()
-    lines = [line for line in BINARIES.read_text(encoding="utf-8").splitlines() if f"{here}/" not in line]
-    for file in sorted(BRAND.glob("*.png")):
-        lines.append(f"{hashlib.sha256(file.read_bytes()).hexdigest()}  {here}/{file.name}")
-    BINARIES.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    note(BRAND, sorted(BRAND.glob("*.png")))
 
 
 if __name__ == "__main__":
