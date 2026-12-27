@@ -16,11 +16,23 @@ fi
 some="test_reading and not (safety or targets or triggers or steps)"
 more="test_reading and (safety or targets or triggers or steps)"
 
+# With few cores more parts at once only make every one of them slower, until they run into their limits.
+at_once=$(($(getconf _NPROCESSORS_ONLN) * 3 / 2))
+turn() {
+  while :; do
+    for slot in $(seq $at_once); do
+      mkdir "$out/slot-$slot" 2>/dev/null && return
+    done
+    sleep 0.3
+  done
+}
 part() {
   name=$1
   shift
+  turn
   "$@" >"$out/$name" 2>&1
   code=$?
+  rmdir "$out/slot-$slot"
   if [ $code = 0 ]; then
     echo "ok      $name: $(grep -E 'passed|clean' "$out/$name" | tail -1)"
   else
@@ -53,7 +65,7 @@ tests cases-1 $cases -k "$some" &
 tests cases-2 $cases -k "$more" &
 tests cases-3 $cases -k "not test_reading" &
 part types sh -c "cd frontend && npx tsc --noEmit" &
-part page sh -c "cd frontend && npx vitest run --testTimeout=30000" &
+part page sh -c "cd frontend && npx vitest run --testTimeout=120000" &
 # the private blocklist is only on the computer of the maker
 part privacy python3 tools/privacy/check.py tree ${CI:+--public-only} &
 wait

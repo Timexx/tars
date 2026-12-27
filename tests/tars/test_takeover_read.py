@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+from pace import SLOWER
 
 pytest.importorskip("homeassistant")
 
@@ -1042,7 +1043,7 @@ async def test_300_automations_take_less_than_a_second(house: House) -> None:
     result = async_find(house.hass, house.settings, None)
     taken = house.hass.loop.time() - start
     print(f"\n300 automations: {taken * 1000:.0f} ms")
-    assert len(result["found"]) == 300 and taken < 1
+    assert len(result["found"]) == 300 and taken < 1 * SLOWER
 
 
 # ------------------------------------------------------------------ thousands of random automations

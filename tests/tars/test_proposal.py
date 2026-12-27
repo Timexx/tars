@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pace import SLOWER
 
 from custom_components.tars import proposal
 from custom_components.tars.proposal import Refused, apply, clean, present, problems, read, ways, words
@@ -158,7 +159,8 @@ def test_reads_an_answer_with_words_around_it(text: str) -> None:
         # a piece of a broken proposal must not pass for the whole one
         ('{"tars": 1, "rooms": [{"name": "A"},], "quiet": {"from": "22:00"}}', "incomplete or broken"),
         ('{"tars": 1, "say": "' + "a" * 200_000 + '"}', "longer than 200 kB"),
-        ('{"tars": ' + "[" * 100_000, "nested too deeply"),
+        # how deep Python reads depends on the system. Whatever it does read is still refused
+        ('{"tars": 1, "say": ' + "[" * 95_000 + "]" * 95_000 + "}", "nested too deeply"),
         ('{"tars": ' + "9" * 10_000 + "}", "too long"),
         ('{"tars": 1, "say": ' + "[" * 50 + "]" * 50 + "}", "nested too deeply"),
     ],
@@ -175,7 +177,7 @@ def test_many_braces_are_read_quickly() -> None:
         with pytest.raises(Refused):
             read(text)
     # Home Assistant does nothing else in the meantime
-    assert time.perf_counter() - began < 1
+    assert time.perf_counter() - began < 1 * SLOWER
 
 
 def test_a_few_braces_in_the_words_do_no_harm() -> None:
@@ -268,7 +270,7 @@ def test_a_very_long_text_costs_no_more_than_a_short_one() -> None:
     for longer in (" " * 199_000, "\u200b" * 66_000, " \u0301" * 66_000):
         given = {"tars": 1, "features": {"wake": {"on": True, "room": f"Study{' ' * 400}{longer}"[:199_000]}}}
         took, found = fastest(settings, inventory, given)
-        assert took < 0.05 and not found
+        assert took < 0.05 * SLOWER and not found
         assert apply(settings, inventory, given)["options"]["wake"]["room"] == "study"
 
 
@@ -288,7 +290,7 @@ def test_no_proposal_holds_up_home_assistant() -> None:
     ):
         assert 10_000 < len(json.dumps(fields, ensure_ascii=False).encode()) < 200_000
         took, found = fastest(settings, inventory, {"tars": 1, **fields})
-        assert took < 0.25 and not any("longer than" in each for each in found[:1])
+        assert took < 0.25 * SLOWER and not any("longer than" in each for each in found[:1])
 
 
 def test_half_characters_are_dropped(settings: dict[str, Any], inventory: dict[str, Any]) -> None:

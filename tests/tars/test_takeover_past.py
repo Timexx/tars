@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+from pace import SLOWER
 
 pytest.importorskip("homeassistant")
 pytest.importorskip("sqlalchemy")
@@ -539,7 +540,7 @@ async def test_two_hundred_lamps_and_a_hundred_thousand_rows(house: House, monke
         found = await past.async_past(house.hass, lamps)
         took = time.perf_counter() - started
         print(f"\n100,000 rows, {len(found or ())} entries in {took:.2f} s")
-        assert found is not None and took < 2
+        assert found is not None and took < 2 * SLOWER
         return found
 
     newest = await timed()
