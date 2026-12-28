@@ -1,5 +1,15 @@
 <h1 align="center">TARS</h1>
 
+<!-- ha-marketplace:exclude-start -->
+<p align="center">
+  <a href="https://github.com/Timexx/tars/actions/workflows/checks.yml"><img src="https://github.com/Timexx/tars/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks: whether all tests pass right now"></a>
+  <a href="https://github.com/Timexx/tars/actions/workflows/validate.yml"><img src="https://github.com/Timexx/tars/actions/workflows/validate.yml/badge.svg?branch=main" alt="Validate: whether Home Assistant accepts TARS as an integration"></a>
+  <a href="https://github.com/Timexx/tars/releases"><img src="https://img.shields.io/badge/Status-Beta-c2702d?labelColor=2f363d" alt="Status: beta"></a>
+  <a href="#what-you-need"><img src="https://img.shields.io/badge/Home_Assistant-2026.12.2%2B-18a0d8?labelColor=2f363d&logo=homeassistant&logoColor=white" alt="Needs Home Assistant 2026.12.2 or newer"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Licence-Apache_2.0-6e7781?labelColor=2f363d" alt="Licence: Apache 2.0"></a>
+</p>
+<!-- ha-marketplace:exclude-end -->
+
 <p align="center"><b>Your home, for everyone in it.</b></p>
 
 <p align="center">
@@ -14,10 +24,6 @@
 <!-- ha-marketplace:exclude-start -->
 <p align="center">
   <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=Timexx&repository=tars&category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open TARS in the Marketplace of your Home Assistant"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/Timexx/tars/actions/workflows/checks.yml"><img src="https://github.com/Timexx/tars/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks: whether all tests pass right now"></a>
 </p>
 
 <p align="center">English · <a href="docs/readme.de.md">Deutsch</a></p>
@@ -230,3 +236,9 @@ what goes in.
 ## Licence
 
 [Apache License 2.0](LICENSE)
+
+<!-- ha-marketplace:exclude-start -->
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=Timexx&repository=tars&category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open TARS in the Marketplace of your Home Assistant"></a>
+</p>
+<!-- ha-marketplace:exclude-end -->

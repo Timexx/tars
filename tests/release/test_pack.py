@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import zipfile
 from pathlib import Path
 
@@ -56,3 +57,23 @@ def test_it_refuses_without_the_interface(tmp_path, monkeypatch):
 def test_the_marketplace_finds_the_zip():
     told = json.loads((REPO / "hacs.json").read_text(encoding="utf-8"))
     assert (told["zip_release"], told["filename"]) == (True, "tars.zip")
+
+
+@pytest.mark.parametrize("page", ["README.md", "docs/readme.de.md"])
+def test_the_badges_say_what_is_so(page):
+    text, needs = (
+        (REPO / page).read_text(encoding="utf-8"),
+        json.loads((REPO / "hacs.json").read_text(encoding="utf-8")),
+    )
+    assert f"/Home_Assistant-{needs['homeassistant']}%2B-" in text and f" {needs['homeassistant']}" in text
+    assert "-Apache_2.0-" in text and "Apache License" in (REPO / "LICENSE").read_text(encoding="utf-8")[:200]
+    # the button that installs it is there twice, at the top and at the very end
+    assert text.count("badges/marketplace_repository.svg") == 2
+    assert "badges/marketplace_repository.svg" in text[-400:]
+    # a badge that leads to a place on the page finds it
+    headings = {
+        re.sub(r"[^\w -]", "", line[3:]).lower().replace(" ", "-")
+        for line in text.splitlines()
+        if line.startswith("## ")
+    }
+    assert set(re.findall(r'href="#([^"]+)"', text)) <= headings
