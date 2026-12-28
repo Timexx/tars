@@ -10,6 +10,8 @@ class Home {
   /** what an AI suggests, laid on the settings and the devices of the moment, as ai.py does it */
   proposal: { id: string; change: (s: Settings) => void } | null = null; ai = { entrance: "open", ours: true };
   inv = inventory("flat", "en"); asked: string[] = []; broken = false;
+  /** questions of all homes that have no answer yet */
+  static open = 0;
   view(): Proposal | null {
     if (!this.proposal || !this.settings) return null;
     const settings = structuredClone(this.settings); this.proposal.change(settings);
@@ -26,7 +28,10 @@ class Home {
   link(): Connection {
     return {
       sendMessagePromise: async (m: any) => {
+        Home.open++;
         await new Promise((r) => setTimeout(r, this.slow));
+        // whoever asked goes on right after the answer, and may ask again
+        setTimeout(() => Home.open--);
         this.asked.push(m.type);
         if (!this.online) throw 3;
         if (m.type === "tars/get") { if (this.broken) throw { code: "unknown_error" }; return { inventory: structuredClone(this.inv), ...this.state() }; }
@@ -46,7 +51,8 @@ class Home {
   }
 }
 const device = async (home: Home) => { const news: News[] = [], sync = new Sync(home.link(), (n) => news.push(n)); await sync.open("en"); return { sync, news, store: sync.store }; };
-const later = (ms = 15) => new Promise((r) => setTimeout(r, ms));
+/** Until every question is answered, however slow this computer is. */
+const later = async () => { do await new Promise((r) => setTimeout(r, 15)); while (Home.open); };
 const minutes = (s: Settings | null) => s?.options.motion.minutes;
 
 describe("settings stay the same everywhere", () => {

@@ -18,10 +18,11 @@ more="test_reading and (safety or targets or triggers or steps)"
 
 # With few cores more parts at once only make every one of them slower, until they run into their limits.
 at_once=$(($(getconf _NPROCESSORS_ONLN) * 3 / 2))
+# A place is a file that only one can make. With `mkdir` two could get the same one at the same moment on some computers.
 turn() {
   while :; do
     for slot in $(seq $at_once); do
-      mkdir "$out/slot-$slot" 2>/dev/null && return
+      (set -C && : >"$out/slot-$slot") 2>/dev/null && return
     done
     sleep 0.3
   done
@@ -32,7 +33,7 @@ part() {
   turn
   "$@" >"$out/$name" 2>&1
   code=$?
-  rmdir "$out/slot-$slot"
+  rm "$out/slot-$slot"
   if [ $code = 0 ]; then
     echo "ok      $name: $(grep -E 'passed|clean' "$out/$name" | tail -1)"
   else
