@@ -1,7 +1,7 @@
 {
   "domain": "tars",
   "name": "TARS",
-  "after_dependencies": ["automation", "camera", "group", "hue", "mobile_app", "notify", "person", "recorder", "scene", "script", "stream"],
+  "after_dependencies": ["automation", "camera", "ffmpeg", "group", "hue", "mobile_app", "notify", "person", "recorder", "reolink", "scene", "script", "stream"],
   "codeowners": ["@Timexx"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
