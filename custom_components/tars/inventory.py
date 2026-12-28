@@ -569,8 +569,11 @@ class Reader:
             if item.domain != "person":
                 continue
             person = {"id": item.id, "name": self.name_of(item)}
-            if phone := self.phone(item.attributes.get("device_trackers") or ()):
+            trackers = item.attributes.get("device_trackers") or ()
+            if phone := self.phone(trackers):
                 person["phone"] = phone
+            if trackers:
+                person["tracked"] = True
             people.append(person)
         return sorted(people, key=lambda person: (person["name"].casefold(), person["id"]))
 

@@ -167,9 +167,14 @@ describe("the page of the cameras", () => {
     expect(store.s.features.guard).toBe(true);
   });
   it("is honest where TARS can't know whether somebody is at home", () => {
-    const inv = home(hall);
+    const inv = home(hall), [first] = inv.people;
     expect(text(open({}, inv).el.render())).toContain(t("cameras.empty.phoneless"));
+    // one is enough: TARS never films somebody who may be at home
+    inv.people = [{ id: first.id, name: first.name }, { id: "kim", name: "Kim", tracked: true }];
+    expect(text(open({}, inv).el.render())).toContain(t("cameras.empty.unsure", first.name));
     inv.people = inv.people.map(({ id, name }) => ({ id, name }));
+    expect(text(open({}, inv).el.render())).toContain(t("cameras.empty.nophone"));
+    inv.people = [];
     expect(text(open({}, inv).el.render())).toContain(t("cameras.empty.nophone"));
   });
 });

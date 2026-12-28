@@ -37,10 +37,11 @@ export class TarsPanel extends LitElement {
       const store = await sync.open(this.tongue);
       if (this.sync !== sync) { sync.close(); return; }
       // "done" stays open until the person has seen that TARS is ready
-      // the card about a proposal on the home page leads right to it, whatever else is still open
-      const asked = this.route?.path === "/ai";
+      // the card about a proposal on the home page leads right to it, whatever else is still open, and so do the reports of the
+      // cameras to where they are kept
+      const path = this.route?.path?.slice(1), asked = path === "ai" || (path === "cameras" && store.s.features.camera) ? path : "";
       this._view = store.place.done && (asked || store.place.page !== "done") ? "settings" : "setup";
-      if (this._view === "settings" && asked) void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page: "ai" } })));
+      if (this._view === "settings" && asked) void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page: asked } })));
     } catch { if (this.sync === sync) this._view = "problem"; }
   }
   private hear(n: News) {

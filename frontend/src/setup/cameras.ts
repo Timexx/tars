@@ -126,11 +126,13 @@ export class TarsCameras extends LitElement {
     return this.section(t("cameras.start"), any ? html`<p class="note">${t("cameras.start.sub")}</p>${sensorChips(inv, this.s, (id) => this.store.change((s) => { const list = s.options.guard.sensors, i = list.indexOf(id); if (i < 0) list.push(id); else list.splice(i, 1); }))}` : html`<p class="note">${t("cameras.start.none")}</p>`, "start");
   }
   private when() {
-    const t = this.t, s = this.s, o = this.o, watching = s.features.guard, phones = this.store.inv.people.some((p) => p.phone);
+    const t = this.t, s = this.s, o = this.o, watching = s.features.guard, people = this.store.inv.people, unsure = people.filter((p) => !p.tracked);
+    // one person nobody can place is enough: TARS never films somebody who may be at home, so it would never begin
+    const never = !unsure.length && people.length ? "" : unsure.length === people.length ? t("cameras.empty.nophone") : t(unsure.length === 1 ? "cameras.empty.unsure" : "cameras.empty.unsure.n", unsure.map((p) => p.name).join(", "));
     return this.section(t("cameras.when"), html`${this.toggle(o.watch, t("cameras.watch"), t(watching ? "cameras.watch.sub" : "cameras.watch.off"), "guard", () => this.store.change((x) => (x.options.camera.watch = !x.options.camera.watch)))}
       ${o.watch && !watching && !missing("guard", this.store.inv) ? html`<button class="btn small guard" @click=${() => this.store.change((x) => (x.features.guard = true))}>${icon("guard", 18)}${t("cameras.watch.on")}</button>` : nothing}
       ${this.toggle(o.empty, t("cameras.empty"), t("cameras.empty.sub"), "home", () => this.store.change((x) => (x.options.camera.empty = !x.options.camera.empty)))}
-      <p class="hint calm">${icon("person")}<span>${t(phones ? "cameras.empty.phoneless" : "cameras.empty.nophone")}</span></p>`, "when");
+      ${o.empty ? html`<p class="hint ${never ? "" : "calm"}">${icon(never ? "alert" : "person")}<span>${never || t("cameras.empty.phoneless")}</span></p>` : nothing}`, "when");
   }
   private sound() {
     const t = this.t, on = this.o.sound;

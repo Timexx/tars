@@ -66,8 +66,8 @@ export interface Inventory {
   areas: { id: string; name: string; icon: string; floor?: string }[];
   devices: Device[];
   groups: { id: string; name: string; source: GroupSource; area?: string; icon?: string; members: string[] }[];
-  /** `phone` only if one with the Home Assistant app belongs to them */
-  people: { id: string; name: string; phone?: "ios" | "android" }[];
+  /** `phone` only if one with the Home Assistant app belongs to them. `tracked`: Home Assistant can know whether they are at home */
+  people: { id: string; name: string; phone?: "ios" | "android"; tracked?: boolean }[];
   found: Found[];
   learned: Learned[];
   /** TARS couldn't read what else switches the light. That must never look like "nothing". */

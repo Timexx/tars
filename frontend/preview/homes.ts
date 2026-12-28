@@ -69,7 +69,7 @@ function base(id: HomeId, lang: Lang): Inventory {
     areas: h.areas.map((a: any) => ({ id: a.id, name: n(a), icon: a.icon, floor: a.floor })),
     devices: h.devices.map((d: any) => device(d, n(d))),
     groups: h.groups.map((g: any) => ({ id: g.id, name: n(g), source: g.source, area: g.area, members: g.members })),
-    people: h.persons.map((p: any) => ({ id: p.id, name: p.name, phone: p.phone })),
+    people: h.persons.map((p: any) => ({ id: p.id, name: p.name, phone: p.phone, tracked: true })),
     ...FOUND[id](lang === "de"),
     hue: !!h.hue_bridge,
     outside: { https: !!h.guest, proxy: false },

@@ -863,7 +863,7 @@ def test_people_and_their_phones(home):
         ("Fay", None),
         ("Gus", None),
     ]
-    assert people[0] == {"id": ada.id, "name": "Ada", "phone": "ios"}
+    assert people[0] == {"id": ada.id, "name": "Ada", "phone": "ios", "tracked": True}
     assert "phone" not in people[-1]
 
 

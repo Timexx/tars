@@ -10,7 +10,8 @@ In the settings it is the feature `camera`, people call it **Cameras** / **Kamer
 - **Overview:** as long as a report has not been ticked off, a card with the newest three, each with its photo. One tap opens the recording, another one ticks
   it off, on every device. While TARS watches, the live picture is beside it.
 - **Technology:** the cameras live, with what they saw last.
-- **One dialog** for everything: live picture or recording on top (beside the list on a wide screen), then *Reports*, *Export* and *Storage*.
+- **One dialog**: live picture or recording on top (beside the list on a wide screen), then *Reports* and *Export*. For administrators a line says how much space is used, and leads
+  to the settings: how long recordings are kept is chosen there and nowhere else.
 - **On the phone:** the message "Movement: hallway" carries the photo. A tap opens this recording.
 - **For the police:** one zip with a report to print, photos, videos, a table and checksums.
 
@@ -38,7 +39,8 @@ Every sensor of `options.guard.sensors` can start it, with the rules of the guar
 | `asked` | the action `tars.record`, for own automations such as a doorbell |
 | `test` | somebody tries it out in the settings |
 
-`empty` knows people only by their phone. A person who is `home`, `unknown` or `unavailable` may be there, and a home without any person never counts as empty.
+`empty` knows people only by their phone. A person who is `home`, `unknown` or `unavailable` may be there, and a home without any person never counts as empty. So one person without
+a phone is enough that it never begins: the settings name that person and say so.
 Both settings are on from the beginning. Where a person is counts only here: nothing else in TARS depends on it.
 
 `away` with nobody home films from the first minute, with the reason `empty`, until the guard watches.
@@ -86,11 +88,14 @@ Administrators, and the people chosen in `options.camera.people`. A person is fo
 | live picture, reports, recordings, tick off, try again | yes | yes | no |
 | delete, export, storage, settings | yes | no | no |
 
-- Commands answer everybody else as if they did not exist. The subscription sends `null` as soon as somebody no longer may, without a new page.
+- Commands answer everybody else like Home Assistant answers a command it does not know. The subscription sends them `null`, whether there are cameras or not, and changes at once when
+  somebody may no longer see them or may from now on, without a new page.
+- Users that Home Assistant has made for itself, such as those of add-ons, see nothing: they are no people.
 - `/api/tars/camera/…` checks every request itself (`requires_auth = False`): not signed in, not allowed, unknown or another method is always 404, never 401. An answer like 401 would give the
   address away and count as a wrong password.
 - Addresses are signed for one sign-in and 12 hours. Signed out means 404 at once. No file extension, so that no proxy keeps a copy, `no-store` for videos and exports.
 - An id from a request is only looked up in the book. It never becomes part of a path.
+- At a time when a guest lived in the room of a camera, a recorder may have gone on filming. TARS remembers these times and never fetches or exports them.
 - Photos in messages only go to phones of people who may see them. Everybody else gets the same message without.
 - A camera as a device (`kind: "camera"`) is only in the `tars/home` of people who may see it. What Home Assistant itself shows is up to Home Assistant.
 - An AI may not switch it on, release anybody or see a picture. It only learns that the feature exists.
@@ -112,7 +117,8 @@ camera: {
 Suggested: every camera except those in rooms with a bed or a bath, one alone for everything, several each for its own room if a sensor is there. `watch`, `empty` on, `sound` off,
 nobody, `0`. `features.camera` is off until somebody wants it. Both may be missing in what was saved before.
 
-The page has a place of its own in the settings (like the light moments, once the feature is on), and is one of the questions of the setup. Each camera shows its picture and in one line what it can do. **"Try it out"** makes a test report
+The page has a place of its own in the settings (like the light moments, once the feature is on), and is one of the questions of the setup. Each camera shows its picture and in one line what it can do. The space on
+the disk is shown there as well: used, free, and how full it would be in two years for each choice (`<tars-keep>`). **"Try it out"** makes a test report
 with every chosen camera at once and shows it. Deleting its recording takes the line away too.
 
 A camera is a device in the inventory with `kind: "camera"`, so it has a room and a name like any other, and
@@ -129,6 +135,7 @@ cameras/export.py      the zip. Pure
 cameras/eye.py         Eye: one camera live: photo, own recording, the seconds before. mute()
 cameras/recorders.py   UniFi Protect, Reolink, Frigate behind one interface
 cameras/who.py         who may see it
+cameras/errors.py      why there is no picture
 cameras/views.py       /api/tars/camera/photo|video|export/…
 cameras/commands.py    tars/camera/…
 ```
@@ -140,7 +147,7 @@ Interface: `core/camera.ts` (types), `home/camera.ts` (cards, live tile), `home/
 
 ```python
 {
-    "id": "20260214-035712-a1b2c3",        # local time and 6 random characters
+    "id": "20260610-120000-a1b2c3",        # local time and 6 random characters
     "what": "motion" | "door" | "window",
     "device": str, "entity": str,           # the sensor. "" for `asked` and `test`
     "room": str | None, "place": str,       # the name of the room, for a door or window its own, as it was then
@@ -198,9 +205,11 @@ class Shelf:
     def space(self) -> Space                          # total, free, keep, low
     def give_up(self) -> Path | None                  # TARS is removed: the visible folder, None if there was nothing
 
-# eye.py
+# errors.py
 class NotThere(Exception)                             # .code: offline · recorder · full · slow · sound · changed
 class Nothing(NotThere)                               # it answered, and there is nothing
+
+# eye.py, loaded only once cameras are chosen: without any, Home Assistant may not have the packages for video
 class Eye:
     def __init__(self, hass, entity_id: str) -> None
     how: Literal["video", "photos"]                   # what it can do by itself
@@ -232,23 +241,24 @@ Whatever a recorder raises becomes `NotThere("recorder")` or `Nothing`. An integ
 |---|---|
 | `tars/camera/list` `{before?, since?, count, open?}` | reports, the newest first, and whether there are `more` |
 | `tars/camera/times` `{since, until}` | when there was something, for the points in the calendar |
-| `tars/camera/one` `{id}` | one report |
+| `tars/camera/one` `{report}` | one report |
 | `tars/camera/done` `{ids?, on}` | ticks off, without `ids` all open ones. Answers which changed, for undo |
-| `tars/camera/again` `{id}` | tries once more to get the recording |
+| `tars/camera/again` `{report}` | tries once more to get the recording |
 | `tars/camera/delete` `{ids}` * | photos and videos |
 | `tars/camera/older` `{months}` * | how many recordings a setting would delete |
 | `tars/camera/export` `{ids?}` or `{camera, since, until}` * | reports, or a video in one piece from a recorder, an hour at most |
-| `tars/camera/test` `{cameras?}` * | a test report |
+| `tars/camera/space` * | used, free and the outlook, for the settings |
+| `tars/camera/test` * | a test report |
 
 Times are seconds since 1970 going in, ISO going out. The action `tars.record` takes `place` and, if not all, `camera`.
 
 ### With the guard and the messages
 
-- The guard asks `Camera.photo_of(device, since)` before it tells of movement: the address of the photo, or `None` after 3 seconds or at once if there will be none.
-- `messages.async_notify(..., image=…, viewers=…)`. iPhone: `icon_url` and `attachment` with `lazy: true`, so that the round picture is seen on the closed message as well.
+- The guard asks `Camera.async_photo_of(device, contact, since)` before it tells of movement: the report and the address of its photo, or `None` after 3 seconds or at once if there will be none.
+- `messages.async_notify(..., photo=…)`: only the phones of who may see it get it. iPhone: `icon_url` and `attachment` with `lazy: true`, so that the round picture is seen on the closed message as well.
   Android: `image`. A tap opens `/tars/camera/<id>`.
 - When the last report is ticked off, the list of the guard is emptied and its message goes. "All good" and "Empty" tick off everything here. Neither calls the other twice.
-- When the watch begins, cameras that can't be reached are named together with the sensors.
+- When the watch begins, cameras that can't be reached are named in a message of their own, to administrators only.
 
 ### Live picture
 
