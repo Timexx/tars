@@ -223,6 +223,31 @@ def test_the_guard_refuses_every_way_out(flat):
     assert {entry["kind"] for entry in flat.blocked()} >= {"connect", "sendto", "bind", "lookup"}
 
 
+def test_big_files_arrive_whole_at_a_slow_browser(flat):
+    """In the sandbox of macOS a file could arrive with a piece missing. See launch() in dev/run.py."""
+    hass_frontend = pytest.importorskip("hass_frontend")
+    folder = Path(hass_frontend.__file__).parent / "frontend_latest"
+    biggest = max(folder.glob("*.js"), key=lambda path: path.stat().st_size)
+    right = biggest.read_bytes()
+
+    async def fetch(turn: int) -> bool:
+        reader, writer = await asyncio.open_connection("127.0.0.1", flat.port, limit=4096)
+        address = f"/frontend_latest/{biggest.name}?{turn}"
+        writer.write(f"GET {address} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".encode())
+        got = bytearray()
+        while piece := await reader.read(9000):
+            got += piece
+            if len(got) % 7 == 0:
+                await asyncio.sleep(0.01)
+        writer.close()
+        return bytes(got).partition(b"\r\n\r\n")[2] == right
+
+    async def fetch_all() -> list[bool]:
+        return [whole for _ in range(4) for whole in await asyncio.gather(*(fetch(turn) for turn in range(8)))]
+
+    assert asyncio.run(fetch_all()).count(False) == 0
+
+
 def test_the_operating_system_sandbox_is_used_where_it_works(flat):
     sandbox = Path("/usr/bin/sandbox-exec")
     usable = sys.platform == "darwin" and sandbox.is_file()

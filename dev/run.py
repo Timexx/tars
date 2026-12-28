@@ -139,7 +139,11 @@ def sandbox_command() -> list[str]:
 
 def launch(argv: list[str]) -> None:
     python = ensure_venv()
-    command = [*sandbox_command(), str(python), str(Path(__file__).resolve()), "--inside", *argv]
+    sandbox = sandbox_command()
+    if sandbox:
+        # In this sandbox sendfile() counts bytes that never left, and a file arrives with a piece missing.
+        os.environ["AIOHTTP_NOSENDFILE"] = "1"
+    command = [*sandbox, str(python), str(Path(__file__).resolve()), "--inside", *argv]
     sys.stdout.flush()
     os.execv(command[0], command)
 
