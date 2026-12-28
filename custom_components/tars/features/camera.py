@@ -118,6 +118,8 @@ class Camera(Feature):
         # cameras/eye.py and cameras/recorders.py, None until they are needed
         self._live: tuple[ModuleType, ModuleType] | None = None
         self.shelf: Shelf | None = None
+        # one at a time, or two of them would each make a folder
+        self._opening = asyncio.Lock()
         self.space: Space | None = None
         self.exports: dict[str, Json] = {}
         # entity -> device and what it is: motion, door or window
@@ -654,16 +656,17 @@ class Camera(Feature):
             shelf.prepare()
             return shelf, shelf.space()
 
-        if self.shelf is not None:
-            return
-        try:
-            shelf, self.space = await self.hass.async_add_executor_job(prepare)
-        except (OSError, ValueError) as why:
-            _LOGGER.warning("The folder for media can't be used for recordings: %s", type(why).__name__)
-            self._trouble("", "place")
-            return
-        self.shelf = shelf
-        self._trouble("", None)
+        async with self._opening:
+            if self.shelf is not None:
+                return
+            try:
+                shelf, self.space = await self.hass.async_add_executor_job(prepare)
+            except (OSError, ValueError) as why:
+                _LOGGER.warning("The folder for media can't be used for recordings: %s", type(why).__name__)
+                self._trouble("", "place")
+                return
+            self.shelf = shelf
+            self._trouble("", None)
 
     async def _async_has_space(self) -> bool:
         assert self.shelf is not None
@@ -796,7 +799,7 @@ class Camera(Feature):
                 _, since, until = stretch
                 while since < until:
                     end = min(since + PIECE, until)
-                    path = target.with_name(f"{key}-{len(pieces)}.mp4{HALF}")
+                    path = target.with_name(f"{key}-{len(pieces)}{HALF}")
                     pieces.append(path)
                     try:
                         await recorder.video(since, end, path)

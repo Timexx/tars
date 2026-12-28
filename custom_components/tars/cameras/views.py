@@ -13,6 +13,7 @@ have no ending like .jpg, because caches in between keep what looks like a pictu
 
 from __future__ import annotations
 
+import os
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -111,6 +112,7 @@ class Files:
             or not request.get(KEY_AUTHENTICATED)
             or self._hass.is_stopping
             or camera is None
+            or not camera.active
             or not may_watch(self._hass, camera.store, user)
         ):
             raise web.HTTPNotFound
@@ -143,6 +145,7 @@ class Files:
     async def _send(
         self, path: Path | None, kind: str, keep: str, more: dict[str, Any] | None = None
     ) -> web.StreamResponse:
-        if path is None or not await self._hass.async_add_executor_job(path.is_file):
+        # a file that can't be read is none: aiohttp would answer 403
+        if path is None or not await self._hass.async_add_executor_job(lambda: path.is_file() and os.access(path, os.R_OK)):
             raise web.HTTPNotFound
         return web.FileResponse(path, headers={**HEADERS, "Content-Type": kind, "Cache-Control": keep, **(more or {})})

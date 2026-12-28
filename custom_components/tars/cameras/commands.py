@@ -1,13 +1,15 @@
 """What people may ask about the cameras: tars/camera/…, see docs/cameras.md.
 
 Who may see it is asked in who.py for every single message. Everybody else gets the answer that Home Assistant gives for a
-command it does not know, and the subscription only ever says `null`, whether there are cameras or not.
+command it does not know, and the subscription only ever says `null`, whether there are cameras or not. That also goes for
+a message that is wrong: what it may contain is only checked after who sends it.
 
 Times come in as seconds since 1970 and go out as ISO in the zone of the home.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from typing import Any, Final
@@ -25,15 +27,31 @@ from ..features.camera import CAMERA, SIGNAL, Camera
 from .views import Addresses, export_path, photo_path, video_path
 from .who import Refused, may_keep, may_watch
 
+_LOGGER = logging.getLogger(__name__)
+
 NAME: Final = f"{DOMAIN}/camera"
 ADDRESSES: HassKey[Addresses] = HassKey(f"{DOMAIN}_camera_addresses")
 # seconds between two events of a subscription, at least
 PAUSE: Final = 0.5
 SHOWN: Final = 30
 
+
+def _whole(value: Any) -> int:
+    """True is 1 to Python, not to anybody who asks. And 1.0 months can't be reckoned with."""
+    if type(value) is not int:
+        raise vol.Invalid("expected a whole number")
+    return value
+
+
+def _number(value: Any) -> float:
+    if type(value) not in (int, float):
+        raise vol.Invalid("expected a number")
+    return value
+
+
 ID = vol.All(str, vol.Length(min=1, max=64))
 IDS = vol.All([ID], vol.Length(min=1, max=20_000))
-WHEN = vol.All(vol.Any(int, float), vol.Range(min=0, max=100_000_000_000))
+WHEN = vol.All(_number, vol.Range(min=0, max=100_000_000_000))
 
 type Json = dict[str, Any]
 type Connection = websocket_api.ActiveConnection
@@ -154,21 +172,30 @@ def command(name: str, schema: dict[Any, Any], keeps: bool = False) -> Callable[
     """One for whoever may see the cameras, or with `keeps` for administrators only."""
 
     def decorate(work: Command) -> Any:
+        # Home Assistant checks a schema before anything of ours runs, and says what is wrong: a stranger would learn that
+        # the command exists. So it lets everything through, and `schema` is checked here, after who is asking.
+        checked = vol.Schema({vol.Required("id"): int, vol.Required("type"): str, **schema})
+        anything = vol.All(vol.Schema({vol.Required("type"): f"{NAME}/{name}"}, extra=vol.ALLOW_EXTRA))
+
         @wraps(work)
         async def handle(hass: HomeAssistant, connection: Connection, msg: Json) -> None:
             if (camera := _camera(hass, connection, keeps)) is None:
                 connection.send_error(msg["id"], websocket_api.ERR_UNKNOWN_COMMAND, "Unknown command.")
                 return
+            msg = checked(msg)  # what is wrong with it, Home Assistant says as for any other command
             try:
                 result = await work(camera, connection, msg)
             except Refused as refused:
                 connection.send_error(msg["id"], refused.why, "Not possible")
                 return
+            except OSError as why:
+                # left to Home Assistant, the log would get the name of a file
+                _LOGGER.warning("The folder with recordings can't be used: %s", type(why).__name__)
+                connection.send_error(msg["id"], "place", "Not possible")
+                return
             connection.send_result(msg["id"], result)
 
-        return websocket_api.websocket_command({vol.Required("type"): f"{NAME}/{name}", **schema})(
-            websocket_api.async_response(handle)
-        )
+        return websocket_api.websocket_command(anything)(websocket_api.async_response(handle))
 
     return decorate
 
@@ -219,7 +246,7 @@ def ws_subscribe(hass: HomeAssistant, connection: Connection, msg: Json) -> None
     {
         vol.Optional("before"): WHEN,
         vol.Optional("since"): WHEN,
-        vol.Optional("count", default=40): vol.All(int, vol.Range(min=1, max=500)),
+        vol.Optional("count", default=40): vol.All(_whole, vol.Range(min=1, max=500)),
         vol.Optional("open", default=False): bool,
     },
 )
@@ -259,7 +286,7 @@ async def ws_delete(camera: Camera, connection: Connection, msg: Json) -> Json:
     return {"count": await camera.async_delete(msg["ids"])}
 
 
-@command("older", {vol.Required("months"): vol.In(KEPT_MONTHS)}, keeps=True)
+@command("older", {vol.Required("months"): vol.All(_whole, vol.In(KEPT_MONTHS))}, keeps=True)
 async def ws_older(camera: Camera, connection: Connection, msg: Json) -> Json:
     """How many recordings a setting would delete."""
     return {"count": len(camera.book.older(dt_util.utcnow().timestamp(), msg["months"]))}

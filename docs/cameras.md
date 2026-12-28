@@ -74,11 +74,14 @@ after 10 minutes it is final. One request at a time for each recorder.
 ## Where it is
 
 - **The book** (`tars.cameras` in `.storage`): the reports. In every backup. At most 20,000 lines, then the oldest ones without a recording go.
-- **The shelf:** photos and videos in the folder for media of Home Assistant, `.tars/2026-12/`. The point keeps it out of the media browser that everybody has who is signed in, and every
-  file has 16 random characters in its name that no browser is ever told. Never below `www`. Not in the backup unless media is.
+- **The shelf:** photos and videos in the folder for media of Home Assistant, `.tars-<16 random characters>/2026-12/`. Never below `www`. Not in the backup unless media is.
+  Home Assistant opens every folder of the media for everybody who is signed in, also one that begins with a point, if they know its name, and hands out every file whose ending says
+  that it is a picture, a video or sound. So **no file on the shelf has an ending**, also not while it is being made, and the name of the folder can't be guessed: nobody can find out
+  that there is one, or in which months something was recorded. Each of the two is enough by itself.
 - **Space:** below 5 GB free (or a tenth of the disk, if that is less) no new videos are kept. Reports and photos are. An export that would go below it is refused.
 - **Deleting by itself:** never, or after 1, 3, 6 or 12 months. It runs once an hour, so there is time to take a change back.
-- **When TARS is removed** nothing hidden stays: the folder becomes `TARS recordings`, visible in the media browser, and a notification says so. Somebody may still need them. Without recordings it goes.
+- **When TARS is removed** nothing hidden stays: photos and videos get their ending, the folder becomes `TARS recordings`, and a notification says so. From then on everybody who is
+  signed in sees them in the media browser. Somebody may still need them. Without recordings it goes.
 
 ## Who may see it
 
@@ -197,6 +200,7 @@ class Book:
 # shelf.py. Everything that touches the disk runs in the executor
 class Shelf:
     def __init__(self, media: Mapping[str, str], public: str) -> None     # hass.config.media_dirs, hass.config.path("www")
+    folder: Path                                      # the one that is there, or a new name. Never told to anybody
     def prepare(self) -> None                         # makes the folder, takes away what a restart has left half done
     def photo(self, report, take, n: int = 0) -> Path
     def video(self, report, take) -> Path
@@ -272,4 +276,5 @@ while it can be seen, and it rests while the dialog is open in front of it. All 
 - `eye`: against a real stream. The demo home has two cameras that draw an invented hallway and send it as video, one that only has photos.
 - `recorders`: against stand-ins, and their calls against the real libraries (`uiprotect`, `reolink-aio`), so that an update that changes them is noticed. Never tried with a real Reolink or Frigate: say so.
 - Strangers: every address and every command, not signed in, as `visitor`, as a chosen person, after signing out, after the person has been taken off the list, with other methods, with invented ids.
+  And the way around TARS: the media browser of Home Assistant, as somebody who knows the name of every file.
 - With sound in the stream: no file on the shelf and none in the export has any.
