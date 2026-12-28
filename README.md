@@ -13,7 +13,7 @@
 <p align="center"><b>A smart home that is ready to live in.</b></p>
 
 <p align="center">
-  One beautiful page for everybody at home, and the automations behind it come along. TARS runs in Home Assistant.<br>
+  One beautiful page for everybody at home, with the automations already included. TARS runs in Home Assistant.<br>
   You see what is happening at home right now, and what comes next.
 </p>
 
@@ -35,12 +35,12 @@ You come home with your hands full, and the light in the hallway should go on. H
 everything. But setting it up is complicated and takes a lot of time: the automation, the exception for the night, the
 page where everybody controls the light. Then comes the next room.
 
-I had this problem, and so did my friends. So I built a solution that is ready: install TARS, answer a few questions,
-and your smart home is running.
+I had this problem, and so did my friends. So I built a ready-made solution: install TARS, answer a few questions, and
+your smart home is running.
 
 | | |
 |---|---|
-| **Ready soon** | TARS finds your rooms and devices and suggests the rest. You change what doesn't fit, and start. |
+| **Quick to set up** | TARS finds your rooms and devices and suggests the rest. You change what doesn't fit, and start. |
 | **Automations included** | Light, waking up, guests, cameras, air: you switch on what you want instead of building it. |
 | **Beautiful and easy to understand** | One page with clear words and large buttons. There is no dashboard to put together. |
 | **You see what is happening** | Where the light is on, who is staying over, and what needs somebody. |
@@ -52,12 +52,12 @@ and your smart home is running.
 
 | | |
 |---|---|
+| **Somebody stays over** | They scan a code, and their phone has the light of their room. No account, no app. |
 | **Getting up** | The light in the bedroom gets brighter for 20 minutes, slowly, until it is time. Sleeping in tomorrow takes one tap. |
 | **Hands full** | The hallway lights up when you come in, and goes dark again when nobody is there. |
 | **Through the day** | Lamps get warmer and calmer as the day goes on. Nobody has to think of it. |
 | **Reading late** | You switched on the lamp yourself, so it stays on: for an hour, until night or until morning, as you prefer. |
 | **Film night** | One tap, and the lamps go down one group after the other. |
-| **Somebody stays over** | They scan a code, and their phone has the light of their room. No account, no app. |
 | **You are away** | In the evening your home looks lived in, and your phone tells you if something moves. With a camera it shows you what. |
 
 You build none of this. You choose what you want, and each of these can be switched off on its own.

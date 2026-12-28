@@ -48,12 +48,12 @@ beantworten, und euer Smart Home läuft.
 
 | | |
 |---|---|
+| **Besuch über Nacht** | Code scannen, und das Handy hat das Licht des Zimmers. Ohne Konto, ohne App. |
 | **Aufstehen** | Das Licht im Schlafzimmer wird 20 Minuten lang langsam heller, bis es Zeit ist. Morgen ausschlafen? Ein Tipp reicht. |
 | **Hände voll** | Im Flur geht das Licht an, wenn du hereinkommst, und wieder aus, wenn niemand da ist. |
 | **Durch den Tag** | Die Lampen werden im Lauf des Tages wärmer und ruhiger. Niemand muss daran denken. |
 | **Spät noch lesen** | Du hast die Lampe selbst angemacht, also bleibt sie an: eine Stunde, bis zur Nacht oder bis zum Morgen, wie ihr mögt. |
 | **Filmabend** | Ein Tipp, und die Lampen gehen eine Gruppe nach der anderen herunter. |
-| **Besuch über Nacht** | Code scannen, und das Handy hat das Licht des Zimmers. Ohne Konto, ohne App. |
 | **Ihr seid verreist** | Abends sieht es bewohnt aus, und dein Handy sagt dir, wenn sich etwas bewegt. Mit Kamera zeigt es dir auch, was. |
 
 Nichts davon musst du bauen. Du suchst aus, was du möchtest, und alles lässt sich einzeln ausschalten.
