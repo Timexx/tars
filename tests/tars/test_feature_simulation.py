@@ -546,8 +546,9 @@ async def test_a_winter_evening_that_nobody_wrote(flat: House, clock) -> None:
     chosen = flat.lit() & living
     await clock.to(at(22, 20))
     assert flat.lit() & living == chosen
-    # bedtime is between 22:25 and 23:10, and the bedroom is lit from then on
-    await clock.to(at(23, 11))
+    # bedtime is between 22:25 and 23:10, and the bedroom is lit from then on. The last lamp in the living room follows
+    # within four minutes.
+    await clock.to(at(23, 15))
     assert not flat.lit() & living
     await clock.to(at(3, day=15))
     assert flat.lit() == set()
