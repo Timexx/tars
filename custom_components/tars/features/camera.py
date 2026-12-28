@@ -514,7 +514,7 @@ class Camera(Feature):
                 await eye.record(part, max(1.0, end - _now()))
                 # it may have become longer while it ran
                 end = self.book.span(report)[1]
-                await self._async_silence(part)
+                await self._async_silence(take, part)
                 if take["video"] and self._wanted(report, take):
                     # the movement went on after the first recording had ended: one behind the other
                     await self.hass.async_add_executor_job(self._live[0].join, [video, part], whole)
@@ -535,10 +535,15 @@ class Camera(Feature):
             return
         self.book.filmed(report, take, size, end, "own", more)
 
-    async def _async_silence(self, path: Path) -> None:
+    async def _async_silence(self, take: Json, path: Path) -> None:
         """Before anybody can see it. If the sound can't be taken out there is no video."""
         if not (self.store.settings and self.store.settings["options"][self.key]["sound"]):
-            await self.hass.async_add_executor_job(self._live[0].mute, path)
+            try:
+                await self.hass.async_add_executor_job(self._live[0].mute, path)
+            except NotThere:
+                # people have to know why there is no video, also later
+                self.book.lost(take)
+                raise
 
     def _recorder(self, camera: str) -> Recorder | None:
         known = self._cameras.get(camera)
@@ -597,7 +602,7 @@ class Camera(Feature):
             try:
                 await self.hass.async_add_executor_job(lambda: video.parent.mkdir(parents=True, exist_ok=True))
                 await recorder.video(start, end, part)
-                await self._async_silence(part)
+                await self._async_silence(take, part)
                 if self._wanted(report, take):
                     size = await self.hass.async_add_executor_job(_put, part, video)
                     self.book.filmed(report, take, size, end, "recorder", False)
@@ -937,6 +942,12 @@ class Camera(Feature):
         """One at a time, the one about the disk first."""
         known = {camera["id"] for camera in self._cameras.values()}
         return self._troubles.get("") or next((why for camera, why in self._troubles.items() if camera in known), None)
+
+    @property
+    def losing(self) -> list[str]:
+        """The names of cameras whose videos can't be kept, because their sound can't be taken out."""
+        found = self.book.losing()
+        return [camera["name"] for camera in self._cameras.values() if camera["id"] in found]
 
     @callback
     def _trouble(self, camera: str, code: str | None) -> None:

@@ -55,7 +55,7 @@ describe("a played home", () => {
     for (const lang of ["en", "de"] as const)
       it(`has everything the page shows: ${id} in ${lang}`, () => {
         const w = new World(id, lang), inv = inventory(id, lang);
-        expect(w.home.devices.map((d) => d.id).sort()).toEqual(inv.devices.map((d) => d.id).sort());
+        expect(w.home.devices.map((d) => d.id).sort()).toEqual(inv.devices.filter((d) => d.kind !== "camera").map((d) => d.id).sort());
         expect(w.home.devices.map((d) => d.name.toLowerCase())).toEqual(w.home.devices.map((d) => d.name.toLowerCase()).sort((x, y) => x.localeCompare(y)));
         for (const entity of watched(w.home)) expect(w.states[entity], entity).toBeDefined();
         expect(lost(w.home, w.states)).toEqual([]);

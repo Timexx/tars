@@ -9,11 +9,11 @@ import {
   mdiFlashOutline, mdiFolderNetworkOutline, mdiViewDashboardOutline, mdiMenu, mdiCursorDefault, mdiAlarm, mdiCoffeeOutline, mdiPlay, mdiSofaOutline, mdiWeatherSunny, mdiWeatherSunsetUp, mdiBedOutline, mdiSwapHorizontal, mdiSmokeDetectorOutline, mdiWeatherPartlyCloudy, mdiPineTree, mdiAccountArrowRightOutline,
   mdiPower, mdiPalette, mdiPalmTree, mdiAirplane, mdiAccountGroupOutline, mdiPartyPopper, mdiPause, mdiBookOpenPageVariantOutline, mdiMovieOpenOutline, mdiTuneVariant, mdiHandBackRightOutline,
   mdiArrowDown, mdiArrowUp, mdiHomeImportOutline, mdiSkipNext, mdiSkipPrevious, mdiStop, mdiAutoFix, mdiImageOutline, mdiImageOffOutline, mdiCallSplit, mdiCheckboxBlankCircleOutline, mdiCheckCircle, mdiQrcode, mdiWifi, mdiCellphone, mdiCalendarOutline, mdiLogoutVariant, mdiWindowOpenVariant, mdiWaterOutline,
-  mdiCctv, mdiCheckAll, mdiDoorOpen, mdiDoorClosed, mdiDownload, mdiVolumeOff, mdiVolumeHigh, mdiHarddisk,
+  mdiCctv, mdiCheckAll, mdiDoorOpen, mdiDoorClosed, mdiDownload, mdiVolumeOff, mdiVolumeHigh, mdiHarddisk, mdiInformationOutline,
 } from "@mdi/js";
 
 const P = {
-  person: mdiAccountOutline, climate: mdiAirConditioner, alert: mdiAlertCircleOutline, back: mdiArrowLeft, next: mdiArrowRight, battery: mdiBatteryLow, bell: mdiBellOutline,
+  person: mdiAccountOutline, info: mdiInformationOutline, climate: mdiAirConditioner, alert: mdiAlertCircleOutline, back: mdiArrowLeft, next: mdiArrowRight, battery: mdiBatteryLow, bell: mdiBellOutline,
   check: mdiCheck, chevron: mdiChevronRight, paste: mdiClipboardOutline, clock: mdiClockOutline, close: mdiClose, copy: mdiContentCopy, ai: mdiCreationOutline,
   more: mdiDotsHorizontal, drag: mdiDragVertical, hide: mdiEyeOffOutline, button: mdiGestureTapButton, help: mdiHelpCircleOutline, home: mdiHomeOutline, strip: mdiLedStripVariant,
   group: mdiLightbulbGroupOutline, blink: mdiLightbulbOnOutline, bulb: mdiLightbulbOutline, light: mdiLightbulbOutline, minus: mdiMinus, motion: mdiMotionSensor, presence: mdiMotionSensor,

@@ -22,6 +22,8 @@ WHYS: Final = ("watch", "empty", "asked", "test")
 MERGING: Final = ("watch", "empty")
 STATES: Final = ("waiting", "there", "missing", "deleted")
 SOURCES: Final = (None, "own", "recorder")
+# why a video that was filmed is not kept: its sound could not be taken out
+LOST: Final = (None, "sound")
 # what becomes part of a file name. Nothing else may, or saved data could lead out of the folder.
 REPORT_ID: Final = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
 TAKE_KEY: Final = re.compile(r"[0-9a-f]{16}")
@@ -115,6 +117,7 @@ def _read_take(raw: Any) -> Json | None:
         and _is_count(raw["video"])
         and raw["source"] in SOURCES
         and raw["state"] in STATES
+        and raw["lost"] in LOST
         and (raw["upto"] is None or _is_time(raw["upto"]))
         and _is_count(raw["tries"])
         and _is_time(raw["next"])
@@ -296,6 +299,7 @@ class Book:
                     "video": 0,
                     "source": None,
                     "state": "waiting",
+                    "lost": None,
                     "upto": None,
                     "tries": 0,
                     "next": end + READY,
@@ -361,13 +365,27 @@ class Book:
         if take["state"] == "deleted":
             return
         if size:
-            take.update(video=size, source=source, upto=upto)
+            take.update(video=size, source=source, upto=upto, lost=None)
         take["tries"] = 0
         # it may have grown while the video was being made
         if more or self.span(report)[1] > upto:
             take["state"] = "waiting"
         else:
             take["state"] = "there" if _size(take) else "missing"
+
+    def lost(self, take: Json) -> None:
+        """There was a video, and TARS did not keep it because it could not take the sound out."""
+        if take["state"] != "deleted":
+            take["lost"] = "sound"
+
+    def losing(self) -> set[str]:
+        """The cameras whose latest video was lost that way."""
+        latest: dict[str, bool] = {}
+        for report in reversed(self._reports):
+            for take in report["takes"]:
+                if take["lost"] or take["video"]:
+                    latest.setdefault(take["camera"], bool(take["lost"]))
+        return {camera for camera, lost in latest.items() if lost}
 
     def due(self, now: float) -> list[tuple[Json, Json]]:
         """The videos that are to be fetched now, the oldest report first."""

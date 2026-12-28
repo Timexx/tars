@@ -47,6 +47,7 @@ export const CAMERA = {
   "cam.rec.coming": ["The recording is coming", "Die Aufnahme kommt gleich"],
   "cam.video.coming": ["The video is coming.", "Das Video kommt gleich."],
   "cam.rec.missing": ["There is no recording", "Es gibt keine Aufnahme"],
+  "cam.rec.lost": ["The video was deleted because its sound couldn't be taken out.", "Das Video wurde gelöscht, weil sich der Ton nicht entfernen ließ."],
   "cam.rec.deleted": ["The recording was deleted", "Die Aufnahme wurde gelöscht"],
   "cam.rec.nocamera": ["No camera films here", "Hier filmt keine Kamera"],
   "cam.again": ["Try again", "Nochmal versuchen"],

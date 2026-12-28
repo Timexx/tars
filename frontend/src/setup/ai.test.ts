@@ -77,7 +77,7 @@ function missing(a: Settings, b: Settings, html: string): string[] {
     else if (where.startsWith("messages.quiet")) need(where, words(line("review.quiet")).includes(clock((b.messages.quiet as any)[third])));
     else if (top === "features") need(where, feature(key).includes(t((b.features as any)[key] ? "review.on" : "review.off")));
     else if (top === "options") {
-      const rooms = (x: Settings) => (third === "open" ? Object.values(x.options.guests.open).flat() : ((x.options as any)[key][third] as string[])), was = third === "open" ? rooms(a) : (a.options as any)[key][third], is = third === "open" ? rooms(b) : (b.options as any)[key][third], here = words(option(key, third));
+      const rooms = (x: Settings) => (third === "open" ? Object.values(x.options.guests.open).flat() : third === "cameras" ? x.options.camera.cameras.map((c) => c.id) : ((x.options as any)[key][third] as string[])), flat = third === "open" || third === "cameras", was = flat ? rooms(a) : (a.options as any)[key][third], is = flat ? rooms(b) : (b.options as any)[key][third], here = words(option(key, third));
       if (!Array.isArray(is)) { need(where, third === "room" ? here.includes(is ? room(is) : t("review.noroom")) : here.length > 0); continue; }
       const called = (id: string) => (a.rooms.concat(b.rooms).some((r) => r.id === id) ? room(id) : name(id));
       for (const id of is) if (!was.includes(id)) need(`${where} + ${id}`, here.includes(`+ ${called(id)}`));

@@ -6,6 +6,7 @@ import { review } from "../core/review";
 import { Store } from "../core/store";
 import { say } from "../core/texts";
 import { TarsCameras } from "./cameras";
+import type { Space } from "../core/camera";
 import type { Actions } from "./page";
 
 const t = say("en");
@@ -130,26 +131,43 @@ describe("the page of the cameras", () => {
     expect(chosen(store.s).find((c) => c.id === "hall_cam")!.rooms).toEqual(["hallway"]);
     expect(told).toEqual([t("cameras.certain.last")]);
   });
-  it("asks before a shorter time deletes something", async () => {
-    const older = vi.fn(async (months: number) => (months === 3 ? 4 : 0));
-    const { el, store } = open({ older });
-    await el.keep(12);
-    expect(store.s.options.camera.months).toBe(12);
-    await el.keep(3);
-    expect(store.s.options.camera.months).toBe(12);
-    expect(text(el.render())).toContain(t("cameras.older", 4));
-    button(el.render(), t("cameras.older.yes"))!();
+  const kept = (el: any) => el.kept().values as [Space, string, (m: number) => Promise<number>, (m: number) => void];
+  it("shows the disk and sets how long recordings stay, here and nowhere else", async () => {
+    const older = vi.fn(async (months: number) => (months === 3 ? 4 : 0)), space: Space = { months: 6, space: { takes: 2, bytes: 5e6, free: 5e9, total: 9e9, low: false }, outlook: { week: 1, size: 1, rough: true, steps: [] }, exports: [], lost: [] };
+    const { el, store } = open({ older, space: async () => space });
+    await el.look();
+    // what is chosen here counts, also while the server does not know it yet
+    expect(kept(el)[0]).toEqual({ ...space, months: 0 });
+    expect(await kept(el)[2](3)).toBe(4);
+    kept(el)[3](3);
     expect(store.s.options.camera.months).toBe(3);
-    older.mockClear();
-    await el.keep(0); // longer deletes nothing, so there is nothing to ask
-    expect(older).not.toHaveBeenCalled();
-    expect(store.s.options.camera.months).toBe(0);
+    expect(kept(el)[0].months).toBe(3);
   });
-  it("changes nothing when it can't be told how much would go", async () => {
-    const { el, store, told } = open({ older: async () => { throw new Error("no"); } });
-    await el.keep(1);
-    expect(store.s.options.camera.months).toBe(0);
-    expect(told).toEqual([t("cameras.older.failed")]);
+  it("lets the time be chosen before there is anything to delete", async () => {
+    const older = vi.fn(async () => { throw new Error("Unknown command."); }), space = vi.fn(async () => { throw new Error("Unknown command."); });
+    const { el } = open({ older, space }, home(hall), false);
+    await el.look();
+    expect(space).not.toHaveBeenCalled();
+    expect(await kept(el)[2](1)).toBe(0);
+    expect(kept(el)[0].space.total).toBe(0);
+    const running = open({ space }).el;
+    await running.look(); // TARS is just starting
+    expect(kept(running)[0].space.total).toBe(0);
+  });
+  it("says that a video goes when its sound can't be taken out, and when that has happened", async () => {
+    let lost: string[] = [];
+    const { el, store } = open({ space: async () => ({ lost }) as Space });
+    expect(text(el.render())).toContain(t("cameras.sound.lost"));
+    lost = ["Hallway"];
+    await el.look();
+    expect(text(el.render())).toContain(t("cameras.sound.losing", "Hallway"));
+    expect(text(el.render())).not.toContain(t("cameras.sound.lost"));
+    lost = ["Hallway", "Terrace"];
+    await el.look();
+    expect(text(el.render())).toContain(t("cameras.sound.losing.n", "Hallway, Terrace"));
+    store.change((s) => (s.options.camera.sound = true)); // with sound every video is kept
+    expect(text(el.render())).toContain(t("cameras.sound.hint"));
+    expect(text(el.render())).not.toContain("Hallway, Terrace");
   });
   it("offers to try it out only once TARS is running, and says what comes next", async () => {
     const tryCameras = vi.fn(async () => {});

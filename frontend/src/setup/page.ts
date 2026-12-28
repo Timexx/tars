@@ -12,6 +12,7 @@ import type { AiActions } from "./ai";
 import "./help";
 import type { Ask, PageId } from "../core/flow";
 import { Follow } from "../core/follow";
+import type { Space } from "../core/camera";
 import type { Place, Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
 import { compose } from "../core/compose";
@@ -60,6 +61,8 @@ export interface Actions {
   live?: Live;
   /** the still picture of a camera, as Home Assistant hands it out. Missing where there is none */
   picture?(entity: string): string | undefined;
+  /** the disk with the recordings, for administrators. Fails while there are no cameras. */
+  space?(): Promise<Space>;
   /** how many recordings keeping them only this many months would delete */
   older?(months: number): Promise<number>;
   /** a test report with every chosen camera. Fails if TARS can't. */

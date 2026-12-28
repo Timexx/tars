@@ -97,6 +97,8 @@ export class World extends EventTarget {
   constructor(readonly id: HomeId, readonly lang: Lang, settings?: Settings, cameras: Wish = "") {
     super();
     this.inv = inventory(id, lang);
+    // it plays cameras of its own, one of each kind, see cameras.ts
+    this.inv.devices = this.inv.devices.filter((d) => (d.kind as string) !== "camera");
     this.settings = settings ?? suggest(this.inv, lang);
     furnish(id, this.inv, this.settings, lang);
     this.hosts = new Hosts(this.settings, () => !!this.home?.modes.away?.on, () => { this.tell({ guests: this.settings.features.guests ? this.hosts.rooms : null }); this.publish(); });

@@ -41,7 +41,7 @@ INSTANCES = {
 }
 ENTITIES_PER_KIND = {
     "light": 1, "plug": 1, "cover": 1, "motion": 3, "presence": 2, "contact": 2,
-    "air": 3, "climate": 1, "vacuum": 2, "media": 1, "button": 1,
+    "air": 3, "climate": 1, "vacuum": 2, "media": 1, "button": 1, "camera": 1,
 }  # fmt: skip
 FORBIDDEN = {
     "analytics", "bluetooth", "brands", "cloud", "default_config", "dhcp", "go2rtc", "marketplace",
@@ -310,7 +310,7 @@ def test_entity_ids_do_not_depend_on_the_language(any_home):
     states = any_home.states()
     domains = {"light": "light", "plug": "switch", "cover": "cover", "motion": "binary_sensor",
                "presence": "binary_sensor", "contact": "binary_sensor", "climate": "climate",
-               "vacuum": "vacuum", "media": "media_player", "button": "event"}  # fmt: skip
+               "vacuum": "vacuum", "media": "media_player", "button": "event", "camera": "camera"}  # fmt: skip
     for device in any_home.devices():
         kind, key = device["kind"], device["id"]
         if kind in domains:

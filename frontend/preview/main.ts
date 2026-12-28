@@ -14,13 +14,12 @@ import type { Actions } from "../src/setup/page";
 import { icon, type IconName } from "../src/ui/icons";
 import { style } from "../src/ui/style";
 import "../src/home/home";
-import "../src/ui/keep";
 import "./guest";
 import type { Wish } from "./cameras";
 import { inventory, type HomeId } from "./homes";
 import { World } from "./world";
 
-type View = "start" | "setup" | "ha" | "home" | "settings" | "guest" | "keep";
+type View = "start" | "setup" | "ha" | "home" | "settings" | "guest";
 const W = {
   title: ["Setting up TARS", "TARS einrichten"], sub: ["Draft 1, to click through", "Entwurf 1 zum Durchklicken"],
   lead: ["Everything here is invented: homes, names and devices. Nothing is really switched.", "Alles hier ist erfunden: Wohnungen, Namen und Geräte. Es wird nichts wirklich geschaltet."],
@@ -42,11 +41,12 @@ class Preview extends LitElement {
   private bridge = false;
   private world?: World;
   private path = "";
+  private playing() { return new World(this.home === "empty" ? "flat" : this.home, this.lang, this.store.s, (new URLSearchParams(location.search).get("cameras") ?? "") as Wish); }
   /** The home as it was set up, with devices that answer. */
   private enter(trouble = false) {
     this.world?.stop();
     const q = new URLSearchParams(location.search);
-    this.world = new World(this.home === "empty" ? "flat" : this.home, this.lang, this.store.s, (q.get("cameras") ?? "") as Wish);
+    this.world = this.playing();
     if (trouble) this.world.trouble();
     this.world.addEventListener("change", () => this.requestUpdate()); this.world.play();
     // ?guests: somebody is here already
@@ -64,7 +64,7 @@ class Preview extends LitElement {
     const inv = inventory(home, this.lang);
     const s = suggest(inv, this.lang);
     // straight into the home: with everything it can do by itself
-    if (view === "home" || view === "settings") for (const f of ["evening", "follow", "simulation", "guard", "choreo"] as const) s.features[f] = true;
+    if (view === "home" || view === "settings") for (const f of ["evening", "follow", "simulation", "guard", "choreo", "camera"] as const) s.features[f] = true;
     const spare = s.rooms.find((r) => /study|arbeits|gäste|guest/i.test(`${r.id} ${r.name}`));
     if (view === "home" && spare) { s.features.guests = true; s.options.guests.rooms = [spare.id]; s.options.guests.shared = s.rooms.filter((r) => r !== spare && /living|kitchen|wohn|küche/i.test(`${r.id} ${r.name}`)).map((r) => r.id); }
     this.store = new Store(inv, s, { page: "language", done: false }, (x) => this.saved(x));
@@ -75,6 +75,7 @@ class Preview extends LitElement {
   }
   /** The invented names follow the language, as they would in Home Assistant itself. */
   private saved(s: Settings) {
+    if (this.world?.eyes.now?.keep) this.world.ask({ type: "tars/camera/keep", months: s.options.camera.months });
     if (s.language === this.lang) return;
     const old = inventory(this.home, this.lang, this.bridge), fresh = inventory(this.home, s.language, this.bridge), rooms = (x: typeof old) => knownRooms(x);
     this.lang = s.language;
@@ -102,6 +103,10 @@ class Preview extends LitElement {
       look: async (lamps) => Object.fromEntries(lamps.map((l, i) => { const can = this.store.inv.devices.find((d) => d.id === l)?.can; return [l, fitting(i % 3 === 0 ? { bri: 45, rgb: [255, 140, 58] } : { bri: 30 + i * 6, kelvin: 2400 }, can)]; })),
     },
     report: async () => played(this.store),
+    // &lost: the sound of a camera can't be taken out
+    space: async () => { const { now } = (this.world ??= this.playing()).eyes; if (!now?.keep) throw new Error("Unknown command"); return { ...now.keep, lost: new URLSearchParams(location.search).has("lost") ? now.cameras.slice(0, 1).map((c) => c.name) : [] }; },
+    older: async (months) => (await (this.world ??= this.playing()).ask<{ count: number }>({ type: "tars/camera/older", months })).count,
+    tryCameras: () => new Promise((r) => setTimeout(r, 500)),
     testMessage: () => new Promise((r) => setTimeout(() => r(true), 500)),
     open: () => { this.view = "ha"; },
     leave: () => { this.view = "ha"; },
@@ -116,13 +121,14 @@ class Preview extends LitElement {
     if (!home) return;
     this.path = q.get("path") ?? "";
     this.begin(home, q.get("view") === "settings" ? "settings" : "home"); if (q.has("trouble")) this.enter(true);
-    if (q.get("view") === "keep") this.view = "keep";
     // &page=moments&moment=arrive_living_room opens a page of the settings
     // &proposal: an AI has suggested something already
     if (q.has("proposal")) { spare(this.store.s); this.store.hears(proposed(this.store, "mcp", this.lang)); }
     const page = q.get("page");
-    if (page) void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page, moment: q.get("moment") ?? "" } })));
+    if (page) this.shows(page, q.get("moment") ?? "");
   }
+  private shows(page: string, moment = "") { void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page, moment } }))); }
+  private opens(page?: string) { this.view = "settings"; if (page) this.shows(page); }
   private start() {
     const card = (home: HomeId | "empty", i: IconName, title: string, sub: string, view: View = "setup") => html`<button class="r" @click=${() => this.begin(home, view)}><span class="disc on">${icon(i)}</span><span class="t"><b>${title}</b><small>${sub}</small></span>${icon("chevron")}</button>`;
     return html`<div class="start"><div><p class="note">${this.w("sub")}</p><h1 class="h">${this.w("title")}</h1><p class="lead">${this.w("lead")}</p>
@@ -138,24 +144,17 @@ class Preview extends LitElement {
   }
   private live() {
     const w = this.world!;
-    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${(page?: string) => (this.view = page === "cameras" ? "keep" : "settings")} .cameras=${w.eyes.now} .listen=${w.listen} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
-  }
-  /** The storage as the settings page shows it, to look at it alone: &view=keep */
-  private keeping() {
-    const w = this.world!;
-    return html`<div class="keeping"><tars-keep .keep=${w.eyes.now?.keep} .lang=${w.home.language} .older=${(months: number) => w.ask<{ count: number }>({ type: "tars/camera/older", months }).then((r) => r.count)}
-      .choose=${(months: number) => w.ask<void>({ type: "tars/camera/keep", months })}></tars-keep></div>`;
+    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${(page?: string) => this.opens(page)} .cameras=${w.eyes.now} .listen=${w.listen} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
   }
   render() {
     const v = this.view;
-    return html`${v === "start" ? this.start() : v === "setup" ? html`<tars-setup .store=${this.store} .act=${this.act} @back=${() => (this.view = "start")} @finished=${() => this.enter()}></tars-setup>` : v === "ha" ? this.ha() : v === "home" && this.world ? this.live() : v === "keep" && this.world ? this.keeping() : nothing}
+    return html`${v === "start" ? this.start() : v === "setup" ? html`<tars-setup .store=${this.store} .act=${this.act} @back=${() => (this.view = "start")} @finished=${() => this.enter()}></tars-setup>` : v === "ha" ? this.ha() : v === "home" && this.world ? this.live() : nothing}
       ${v === "guest" ? html`<tars-guest-preview bar .lang=${this.lang} .show=${"setup"}></tars-guest-preview>` : nothing}
       ${v === "settings" ? html`<tars-settings .store=${this.store} .act=${this.act} @close=${() => this.enter()}></tars-settings>` : nothing}
       ${v === "start" ? nothing : html`<button class="out" aria-label=${this.w("sub")} title=${this.w("sub")} @click=${() => (this.view = "start")}>${icon("grid", 18)}</button>`}`;
   }
   static styles = [style, css`
     :host { display: block; }
-    .keeping { position: absolute; inset: 0; overflow-y: auto; padding: 24px clamp(0px, calc((100% - 280px) / 2), 24px); } .keeping > tars-keep { max-width: 600px; margin: 0 auto; }
     .start { position: absolute; inset: 0; overflow-y: auto; background: radial-gradient(90% 60% at 80% 0, rgba(255, 150, 70, .26), transparent 70%), var(--bg); } .start > div { min-height: 100%; max-width: 560px; margin: 0 auto; padding: 32px 20px; display: flex; flex-direction: column; justify-content: center; gap: 18px; } .start .lead { margin-bottom: 8px; } .start .seg { margin-top: 10px; }
     .ha { position: absolute; inset: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); background: #111; font-family: Roboto, system-ui, sans-serif; } .ha aside { background: #1c1c1c; padding: 18px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid #2c2c2c; } .ha aside > b { font-weight: 500; padding: 4px 12px 16px; font-size: 18px; } .it { display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 0 12px; border-radius: 8px; font-size: 15px; color: #cfcfcf; } .it.on { background: rgba(3, 169, 244, .16); color: #6fd0ff; } .it.tars { background: var(--warm-bg); color: var(--warm); animation: nudge 2.4s ease-in-out infinite; } @keyframes nudge { 50% { box-shadow: 0 0 0 5px rgba(255, 170, 90, .14); } }
     .ha section { position: relative; display: grid; place-items: center; padding: 20px; } .ha .card { background: #1c1c1c; max-width: 420px; display: grid; gap: 14px; padding: 24px; } .ha h2 { font-size: 24px; font-weight: 450; } .notice { position: absolute; top: 16px; right: 16px; display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-radius: 12px; background: #262626; font-size: 15px; } .notice svg { color: var(--amber); }

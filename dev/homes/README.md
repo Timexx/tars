@@ -24,6 +24,7 @@ screenshots in the README. Nobody lives here: every name, time and ID is made up
 | `contact` | door or window contact and battery |
 | `air` | temperature, humidity and battery |
 | `climate` | one climate entity, heating or cooling |
+| `camera` | one camera that draws its picture. With `stream: true` a live stream with sound, without only photos |
 | `vacuum`, `media`, `button` | one entity of that kind, `button` as an event entity |
 
 - `weather` is optional: temperature in °C and humidity of the invented weather report, `weather.home`.

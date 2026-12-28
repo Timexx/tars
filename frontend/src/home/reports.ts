@@ -197,7 +197,7 @@ export class TarsReports extends LitElement {
     if (take.photos.length) return html`<img src=${take.photos[photo]} alt=${take.photos.length > 1 ? t("cam.photo.n", photo + 1, take.photos.length) : t("cam.photo.of", saidOf(this.ctx, r))}>
       ${take.state === "waiting" && this.ctx.cameras!.cameras.find((x) => x.id === take.camera)?.how !== "photos" ? html`<span class="coming">${icon("clock", 15)}${t("cam.video.coming")}</span>` : nothing}
       ${take.photos.length > 1 ? html`<div class="strip" data-slide>${take.photos.map((url, i) => html`<button aria-label=${t("cam.photo.n", i + 1, take.photos.length)} aria-pressed=${i === photo} @click=${() => { haptic(this, "selection"); this._photo = i; }}><img src=${url} alt=""></button>`)}</div>` : nothing}`;
-    return take.state === "waiting" ? this.empty("wait", t("cam.rec.coming"), c.problem ? t(`cam.problem.${c.problem}`) : "") : this.empty("noPicture", t("cam.rec.missing"), c.problem ? t(`cam.problem.${c.problem}`) : "");
+    return take.state === "waiting" ? this.empty("wait", t("cam.rec.coming"), c.problem ? t(`cam.problem.${c.problem}`) : "") : this.empty("noPicture", t("cam.rec.missing"), take.lost ? "" : c.problem ? t(`cam.problem.${c.problem}`) : "");
   }
   private stage(c: Cameras, r?: Report) {
     const { ctx } = this, t = ctx.t, live = this._live || !r, cam = live ? this.liveCamera(c) : undefined, several = live ? c.cameras.length > 1 : r!.takes.length > 1;
@@ -219,7 +219,7 @@ export class TarsReports extends LitElement {
     // which camera it was, if there is more than one and the title does not say it already
     const lens = c.cameras.length > 1 && r.takes.length === 1 && r.takes[0].name !== titleOf(ctx, r) ? r.takes[0].name : "";
     return html`<div class="detail" slot=${this._wide ? "side" : nothing}>
-      <div class="what"><h3>${titleOf(ctx, r)}</h3><p class="num">${dayName(ctx, r.at)}, ${spanOf(ctx, r)}</p><p class="note">${[lens, why, by].filter(Boolean).join(" · ")}</p></div>
+      <div class="what"><h3>${titleOf(ctx, r)}</h3><p class="num">${dayName(ctx, r.at)}, ${spanOf(ctx, r)}</p><p class="note">${[lens, why, by].filter(Boolean).join(" · ")}</p>${r.takes[Math.min(this._take, r.takes.length - 1)]?.lost ? html`<p class="hint lost">${icon("mute", 18)}<span>${t("cam.rec.lost")}</span></p>` : nothing}</div>
       <div class="acts">
         ${r.done ? html`<span class="pill">${t("cam.ticked.state")}</span>` : html`<button class="btn small pri" @click=${() => { haptic(this, "success"); void tickOff(ctx, [r.id]).then(() => this.load()); }}>${icon("check", 18)}${t("cam.tick")}</button>`}
         ${lost ? html`<button class="btn small" @click=${() => this.again(r.id)}>${t("cam.again")}</button>` : nothing}
@@ -255,7 +255,7 @@ export class TarsReports extends LitElement {
     const first = !c.total, days = this.days(), filter = (only: boolean) => { if (only === this._onlyOpen) return; haptic(this, "selection"); this._onlyOpen = only; this._list = undefined; this._more = false; void this.load(); };
     return html`
       ${this._unknown ? html`<p class="hint calm" role="status">${icon("help", 18)}<span>${t("cam.unknown")}</span></p>` : nothing}
-      ${c.problem ? html`<p class="hint">${icon("alert", 18)}<span>${t(`cam.problem.${c.problem}`)}</span></p>` : nothing}
+      ${c.problem && !(c.problem === "sound" && !this._live && this.selected()?.takes.some((x) => x.lost)) ? html`<p class="hint">${icon("alert", 18)}<span>${t(`cam.problem.${c.problem}`)}</span></p>` : nothing}
       ${c.doors.length ? html`<div class="doors">${c.doors.map((d) => html`<div class="r"><span class="disc ${d.open ? "on" : ""}">${icon(d.what === "window" ? (d.open ? "open" : "contact") : d.open ? "doorOpen" : "doorClosed")}</span>
         <span class="t"><b>${d.name}</b><small class="num">${d.open === null ? t("cam.gone") : t(d.open ? "cam.door.open" : "cam.door.closed", hm(d.since, ctx.lang))}</small></span></div>`)}</div>` : nothing}
       ${first ? nothing : html`<div class="listhead"><p class="num">${c.openCount ? t("cam.reports.sub", c.total, c.openCount) : t("cam.reports.sub.done", c.total)}</p>

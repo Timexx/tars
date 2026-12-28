@@ -24,6 +24,7 @@ SETTABLE: dict[str, set[str]] = {
     "vacuum": {"status", "battery"},
     "media": {"on", "playing", "volume", "muted", "source"},
     "button": {"press"},
+    "camera": {"motion"},
     "phone": {"home"},
     "weather": {"temperature", "humidity"},
 }
@@ -40,6 +41,7 @@ class Device:
     can: str | None = None
     via_hue: bool = False
     power: bool = False
+    stream: bool = False  # a camera with a live picture
     points: int = 0  # colour points of a gradient lamp
     values: dict[str, Any] = field(default_factory=dict)
     listeners: list[Callable[[set[str]], None]] = field(default_factory=list)
@@ -80,6 +82,8 @@ def initial_values(kind: str, can: str | None, state: dict[str, Any]) -> dict[st
             temperature=state.get("temperature", 21.0),
             humidity=state.get("humidity", 45),
         )
+    elif kind == "camera":
+        values.update(motion=state.get("motion", False))
     elif kind == "vacuum":
         values.update(status=state.get("status", "docked"), battery=state.get("battery", 100))
     elif kind == "media":
@@ -127,6 +131,7 @@ class Home:
                 can=can,
                 via_hue=via_hue,
                 power=raw.get("power", False),
+                stream=raw.get("stream", False),
                 points=raw.get("points", 5) if can == "gradient" else 0,
                 values=initial_values(kind, can, raw.get("state", {})),
             )

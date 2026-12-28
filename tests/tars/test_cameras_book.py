@@ -84,6 +84,7 @@ def test_a_new_report_is_as_it_is_kept() -> None:
         "video": 0,
         "source": None,
         "state": "waiting",
+        "lost": None,
         "upto": None,
         "tries": 0,
         "next": T + 25 + 20,
@@ -660,6 +661,7 @@ BROKEN_TAKES = [
     ("source", "cloud"),
     ("state", "here"),
     ("upto", "x"),
+    ("lost", "x"),
     ("tries", None),
     ("next", None),
 ]
@@ -707,7 +709,7 @@ def test_saved_data_is_sorted_and_movement_has_an_end() -> None:
 
 def many(count: int, files: bool = False) -> dict:
     take = {"camera": "cam1", "name": "Camera", "photos": [], "video": 0, "source": None, "state": "missing"}
-    take |= {"upto": None, "tries": 0, "next": 0, "key": "a" * 16}
+    take |= {"lost": None, "upto": None, "tries": 0, "next": 0, "key": "a" * 16}
     reports = []
     for index in range(count):
         report = {"id": f"20260101-000000-{index:06x}", "what": "motion", "device": "sensor1", "entity": "x"}

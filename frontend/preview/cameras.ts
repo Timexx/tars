@@ -143,7 +143,6 @@ export class Eyes {
   constructor(private readonly wish: Wish, private readonly lang: Lang, inv: Inventory, private readonly played: Played) {
     if (wish === "none") return;
     const de = lang === "de", areas = inv.areas, area = (re: RegExp, or: number) => areas.find((a) => re.test(a.id)) ?? areas.at(or);
-    const real = inv.devices.filter((d) => (d.kind as string) === "camera");
     const lens = (id: string, en: string, ger: string, scene: Scene, how: Camera["how"], room?: string, by?: string): Lens => ({ id, name: de ? ger : en, room, entity: `camera.${id}`, how, ...(by ? { by } : {}), scene });
     const own = [
       lens("cam_hallway", "Hallway", "Flur", "hallway", "recorder", area(/hallway|flur/, 0)?.id, "Frigate"),
@@ -154,8 +153,7 @@ export class Eyes {
       lens("cam_garage", "Garage and bicycle shed", "Garage und Fahrradschuppen", "terrace", "recorder", undefined, "Frigate"),
       lens("cam_study", "Study", "Arbeitszimmer", "room", "video", area(/study|office|guest/, 0)?.id),
     );
-    this.lenses = real.length ? real.map((d) => lens(d.id, d.name, d.name, /terrace|garden|outside/.test(`${d.id} ${d.area}`) ? "terrace" : /hall|door/.test(`${d.id} ${d.area}`) ? "hallway" : "room", ((d as { camera?: { how?: Camera["how"] } }).camera?.how ?? "video"), d.area))
-      : wish === "one" ? own.slice(0, 1) : own;
+    this.lenses = wish === "one" ? own.slice(0, 1) : own;
     if (wish !== "empty") this.history();
     if (canFilm()) for (const scene of new Set(this.lenses.filter((l) => l.how !== "photos").map((l) => l.scene))) void video(scene).then((url) => { this.made.set(scene, url); this.fill(scene); });
   }

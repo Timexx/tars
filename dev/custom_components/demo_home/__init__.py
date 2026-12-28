@@ -45,8 +45,9 @@ CONFIG_SCHEMA = vol.Schema(
 class Runtime:
     """What the platforms and services share."""
 
-    def __init__(self, home: Home) -> None:
+    def __init__(self, home: Home, url: str) -> None:
         self.home = home
+        self.url = url  # of this instance, for the streams of the cameras
         self.notifications: deque[dict[str, Any]] = deque(maxlen=100)
         self.notification_count = 0
         self._notification_listeners: list[Callable[[], None]] = []
@@ -83,7 +84,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     home = await hass.async_add_executor_job(
         Home, Path(conf[CONF_HOME_FILE]), conf[CONF_LANGUAGE], conf.get(CONF_BRIDGE)
     )
-    hass.data[DOMAIN] = Runtime(home)
+    hass.data[DOMAIN] = Runtime(home, conf[CONF_URL])
 
     await hue.async_restrict_discovery(hass, home.bridge)
     places.async_create_floors_and_areas(hass, home)

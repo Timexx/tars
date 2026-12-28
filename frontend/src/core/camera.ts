@@ -2,7 +2,7 @@
 
 export type TakeState = "waiting" | "there" | "missing" | "deleted";
 /** What one camera has of a report. Addresses are signed for this sign-in and may change. */
-export interface Take { camera: string; name: string; state: TakeState; photos: string[]; video?: string; bytes: number }
+export interface Take { camera: string; name: string; state: TakeState; photos: string[]; video?: string; bytes: number; /** there was a video, deleted because its sound could not be taken out */ lost?: "sound" }
 export interface Report {
   id: string;
   what: "motion" | "door" | "window";
@@ -32,7 +32,7 @@ export interface Camera {
 export interface Export { id: string; state: "running" | "ready" | "failed"; name: string; bytes: number; at: string; url?: string; /** how many parts of the time have no video */ gaps?: number; problem?: Problem }
 /** Why no recording comes right now: the camera or the recorder does not answer, the disk is full, there is no way to take the sound out, an update has changed something, the folder for media can't be used */
 export type Problem = "offline" | "recorder" | "full" | "slow" | "sound" | "changed" | "nothing" | "place";
-/** One way to keep recordings, and the disk in two years with it. `full`: from then on there is no space for new videos */
+/** One way to keep recordings, and the disk in two years with it. `takes`: the bytes they need then. `full`: from then on there is no space for new videos */
 export interface Outlook { months: number; takes: number; free: number; full?: string }
 export interface Cameras {
   cameras: Camera[];
@@ -56,3 +56,5 @@ export interface Cameras {
     exports: Export[];
   };
 }
+/** What the settings show, `tars/camera/space`. `lost`: names of cameras whose latest video was deleted because of its sound */
+export type Space = NonNullable<Cameras["keep"]> & { lost: string[] };

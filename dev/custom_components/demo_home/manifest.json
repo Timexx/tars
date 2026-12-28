@@ -6,7 +6,7 @@
   "config_flow": true,
   "dependencies": ["auth", "frontend", "notify", "person"],
   "integration_type": "hub",
-  "iot_class": "calculated",
+  "iot_class": "local_push",
   "requirements": [],
   "single_config_entry": true
 }

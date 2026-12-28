@@ -68,6 +68,8 @@ def report_view(hass: HomeAssistant, connection: Connection, report: Json) -> Js
         }
         if take["video"]:
             shown["video"] = sign(video_path(report["id"], take["camera"], take["video"]))
+        elif take["lost"] and take["state"] in ("there", "missing"):
+            shown["lost"] = take["lost"]
         takes.append(shown)
     view = {key: report[key] for key in ("id", "what", "place", "why")} | {"at": _iso(report["at"]), "takes": takes}
     if report["room"]:
@@ -265,8 +267,8 @@ async def ws_older(camera: Camera, connection: Connection, msg: Json) -> Json:
 
 @command("space", {}, keeps=True)
 async def ws_space(camera: Camera, connection: Connection, msg: Json) -> Json:
-    """For the settings: what is used, what is free, and how it goes on."""
-    return _keep_view(camera.hass, connection, camera)
+    """For the settings: what is used, what is free, how it goes on, and which cameras lose their videos."""
+    return _keep_view(camera.hass, connection, camera) | {"lost": camera.losing}
 
 
 @command(

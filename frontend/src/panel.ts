@@ -2,6 +2,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { navigate } from "./app";
 import { pair } from "./core/bridge";
+import type { Space } from "./core/camera";
 import type { Lang } from "./core/model";
 import { tendBar, type Bar } from "./core/sidebar";
 import { Sync, type Connection, type News } from "./core/sync";
@@ -82,6 +83,7 @@ export class TarsPanel extends LitElement {
     },
     // the address carries a key of Home Assistant that changes every few minutes, so it is read anew each time
     picture: (entity) => this.hass?.states?.[entity]?.attributes.entity_picture,
+    space: async () => { await this.sync!.settled(); return this.hass!.connection.sendMessagePromise<Space>({ type: "tars/camera/space" }); },
     older: async (months) => (await this.hass!.connection.sendMessagePromise<{ count: number }>({ type: "tars/camera/older", months })).count,
     tryCameras: async () => {
       if (!(await this.sync!.settled())) throw new Error("not saved");

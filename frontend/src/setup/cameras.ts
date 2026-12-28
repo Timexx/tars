@@ -4,8 +4,11 @@ import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { missing, nameOf, type Device, type Inventory, type Settings } from "../core/model";
 import { Follow } from "../core/follow";
 import type { Store } from "../core/store";
+import type { Space } from "../core/camera";
 import { say, type Say } from "../core/texts";
 import { icon, roomIcon, type IconName } from "../ui/icons";
+import "../ui/keep";
+import { MONTHS } from "../ui/keep";
 import { bloom, haptic, motion } from "../ui/motion";
 import { style } from "../ui/style";
 import type { Actions } from "./page";
@@ -14,8 +17,11 @@ import type { Actions } from "./page";
 const PICTURE_EVERY = 10_000;
 /** as many as the settings take */
 const MOST = 50;
-const MONTHS = [0, 1, 3, 6, 12] as const;
 type Months = (typeof MONTHS)[number];
+/** after a test recording: the video is there after about half a minute, and only then shows whether it could be kept */
+const AFTER_TRIAL = [30_000, 60_000];
+/** before TARS runs with cameras nothing is known about the disk, and the time can be chosen all the same */
+const UNKNOWN: Space = { months: 0, space: { takes: 0, bytes: 0, free: 0, total: 0, low: false }, outlook: { week: 0, size: 0, rough: true, steps: [] }, exports: [], lost: [] };
 
 /** What can start a recording, and the watch over the house: one list, asked in both places. */
 export function sensorChips(inv: Inventory, s: Settings, flip: (id: string) => void) {
@@ -24,28 +30,29 @@ export function sensorChips(inv: Inventory, s: Settings, flip: (id: string) => v
 }
 
 export class TarsCameras extends LitElement {
-  static properties = { store: { attribute: false }, act: { attribute: false }, _tick: { state: true }, _older: { state: true }, _tried: { state: true } };
+  static properties = { store: { attribute: false }, act: { attribute: false }, _tick: { state: true }, _space: { state: true }, _tried: { state: true } };
   store!: Store;
   act!: Actions;
   /** counts up so that the pictures are fetched anew */
   private _tick = 0;
-  /** a shorter time was chosen that would delete something: asked first */
-  private _older?: { months: Months; count: number };
+  /** the disk, and which cameras lose their videos. Missing until TARS is running with cameras. */
+  private _space?: Space;
   private _tried: "" | "busy" | "done" | "failed" = "";
-  private asked = 0;
   /** pictures that did not come, by their address */
   private broken = new Set<string>();
   private seen = true;
   private watcher?: IntersectionObserver;
   private timer?: ReturnType<typeof setInterval>;
+  private later: ReturnType<typeof setTimeout>[] = [];
   protected follow = new Follow(this, () => this.store, () => this.requestUpdate());
 
   connectedCallback() {
     super.connectedCallback();
+    void this.look();
     this.timer = setInterval(() => { if (this.seen && document.visibilityState === "visible") this._tick++; }, PICTURE_EVERY);
     if (typeof IntersectionObserver === "function") (this.watcher = new IntersectionObserver((entries) => (this.seen = entries.some((e) => e.isIntersecting)))).observe(this);
   }
-  disconnectedCallback() { super.disconnectedCallback(); clearInterval(this.timer); this.watcher?.disconnect(); }
+  disconnectedCallback() { super.disconnectedCallback(); clearInterval(this.timer); this.later.forEach(clearTimeout); this.watcher?.disconnect(); }
 
   private get s() { return this.store.s; }
   private get t(): Say { return say(this.s.language); }
@@ -135,9 +142,11 @@ export class TarsCameras extends LitElement {
       ${o.empty ? html`<p class="hint ${never ? "" : "calm"}">${icon(never ? "alert" : "person")}<span>${never || t("cameras.empty.phoneless")}</span></p>` : nothing}`, "when");
   }
   private sound() {
-    const t = this.t, on = this.o.sound;
+    const t = this.t, on = this.o.sound, lost = this._space?.lost ?? [];
     return html`<div class="stack sound">${this.toggle(on, t("cameras.sound"), t("cameras.sound.sub"), on ? "sound" : "mute", () => this.store.change((x) => (x.options.camera.sound = !x.options.camera.sound)))}
-      ${on ? html`<p class="hint calm in" role="status">${icon("alert")}<span>${t("cameras.sound.hint")}</span></p>` : nothing}</div>`;
+      ${on ? html`<p class="hint calm in" role="status">${icon("alert")}<span>${t("cameras.sound.hint")}</span></p>`
+        : lost.length ? html`<p class="hint in" role="status">${icon("alert")}<span>${t(lost.length === 1 ? "cameras.sound.losing" : "cameras.sound.losing.n", lost.join(", "))}</span></p>`
+          : html`<p class="hint calm">${icon("info")}<span>${t("cameras.sound.lost")}</span></p>`}</div>`;
   }
   private who() {
     const t = this.t, people = this.store.inv.people, chosen = this.o.people;
@@ -145,34 +154,23 @@ export class TarsCameras extends LitElement {
       ${people.length ? html`<div class="chips">${people.map((p) => html`<button class="chip" aria-pressed=${chosen.includes(p.id)} @click=${() => this.store.change((s) => { const list = s.options.camera.people; s.options.camera.people = list.includes(p.id) ? list.filter((x) => x !== p.id) : [...list, p.id]; })}>${icon("person", 16)}${p.name}</button>`)}</div><p class="note">${t("cameras.who.sub")}</p>` : html`<p class="note">${t("cameras.who.none")}</p>`}`, "who");
   }
 
-  /** A shorter time deletes: the person hears how much first. */
-  private async keep(months: Months) {
-    const now = this.o.months, asked = ++this.asked;
-    this._older = undefined;
-    if (months === now) return;
-    if (months && (!now || months < now) && this.act.older) {
-      let count: number;
-      try { count = await this.act.older(months); } catch { if (asked === this.asked) this.told(this.t("cameras.older.failed")); return; }
-      if (asked !== this.asked) return; // something else was chosen in the meantime
-      if (count > 0) { this._older = { months, count }; return; }
-    }
-    this.store.change((s) => (s.options.camera.months = months));
+  /** only a TARS that is running and knows these settings films, has a disk to speak of and can be tried out */
+  private get runs() { return this.store.place.done && this.s.features.camera && this.o.cameras.length > 0; }
+  private async look() {
+    if (!this.store || !this.act?.space || !this.runs) return;
+    try { this._space = await this.act.space(); } catch { /* it is just starting: then without the disk */ }
   }
   private kept() {
-    const t = this.t, months = this.o.months, ask = this._older;
-    return this.section(t("cameras.keep"), html`<div class="seg months" role="radiogroup" aria-label=${t("cameras.keep")}>${MONTHS.map((m) => html`<button role="radio" aria-checked=${m === months} @click=${() => void this.keep(m)}>${m || t("cameras.keep.always")}</button>`)}</div>
-      ${ask ? html`<div class="card ask" role="alertdialog" aria-label=${t("cameras.keep")}><p>${ask.count === 1 ? t("cameras.older.1") : t("cameras.older", ask.count)}</p><div class="two">
-          <button class="btn small" @click=${() => (this._older = undefined)}>${t("cameras.older.no")}</button>
-          <button class="btn small yes" @click=${() => { this._older = undefined; this.store.change((s) => (s.options.camera.months = ask.months)); }}>${t("cameras.older.yes")}</button></div></div>`
-        : html`<p class="note">${!months ? t("cameras.keep.never") : months === 1 ? t("cameras.keep.sub.1") : t("cameras.keep.sub", months)}</p>`}`, "keep");
+    const months = this.o.months, keep = { ...(this._space ?? UNKNOWN), months };
+    return html`<section class="keep"><tars-keep .keep=${keep} .lang=${this.store.s.language} .older=${async (m: number) => (this.runs && this.act.older ? this.act.older(m) : 0)}
+      .choose=${(m: number) => this.store.change((s) => (s.options.camera.months = m as Months))}></tars-keep></section>`;
   }
   private async tries() {
     this._tried = "busy";
-    try { await this.act.tryCameras!(); this._tried = "done"; haptic(this, "success"); } catch { this._tried = "failed"; haptic(this, "failure"); }
+    try { await this.act.tryCameras!(); this._tried = "done"; haptic(this, "success"); this.later = AFTER_TRIAL.map((ms) => setTimeout(() => void this.look(), ms)); } catch { this._tried = "failed"; haptic(this, "failure"); }
   }
   private trial(): TemplateResult | typeof nothing {
-    // only a TARS that is running and knows these settings can film
-    if (!this.act.tryCameras || !this.store.place.done || !this.s.features.camera || !this.o.cameras.length) return nothing;
+    if (!this.act.tryCameras || !this.runs) return nothing;
     const t = this.t, state = this._tried;
     return html`<div class="stack trial"><button class="btn" ?disabled=${state === "busy"} @click=${() => void this.tries()}>${state === "busy" ? html`<i class="spin"></i>` : icon("camera")}${t("cameras.try")}</button>
       <p class="note" role="status">${t(state === "done" ? "cameras.try.done" : state === "failed" ? "cameras.try.failed" : "cameras.try.sub")}</p></div>`;
@@ -196,8 +194,6 @@ export class TarsCameras extends LitElement {
     .stack .note { padding: 0 2px; } .chips + .note { margin-top: 2px; }
     .guard { justify-self: start; min-height: 44px; }
     .hint.in { animation: come .45s var(--out); }
-    .seg.months button { padding-inline: 2px; }
-    .ask { display: grid; gap: 12px; background: var(--amber-bg); animation: come .45s var(--out); } .two { display: flex; flex-wrap: wrap; gap: 8px; } .two .btn { flex: 1 1 130px; min-height: 44px; border-radius: 22px; } .two .yes { background: var(--text); color: var(--ink); }
     @container (min-width: 600px) { .list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       /* one camera alone lies down and takes the whole width */
       .list.n1 { grid-template-columns: minmax(0, 1fr); } .n1 .cam { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; padding: 0; column-gap: 0; } .n1 .view { grid-row: 1 / span 2; align-self: stretch; aspect-ratio: auto; min-height: 220px; } .n1 .cam > .r { align-self: start; margin-top: 12px; } .n1 .moves { grid-column: 2; align-self: start; padding-bottom: 14px; } }

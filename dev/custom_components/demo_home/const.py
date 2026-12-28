@@ -11,6 +11,7 @@ CONF_URL = "url"
 
 PLATFORMS = [
     "binary_sensor",
+    "camera",
     "climate",
     "cover",
     "device_tracker",

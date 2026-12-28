@@ -21,7 +21,8 @@ In the settings it is the feature `camera`, people call it **Cameras** / **Kamer
    movement, never the one about danger.
 2. **What has been seen stays.** A line with place and time is never deleted by itself. Deleting takes photo and video only.
 3. **Who may see it** is decided on the server for every single request, see below. Everybody else does not even learn that there are cameras in TARS.
-4. **No sound** unless somebody has switched it on. TARS takes it out before a video is kept. If it can't, there is no video.
+4. **No sound** unless somebody has switched it on. TARS takes it out before a video is kept. If it can't, the video is deleted and photos stay. The settings always say so below the
+   switch, and warn with the name of the camera once it has happened. The report says why it has no video (`lost`).
 5. **Not in the room of a guest.** While a visit lasts, its cameras neither film nor show a live picture in TARS, and its sensors start nothing.
 6. **An empty battery helps nobody.** A camera with a battery or one that sends its picture through a cloud is only started when something happens.
 7. **Nothing of a maker is needed.** What only one brand can do is an extra. If it breaks with an update, TARS films by itself.
@@ -247,7 +248,7 @@ Whatever a recorder raises becomes `NotThere("recorder")` or `Nothing`. An integ
 | `tars/camera/delete` `{ids}` * | photos and videos |
 | `tars/camera/older` `{months}` * | how many recordings a setting would delete |
 | `tars/camera/export` `{ids?}` or `{camera, since, until}` * | reports, or a video in one piece from a recorder, an hour at most |
-| `tars/camera/space` * | used, free and the outlook, for the settings |
+| `tars/camera/space` * | used, free and the outlook, for the settings. `lost`: names of cameras whose latest video was deleted because of its sound |
 | `tars/camera/test` * | a test report |
 
 Times are seconds since 1970 going in, ISO going out. The action `tars.record` takes `place` and, if not all, `camera`.

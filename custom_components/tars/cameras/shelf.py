@@ -19,7 +19,7 @@ FOLDER: Final = ".tars"
 # what the folder is called once TARS is removed, so that somebody finds it
 LEFT: Final = "TARS recordings"
 EXPORTS: Final = "export"
-# half written, renamed when it is whole
+# half written, renamed when it is whole. Home Assistant and av add endings of their own, and sound may still be in it.
 PART: Final = ".part"
 RECORDINGS: Final = (".jpg", ".mp4")
 EXPORT_ID: Final = re.compile(r"[0-9A-Za-z_-]{1,64}")
@@ -69,10 +69,10 @@ class Shelf:
                         for file in files:
                             # an export does not outlive the run that made it
                             if not file.is_dir(follow_symlinks=False) and (
-                                entry.name == EXPORTS or file.name.endswith(PART)
+                                entry.name == EXPORTS or PART in file.name
                             ):
                                 os.unlink(file.path)
-                elif entry.name.endswith(PART):
+                elif PART in entry.name:
                     os.unlink(entry.path)
 
     # ------------------------------------------------------------------ where what is
