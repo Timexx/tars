@@ -3,11 +3,13 @@
 import { LitElement, css, html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
+import type { Cameras } from "../core/camera";
 import { Hand, type Call } from "../core/hand";
 import { deviceOf, hotOf, lampsOf, type Home, type HomeMessage, type HomeRoom, type ModeName } from "../core/home";
 import { lampNow, roomNow, type States } from "../core/live";
 import { say, type Key } from "../core/texts";
 import type { Visits } from "../guest/types";
+import type { Listen } from "../ui/live";
 import { icon, type IconName } from "../ui/icons";
 import { Glide, Lasting, colour, glow, grain, haptic, motion, move } from "../ui/motion";
 import "../ui/sheet";
@@ -18,6 +20,7 @@ import type { Ctx } from "./ctx";
 import { degrees, deviceSub } from "./device";
 import { dismiss, messageCard, messageStyle } from "./messages";
 import "./overview";
+import "./reports";
 import { dated, hourOf, liveIn } from "../core/clock";
 import { began, hm, isLit, lightOff, percent, switchRooms } from "./parts";
 import "./room";
@@ -25,6 +28,8 @@ import "./rooms";
 import "./tech";
 import { listOf, weekdayOf, type At } from "./visits";
 
+/** "camera" and "camera/<report>": the dialog of the cameras, over whatever page one was on */
+const isCamera = (path: string) => path === "camera" || path.startsWith("camera/");
 const TABS = ["", "rooms", "climate", "tech"] as const;
 const TAB: Record<(typeof TABS)[number], Key> = { "": "home.tab.start", rooms: "home.tab.rooms", climate: "home.tab.climate", tech: "home.tab.tech" };
 const MODE: Record<ModeName | "normal", IconName> = { normal: "home", holiday: "holiday", away: "away", guests: "guests", party: "party" };
@@ -35,13 +40,21 @@ const AWAKE = 40_000;
 const SKY: Record<string, [string, string]> = { early: ["#5d4a78", "#3d4a78"], waking: ["#b0705a", "#6a5a8c"], active: ["#a87c52", "#56749a"], day: ["#58789f", "#4b8791"], evening: ["#a8602f", "#7d4560"], winddown: ["#8a4a34", "#4a3870"], night: ["#33406f", "#262f58"] };
 
 export class TarsHome extends LitElement {
-  static properties = { home: { attribute: false }, states: { attribute: false }, visits: { attribute: false }, path: {}, wide: { state: true }, _sheet: { state: true }, _away: { state: true }, _leave: { state: true }, _told: { state: true }, _now: { state: true } };
+  static properties = { home: { attribute: false }, states: { attribute: false }, visits: { attribute: false }, cameras: { attribute: false }, path: {}, wide: { state: true }, _sheet: { state: true }, _away: { state: true }, _leave: { state: true }, _told: { state: true }, _now: { state: true } };
   home!: Home;
   states: States = {};
   /** only for those who may invite */
   visits?: Visits;
-  /** "" · "rooms" · "climate" · "tech" · "room/<id>" */
+  /** undefined: not known yet. null: there are none, or somebody may not see them */
+  cameras?: Cameras | null;
+  listen?: Listen;
+  /** "" · "rooms" · "climate" · "tech" · "room/<id>" · "camera" · "camera/<report>" */
   path = "";
+  /** the page behind the dialog of the cameras, and the camera whose picture was tapped to open it */
+  private under = "";
+  private eye = "";
+  /** the page that was in sight before, if another one has come */
+  private turnedFrom?: string;
   call!: Call;
   ask!: Ctx["ask"];
   settings?: (page?: string) => void;
@@ -101,19 +114,26 @@ export class TarsHome extends LitElement {
   }
   private go(path: string, from?: Element) {
     if (path === this.path) return;
-    this.from = from?.getBoundingClientRect() ?? this.from;
-    this.at.set(this.path, this.scroller()?.scrollTop ?? 0);
+    if (!isCamera(path)) this.from = from?.getBoundingClientRect() ?? this.from;
+    this.at.set(this.page, this.scroller()?.scrollTop ?? 0);
     this.dispatchEvent(new CustomEvent<string>("go", { detail: path }));
   }
   private scroller() { return this.renderRoot.querySelector<HTMLElement>(this.wide ? ".right" : ".page"); }
   willUpdate(changed: Map<string, unknown>) {
     if (changed.has("home")) liveIn(this.home.zone);
     if (changed.has("path")) {
-      const was = changed.get("path") as string | undefined, at = (p: string) => (TABS as readonly string[]).indexOf(p);
-      // the tabs lie beside each other, a room lies behind the card that leads to it
-      this.way = was === undefined ? "" : at(was) >= 0 && at(this.path) >= 0 ? (at(this.path) > at(was) ? "ahead" : "behind") : at(was) >= 0 ? "in" : "out";
-      this.pill = this.renderRoot.querySelector(".tabs [aria-selected=true] i")?.getBoundingClientRect();
-      if (at(this.path) >= 0) this.tab = this.path as typeof this.tab;
+      const last = changed.get("path") as string | undefined, at = (p: string) => (TABS as readonly string[]).indexOf(p);
+      this._away = false;
+      // the dialog of the cameras lies over a page: that one stays
+      if (isCamera(this.path)) { if (last !== undefined && !isCamera(last)) this.under = last; this._sheet = undefined; } else this.eye = "";
+      const was = last !== undefined && isCamera(last) ? this.under : last, page = this.page;
+      this.turnedFrom = was === page ? undefined : was;
+      if (was !== page) {
+        // the tabs lie beside each other, a room lies behind the card that leads to it
+        this.way = was === undefined ? "" : at(was) >= 0 && at(page) >= 0 ? (at(page) > at(was) ? "ahead" : "behind") : at(was) >= 0 ? "in" : "out";
+        this.pill = this.renderRoot.querySelector(".tabs [aria-selected=true] i")?.getBoundingClientRect();
+        if (at(page) >= 0) this.tab = page as typeof this.tab;
+      }
     }
     this.glide.expect(this._sheet?.is === "messages" ? this.home.messages.map((m) => `msg:${m.id}`) : []);
   }
@@ -121,14 +141,19 @@ export class TarsHome extends LitElement {
     const pill = this.renderRoot.querySelector<HTMLElement>(".tabs [aria-selected=true] i"), now = pill?.getBoundingClientRect(), old = this.pill;
     this.pill = undefined;
     if (pill && now && old && Math.abs(old.left - now.left) > 1) move(pill, [{ left: `${old.left - now.left}px`, width: `${old.width}px` }, { left: "0", width: `${now.width}px` }], { duration: 460 });
-    if (!changed.has("path") || changed.get("path") === undefined) return;
+    // somebody may not see the cameras, or there are none: the address leads nowhere
+    if (this.cameras === null && isCamera(this.path)) this.go("");
+    const was = this.turnedFrom, page = this.page;
+    this.turnedFrom = undefined;
+    if (!changed.has("path") || was === undefined) return;
     // forward begins at the top, back is where one left off. Between the tabs of a phone the bar stays where it is.
-    const was = changed.get("path") as string, tabs = (p: string) => (TABS as readonly string[]).includes(p), el = this.scroller();
+    const tabs = (p: string) => (TABS as readonly string[]).includes(p), el = this.scroller();
     if (!el) return;
-    if (tabs(was) && tabs(this.path)) { const bar = this.renderRoot.querySelector<HTMLElement>(".tabs"); if (!this.wide && bar) el.scrollTop = Math.min(el.scrollTop, bar.offsetTop - 8); else el.scrollTop = 0; }
-    else el.scrollTop = tabs(this.path) ? (this.at.get(this.path) ?? 0) : 0;
-    if (!tabs(this.path) || !tabs(was)) this.renderRoot.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+    if (tabs(was) && tabs(page)) { const bar = this.renderRoot.querySelector<HTMLElement>(".tabs"); if (!this.wide && bar) el.scrollTop = Math.min(el.scrollTop, bar.offsetTop - 8); else el.scrollTop = 0; }
+    else el.scrollTop = tabs(page) ? (this.at.get(page) ?? 0) : 0;
+    if (!tabs(page) || !tabs(was)) this.renderRoot.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }
+  private get page() { return isCamera(this.path) ? this.under : this.path; }
 
   // ------------------------------------------------------------------ left
 
@@ -190,6 +215,17 @@ export class TarsHome extends LitElement {
   }
   private leaving = () => { this._away = true; };
   private shut = () => { this._sheet = undefined; this._away = this._leave = false; };
+  /** A camera has no switches: whoever taps it looks. */
+  private show(id: string) {
+    const d = deviceOf(this.home, id), camera = d && this.cameras?.cameras.find((c) => c.id === d.id || c.entity === d.entities.main);
+    if (camera) { this.look(camera.id); return; }
+    this._sheet = { is: "device", id, ...(this._sheet?.is === "air" ? { from: this._sheet.room } : {}) };
+  }
+  private look(camera: string) { this.eye = camera; this.go("camera"); }
+  private cameraDialog(ctx: Ctx) {
+    if (!isCamera(this.path) || !this.cameras) return nothing;
+    return html`<tars-reports .ctx=${ctx} .report=${this.path.slice(7)} .eye=${this.eye} @leaving=${this.leaving} @close=${() => this.go(this.under)}></tars-reports>`;
+  }
   private sheet(ctx: Ctx) {
     const s = this._sheet;
     if (!s) return nothing;
@@ -205,19 +241,19 @@ export class TarsHome extends LitElement {
   render() {
     // the line of a running moment begins when the page first hears of it, not when the room is opened
     for (const m of this.home.moments) if (m.until) began(m);
-    const home = this.home, states = this.hand.over(this.states), t = this.t, room = this.path.startsWith("room/") ? home.rooms.find((r) => r.id === this.path.slice(5)) : undefined;
-    const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => (this._sheet = { is: "device", id, ...(this._sheet?.is === "air" ? { from: this._sheet.room } : {}) }), air: (r) => (this._sheet = { is: "air", room: r, ...(this._sheet?.is === "air" ? { from: this._sheet.room } : {}) }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings, visits: this.visits, host: this.visits ? (at) => (this._sheet = { is: "visits", at }) : undefined };
+    const home = this.home, states = this.hand.over(this.states), t = this.t, page = this.page, room = page.startsWith("room/") ? home.rooms.find((r) => r.id === page.slice(5)) : undefined, dialog = isCamera(this.path) && !!this.cameras;
+    const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => this.show(id), air: (r) => (this._sheet = { is: "air", room: r, ...(this._sheet?.is === "air" ? { from: this._sheet.room } : {}) }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings, visits: this.visits, host: this.visits ? (at) => (this._sheet = { is: "visits", at }) : undefined, cameras: this.cameras, listen: this.listen, look: (camera) => this.look(camera) };
     const lamps = (room ? lampsOf(home, room.id) : home.devices.filter((d) => d.light)).map((d) => lampNow(d, states)).filter((l) => l.on), lit = [...new Set(lamps.flatMap((l) => l.colors))], sky = SKY[home.day?.phase ?? "day"], light = lit.length ? [lit[0], lit[Math.floor(lit.length / 2)] ?? lit[0]] : sky;
     const tabs = TABS.filter((x) => x !== "climate" || home.devices.some((d) => d.kind === "climate" || d.entities.temperature || d.entities.humidity)), told = this._told;
     // the brighter the light in the room, the brighter behind the words
     const bright = lamps.length ? .26 + .34 * (lamps.reduce((a, l) => a + l.level, 0) / lamps.length / 100) : .46, box = this.from && this.renderRoot.querySelector(".right")?.getBoundingClientRect();
     const spot = box ? `--ox:${Math.round(this.from!.left + this.from!.width / 2 - box.left)}px;--oy:${Math.round(this.from!.top + this.from!.height / 2 - Math.max(0, box.top))}px` : "";
     const view = room ? html`<tars-room .ctx=${ctx} .room=${room}></tars-room>` : this.tab === "rooms" ? html`<tars-rooms .ctx=${ctx}></tars-rooms>` : this.tab === "climate" ? html`<tars-climate .ctx=${ctx}></tars-climate>` : this.tab === "tech" ? html`<tars-tech .ctx=${ctx}></tars-tech>` : html`<tars-overview .ctx=${ctx}></tars-overview>`;
-    return html`<div class="page ${room ? "inroom" : ""} ${this._sheet && !this._away ? "recede" : ""}" style="--glow-a:${light[0]};--glow-b:${light[1]};--bright:${bright.toFixed(2)};${spot}" ?inert=${!!this._sheet}>
+    return html`<div class="page ${room ? "inroom" : ""} ${(this._sheet || dialog) && !this._away ? "recede" : ""}" style="--glow-a:${light[0]};--glow-b:${light[1]};--bright:${bright.toFixed(2)};${spot}" ?inert=${!!this._sheet || dialog}>
         <aside class="left"><div class="glow" aria-hidden="true"></div>${this.top(ctx, room)}${keyed(room?.id ?? "", room ? this.roomLead(ctx, room) : this.statement(ctx))}${room ? nothing : this.next(ctx)}</aside>
         <main class="right" @lift=${(e: CustomEvent<number>) => this.scroller()?.scrollBy({ top: e.detail, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })}>${room ? nothing : html`<nav class="tabs" role="tablist" aria-label=${t("home.tab")}>${tabs.map((x) => html`<button role="tab" aria-selected=${this.tab === x} @click=${() => this.go(x)}><i></i>${t(TAB[x])}</button>`)}</nav>`}
-          ${keyed(room ? this.path : this.tab, html`<div class="view ${this.way}">${view}</div>`)}</main></div>
-      ${this.sheet(ctx)}
+          ${keyed(room ? page : this.tab, html`<div class="view ${this.way}">${view}</div>`)}</main></div>
+      ${this.sheet(ctx)}${this.cameraDialog(ctx)}
       <div class="told" role="status">${told ? html`<p class="${told.back ? "" : "plain"} ${told.going ? "going" : ""}"><span>${told.text}</span>${told.back ? html`<button class="btn small" @click=${() => { void told.back!(); this.hush(); }}>${t("nav.undo")}</button>` : nothing}</p>` : nothing}</div>`;
   }
   static styles = [style, messageStyle, motion, css`

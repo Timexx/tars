@@ -1,18 +1,20 @@
 // <tars-sheet>: comes up from below on a phone, from the right on a wide screen. Closes with the button, a tap beside it,
-// Escape, or by pulling it away. `leaving` is fired when it starts to go, `close` once it is gone.
+// Escape, or by pulling it away. `leaving` is fired when it starts to go, `close` once it is gone. A `wide` one is as high
+// as it can be, and from 1000 px on has a second half on the left, for what goes into the slot "side".
 import { LitElement, css, html, nothing } from "lit";
 import { icon } from "./icons";
 import { still } from "./motion";
 import { style } from "./style";
 
 export class TarsSheet extends LitElement {
-  static properties = { heading: {}, sub: {}, label: {}, back: {}, _out: { state: true } };
+  static properties = { heading: {}, sub: {}, label: {}, back: {}, wide: { type: Boolean, reflect: true }, _out: { state: true } };
   heading = "";
   sub = "";
   /** what the close button says to people who can't see it */
   label = "";
   /** what the button to the page before says. Without it there is none. Fires `back`. */
   back = "";
+  wide = false;
   private _out = false;
   private from?: HTMLElement;
   private keys = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); this.shut(); } };
@@ -34,6 +36,8 @@ export class TarsSheet extends LitElement {
   }
   /** A new page in the same sheet begins at the top, for everybody. */
   top() { const body = this.renderRoot.querySelector<HTMLElement>(".body"); if (body) body.scrollTop = 0; this.renderRoot.querySelector<HTMLElement>(".sheet")?.focus({ preventScroll: true }); }
+  /** What is above grew or shrank by so much: whoever is further down stays where they are. */
+  hold(by: number) { const body = this.renderRoot.querySelector<HTMLElement>(".body"); if (body && body.scrollTop > 0 && by) body.scrollTop += by; }
   /** Pull it away. Only from the head, or when the content is at its beginning. */
   private pull(e: PointerEvent) {
     if (e.pointerType === "mouse" || !e.isPrimary) return;
@@ -54,10 +58,11 @@ export class TarsSheet extends LitElement {
     addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   }
   render() {
+    const content = html`<div class="head">${this.back ? html`<button class="round" aria-label=${this.back} @click=${() => this.dispatchEvent(new Event("back"))}>${icon("back")}</button>` : nothing}<h2>${this.heading}${this.sub ? html`<small>${this.sub}</small>` : nothing}</h2><button class="round" aria-label=${this.label} @click=${this.shut}>${icon("close")}</button></div>
+        <div class="body"><slot></slot></div><slot name="foot"></slot>`;
     return html`<div class="veil ${this._out ? "out" : ""}" @click=${this.shut}></div>
       <div class="sheet ${this._out ? "out" : ""}" role="dialog" aria-modal="true" aria-label=${this.heading} tabindex="-1" @pointerdown=${this.pull}>
-        <div class="head">${this.back ? html`<button class="round" aria-label=${this.back} @click=${() => this.dispatchEvent(new Event("back"))}>${icon("back")}</button>` : nothing}<h2>${this.heading}${this.sub ? html`<small>${this.sub}</small>` : nothing}</h2><button class="round" aria-label=${this.label} @click=${this.shut}>${icon("close")}</button></div>
-        <div class="body"><slot></slot></div><slot name="foot"></slot></div>`;
+        ${this.wide ? html`<div class="side"><slot name="side"></slot></div><div class="column">${content}</div>` : content}</div>`;
   }
   static styles = [style, css`
     :host { position: fixed; inset: 0; z-index: 30; display: block; }
@@ -69,6 +74,15 @@ export class TarsSheet extends LitElement {
     @media (min-width: 900px) {
       .sheet { left: auto; top: 14px; right: 14px; bottom: 14px; width: min(440px, calc(100% - 28px)); max-height: none; border-radius: 28px; animation-name: side; } .sheet::before { display: none; } .sheet.out { transform: translateX(calc(100% + 20px)) !important; } @keyframes side { from { transform: translateX(calc(100% + 20px)); } }
       .head { padding: 24px 18px 16px 26px; } .body { padding: 4px 26px 26px; }
+    }
+    /* the wide one: as high as it can be, so that nothing jumps when what is in it changes */
+    :host([wide]) .sheet { top: calc(12px + env(safe-area-inset-top)); max-height: none; }
+    .column { display: contents; } .side { display: none; }
+    @media (min-width: 900px) { :host([wide]) .sheet { top: 14px; } }
+    @media (min-width: 1000px) {
+      :host([wide]) .sheet { flex-direction: row; width: min(1800px, calc(100% - 56px)); overflow: hidden; }
+      :host([wide]) .side { display: block; flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; background: rgba(0, 0, 0, .18); }
+      :host([wide]) .column { display: flex; flex-direction: column; flex: none; width: 430px; min-height: 0; }
     }
   `];
 }

@@ -9,6 +9,7 @@ import { PHASES, isLamp, suggest, type Device, type Inventory, type Lang, type M
 import { lengthOf, resolve, type Cue } from "../src/core/moment";
 import { say } from "../src/core/texts";
 import { FIRST, rgbOf, type Place, type Rgb, type Tone } from "../src/core/tone";
+import { Eyes, type Wish } from "./cameras";
 import { HOMES, inventory, type HomeId } from "./homes";
 import { Hosts } from "./hosts";
 
@@ -90,8 +91,10 @@ export class World extends EventTarget {
   private runs = new Map<string, Run>();
   private life?: ReturnType<typeof setInterval>;
   private ticks = 0;
+  /** the invented cameras and the server's side of them */
+  readonly eyes: Eyes;
 
-  constructor(readonly id: HomeId, readonly lang: Lang, settings?: Settings) {
+  constructor(readonly id: HomeId, readonly lang: Lang, settings?: Settings, cameras: Wish = "") {
     super();
     this.inv = inventory(id, lang);
     this.settings = settings ?? suggest(this.inv, lang);
@@ -104,8 +107,14 @@ export class World extends EventTarget {
     this.write("zone.home", String(persons.length), { latitude: location.latitude, longitude: location.longitude, radius: 100, passive: false, persons: persons.map((p: any) => `person.${p.id}`), editable: true, icon: "mdi:home", friendly_name: this.inv.name });
     this.home = this.firstHome();
     for (const [mode, m] of Object.entries(this.home.modes)) this.write(m.entity, m.on ? "on" : "off", { friendly_name: `TARS ${mode}` });
+    this.eyes = new Eyes(cameras, lang, this.inv, {
+      home: () => this.home, states: () => this.draft, write: (id, state, attributes) => this.write(id, state, attributes),
+      changed: () => this.publish(),
+      quiet: () => { if (this.home.guard) this.tell({ guard: { ...this.home.guard, seen: [] } }); this.guardSays(); },
+    });
     this.clockwork();
     this.refresh();
+    this.eyes.refresh();
     this.states = Object.freeze({ ...this.draft });
     this.dirty = false;
   }
@@ -116,6 +125,7 @@ export class World extends EventTarget {
 
   private mainOf(id: string) {
     const d = this.inv.devices.find((x) => x.id === id)!;
+    if ((d.kind as string) === "camera") return `camera.${id}`;
     if (d.kind === "plug") return `switch.${id}`;
     if (d.kind === "motion" || d.kind === "presence" || d.kind === "contact") return `binary_sensor.${id}`;
     if (d.kind === "air") return `sensor.${id}_temperature`;
@@ -131,6 +141,8 @@ export class World extends EventTarget {
   }
 
   private create(d: Device) {
+    // cameras are written by what plays them
+    if ((d.kind as string) === "camera") return;
     const raw = HOMES[this.id].devices.find((x: any) => x.id === d.id), s = raw.state ?? {}, main = this.mainOf(d.id), friendly_name = d.name;
     if (d.kind === "light") {
       const can = d.can ?? "dim", hue = !!d.hue, strip = can === "gradient", effects = hue && can === "color" && /lamp/.test(d.id) ? EFFECTS : !hue && d.id.endsWith("floor_lamp") ? EFFECTS : [];
@@ -184,7 +196,8 @@ export class World extends EventTarget {
   }
   private publish() {
     this.refresh();
-    if (!this.dirty) return;
+    const seen = this.eyes.refresh();
+    if (!this.dirty && !seen) return;
     this.dirty = false;
     this.states = Object.freeze({ ...this.draft });
     this.dispatchEvent(new Event("change"));
@@ -291,6 +304,7 @@ export class World extends EventTarget {
   }
   /** Something moved while nobody is there. */
   private sight(id: string) {
+    if (this.home.guard?.state === "watching" || !this.home.guard) this.eyes.moves(id);
     const g = this.home.guard, d = this.home.devices.find((x) => x.id === id), at = new Date().toISOString();
     if (!g || g.state !== "watching" || !d || !this.settings.options.guard.sensors.includes(id) || g.seen.length > 5) return;
     this.tell({ guard: { ...g, seen: [{ id: `seen_${id}_${at}`, device: id, name: d.name, room: d.room, at, until: at }, ...g.seen] } });
@@ -576,6 +590,17 @@ export class World extends EventTarget {
     if (rest.length) void this.call("homeassistant", on ? "turn_on" : "turn_off", on && light ? { brightness_pct: light.level, color_temp_kelvin: light.kelvin } : {}, rest);
   }
 
+  /** Everybody is out and TARS is watching already, for looking at it without waiting. */
+  away() {
+    const mode = this.home.modes.away;
+    if (mode) { this.tell({ modes: { ...this.home.modes, away: { ...mode, on: true } } }); this.write(mode.entity, "on", this.draft[mode.entity]!.attributes); }
+    this.leave(true);
+    if (this.home.guard) this.tell({ guard: { ...this.home.guard, state: "watching", since: new Date(Date.now() - 25 * 60_000).toISOString() } });
+    this.publish();
+  }
+  /** What is listened to over the connection */
+  readonly listen = <T,>(callback: (event: T) => void, message: { type: string; [key: string]: unknown }) => this.eyes.listen(callback, message);
+
   // ------------------------------------------------------------------ what can be asked
 
   /** The questions of the interface over the signed-in connection */
@@ -587,6 +612,7 @@ export class World extends EventTarget {
   /** Who is staying here, for those who may invite. */
   readonly hosts: Hosts;
   private answer(m: Data): unknown {
+    if (typeof m.type === "string" && /^(tars\/camera|camera)\//.test(m.type)) return this.eyes.ask(m);
     if (typeof m.type === "string" && m.type.startsWith("tars/guests/")) return this.hosts.ask(m as { type: string });
     if (m.type === "tars/home/moment") { this.moment(m); return null; }
     if (m.type === "tars/home/tones") {
@@ -610,6 +636,8 @@ export class World extends EventTarget {
     if (m.type === "tars/home/guard") {
       if (!this.home.guard) throw new Error("There is no such thing right now");
       this.tell({ guard: { ...this.home.guard, ...(m.do === "good" ? { state: "waiting", since: new Date().toISOString() } : {}), seen: [] } }); this.guardSays();
+      // "All good" and "Empty the list" tick off everything the cameras reported, too
+      if (this.eyes.now?.openCount) this.eyes.ask({ type: "tars/camera/done", on: true });
       return null;
     }
     if (m.type === "tars/home/dismiss") {
@@ -687,6 +715,7 @@ export class World extends EventTarget {
   }
   stop() {
     clearInterval(this.life); this.life = undefined;
+    this.eyes.stop();
     for (const run of this.runs.values()) { run.coming.forEach((all) => all.forEach(clearTimeout)); clearTimeout(run.end); }
     this.runs.clear();
   }

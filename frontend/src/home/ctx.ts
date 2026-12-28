@@ -1,9 +1,11 @@
+import type { Cameras } from "../core/camera";
 import type { Hand } from "../core/hand";
 import type { Home } from "../core/home";
 import type { States } from "../core/live";
 import type { Lang } from "../core/model";
 import type { Say } from "../core/texts";
 import type { Visits } from "../guest/types";
+import type { Listen } from "../ui/live";
 
 /** Everything a part of the page needs. A new one arrives whenever something changed, so parts only draw. */
 export interface Ctx {
@@ -29,4 +31,10 @@ export interface Ctx {
   host?: (at: { visit?: string; room?: string }) => void;
   /** opens the settings. Missing for people who may not change them. */
   settings?: (page?: string) => void;
+  /** what may be seen of the cameras. Missing until it is known, null where there are none or somebody may not see them */
+  cameras?: Cameras | null;
+  /** listens to what Home Assistant sends after a question, for the live picture */
+  listen?: Listen;
+  /** opens the dialog with the live picture of this camera */
+  look?: (camera: string) => void;
 }
