@@ -76,6 +76,38 @@ jeder Knopf ist groß genug für den Daumen. Auf Deutsch und Englisch, am Handy,
 
 Alle, die sich bei eurem Home Assistant anmelden, können sie benutzen. Ändern, wie TARS arbeitet, können nur Admins.
 
+## Ein Bild, das mit eurem Zuhause lebt
+
+Du kommst heim, machst Licht, und auf dem Tablet im Flur geht auch in einer kleinen Hütte ein Fenster an. Sucht euch für
+die Startseite ein Bild aus, das zu euch passt. Es gibt neun, von den Bergen bis zur Lichterkette, und keines steht je
+still.
+
+<p align="center">
+  <img src="pictures/de/covers.webp" width="900" alt="Alle neun Titelbilder: Berge, Meer, Wald, Dünen, Nordlicht, Offene Tür, Synapse, Tagesbogen und Lichterkette">
+</p>
+
+Jedes zeigt in Echtzeit, wie es bei euch gerade ist. Geht ein Licht an oder die Sonne unter, geht das Bild mit. Dafür
+müsst ihr nichts tun.
+
+<p align="center">
+  <img src="pictures/de/covers-moments.webp" width="900" alt="Der Wald auf der Startseite zu vier Zeiten: am Nachmittag mit Sonne zwischen den Bäumen, am Abend mit Licht in der Hütte, in der Nacht mit einer Eule vor dem Mond und im Schnee mit einem Pinguin">
+</p>
+
+| Bei euch zu Hause | Im Bild |
+|---|---|
+| **Eine Lampe geht an** | Der Himmel nimmt etwas von ihrer Farbe an. Im Wald geht ein Fenster an, auf der Lichterkette die Birne des Raums. |
+| **Die Sonne geht unter** | Auch dort wird es Abend und dann Nacht. Der Wolf heult, und über dem See tanzt das Nordlicht. |
+| **Abends sind alle Lichter aus** | Das Bild wird dunkler und ruhiger. |
+| **Es schneit, oder bald** | Im Wald steht ein Pinguin mit Schal, bis zu zwei Tage im Voraus. Auf dem Meer treiben Eisberge vorbei. |
+| **Ihr seid verreist** | In der Landschaft steht eine Hütte, und darin ist Licht, sobald bei euch Licht an ist. |
+
+<p align="center">
+  <img src="pictures/de/covers-live.webp" width="760" alt="Ein Raum nach dem anderen bekommt Licht, und auf der Lichterkette leuchtet jeweils die Birne des Raums in derselben Farbe. Dann gehen alle Lichter aus">
+</p>
+
+Admins wählen das Bild in den Einstellungen unter **Titelbild**, und alle im Haus sehen es. Mögt ihr es schlicht, bleibt
+ihr bei „Nur Licht“. Vom Schnee weiß TARS aus dem Wetterbericht in eurem Home Assistant.
+
 ## Das Licht geht aus wie im Kino
 
 Ein Lichtmoment bringt die Lampen eines Raums nacheinander an oder herunter, jede mit ihrem eigenen Licht. Du stellst ihn

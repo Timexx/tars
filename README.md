@@ -80,6 +80,38 @@ large enough for a thumb. In English and German, on the phone, on a tablet and o
 
 Everybody who signs in to your Home Assistant can use it. Only administrators can change how it works.
 
+## A picture that lives with your home
+
+You come home and switch on a light, and on the tablet in the hallway a window lights up in a little hut as well. Choose
+a picture for your home page that suits you. There are nine, from the mountains to the string lights, and none of them
+ever stands still.
+
+<p align="center">
+  <img src="docs/pictures/covers.webp" width="900" alt="All nine cover pictures: mountains, sea, forest, dunes, northern lights, open door, synapse, arc of the day and string lights">
+</p>
+
+Each one shows how things are at home, in real time. When a light goes on or the sun goes down, the picture goes along.
+You don't have to do anything for it.
+
+<p align="center">
+  <img src="docs/pictures/covers-moments.webp" width="900" alt="The forest on the home page at four times: in the afternoon with sun between the trees, in the evening with light in the hut, at night with an owl in front of the moon, and in the snow with a penguin">
+</p>
+
+| At your home | In the picture |
+|---|---|
+| **A lamp goes on** | The sky takes on some of its colour. In the forest a window lights up, on the string lights the bulb of that room. |
+| **The sun goes down** | It becomes evening there too, then night. The wolf howls, and the northern lights dance over the lake. |
+| **In the evening all lights are off** | The picture gets darker and calmer. |
+| **It snows, or will soon** | A penguin with a scarf stands in the forest, up to two days ahead. On the sea, icebergs drift by. |
+| **You are away** | A hut stands in the landscape, and there is light in it whenever there is light at your home. |
+
+<p align="center">
+  <img src="docs/pictures/covers-live.webp" width="760" alt="Rooms get light one after the other, and on the string lights the bulb of each room begins to glow in the same colour. Then all lights go off">
+</p>
+
+An administrator chooses the picture in the settings under **Cover picture**, and everybody at home sees it. If you
+prefer it plain, stay with your light alone. For the snow, TARS reads the weather report in your Home Assistant.
+
 ## The light goes down like in a cinema
 
 A light moment brings the lamps of a room on or down one group after the other, each with its own light. You put it

@@ -23,6 +23,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import math
 import os
 import shutil
 import signal
@@ -55,7 +56,7 @@ HOST = "home.example.test"
 EVENING = 19
 LARGEST = 400_000
 # the one that moves
-LARGEST_FILM, FRAMES = 1_500_000, 10
+LARGEST_FILM, FRAMES, LIVE = 1_500_000, 10, 7
 WORDS = {
     "en": {
         "browser": "en-GB", "corner": "Sofa corner", "bathroom": "Bathroom",
@@ -64,6 +65,16 @@ WORDS = {
         "home": ("Your home", "Everything on one page"), "guest": ("Guest access", "Only their own room"),
         "code": ("You show the code", "Name the guest, choose the room, done"),
         "scan": ("Your guest scans it", "No app, no account"),
+        "covers": {
+            "mountains": ("Mountains", "Freedom"), "sea": ("Sea", "Feeling safe"), "forest": ("Forest", "Cosy"),
+            "dunes": ("Dunes", "Wanderlust"), "aurora": ("Northern lights", "Wonder"), "door": ("Open door", "Coming home"),
+            "flow": ("Synapse", "Awake"), "arc": ("Arc of the day", "Confident"), "lights": ("String lights", "Summer evening"),
+        },
+        "moments": [
+            ("In the afternoon", "Sun between the trees"), ("In the evening", "Lights on, the hut glows"),
+            ("At night", "All lights off, the owl is awake"), ("When it snows", "The penguin comes to visit"),
+        ],
+        "live": ("Every bulb is a room", "A light goes on, and its bulb glows in the same colour"),
     },
     "de": {
         "browser": "de-DE", "corner": "Sofaecke", "bathroom": "Bad",
@@ -72,6 +83,16 @@ WORDS = {
         "home": ("Euer Zuhause", "Alles auf einer Seite"), "guest": ("Gästezugang", "Nur das eigene Zimmer"),
         "code": ("Ihr zeigt den Code", "Gast eintragen, Zimmer wählen, fertig"),
         "scan": ("Euer Gast scannt ihn", "Ohne App, ohne Konto"),
+        "covers": {
+            "mountains": ("Berge", "Freiheit"), "sea": ("Meer", "Geborgenheit"), "forest": ("Wald", "Gemütlich"),
+            "dunes": ("Dünen", "Fernweh"), "aurora": ("Nordlicht", "Staunen"), "door": ("Offene Tür", "Heimkommen"),
+            "flow": ("Synapse", "Hellwach"), "arc": ("Tagesbogen", "Zuversicht"), "lights": ("Lichterkette", "Sommerabend"),
+        },
+        "moments": [
+            ("Am Nachmittag", "Sonne zwischen den Bäumen"), ("Am Abend", "Licht an, die Hütte leuchtet"),
+            ("In der Nacht", "Licht aus, die Eule ist wach"), ("Wenn es schneit", "Der Pinguin kommt zu Besuch"),
+        ],
+        "live": ("Jede Birne ist ein Raum", "Geht dort Licht an, leuchtet sie in derselben Farbe"),
     },
 }  # fmt: skip
 IPHONE = (
@@ -521,7 +542,7 @@ async def shot(tab: Tab, clip: dict | None = None):
     """What the tab shows now, or a part of it."""
     from PIL import Image
 
-    taken = await tab.send("Page.captureScreenshot", format="png", **({"clip": clip | {"scale": 1}} if clip else {}))
+    taken = await tab.send("Page.captureScreenshot", format="png", **({"clip": {"scale": 1} | clip} if clip else {}))
     return Image.open(io.BytesIO(base64.b64decode(taken["data"])))
 
 
@@ -719,6 +740,221 @@ async def shared_picture(chrome: Chrome, home: Home, wide, guest, clock: str):
     return await compose(chrome, (width, height), style, body)
 
 
+# --------------------------------------------------------------------------- the cover pictures
+
+
+# which light each one is shown in, so that all of them together show the whole day: when, and with which lamps
+COVERS = {
+    "mountains": ("dark", "warm"), "sea": ("dusk", "warm"), "forest": ("day", "warm"),
+    "dunes": ("dusk", "warm"), "aurora": ("dark", "off"), "door": ("day", "warm"),
+    "flow": ("dark", "colour"), "arc": ("day", "warm"), "lights": ("dusk", "colour"),
+}  # fmt: skip
+LAMPS = {
+    "warm": (["rgb(240 163 94)", "rgb(233 143 74)", "", "rgb(255 191 128)", "", "rgb(255 170 104)"], "#9a5f33", "#83492f"),
+    "colour": (["rgb(240 163 94)", "rgb(224 105 154)", "rgb(255 191 128)", "", "rgb(95 143 224)", "rgb(240 163 94)", "", "rgb(88 184 154)"], "#8f5636", "#7a3f52"),
+    "off": ([""] * 6, "#33406f", "#262f58"),
+}  # fmt: skip
+
+
+async def look(home: Home, picture: str) -> None:
+    now = await home.ask("tars/get")
+    now["settings"]["look"] = {"picture": picture, "animals": True}
+    await home.ask("tars/save", settings=now["settings"], revision=now["revision"])
+
+
+async def features(home: Home, **wanted: bool) -> None:
+    now = await home.ask("tars/get")
+    now["settings"]["features"] |= wanted
+    await home.ask("tars/save", settings=now["settings"], revision=now["revision"])
+
+
+async def dark(home: Home) -> None:
+    await home.call("light.turn_off", {"entity_id": "all"})
+    await home.call("switch.turn_off", {"entity_id": "switch.terrace_string_lights"})
+
+
+async def turn_sky(home: Home, hour: int, height: float) -> None:
+    """Another time of the day: what the clock at home says, and how high the sun still stands there, in degrees."""
+    now = datetime.now(UTC)
+    ahead = (hour - now.hour + 11) % 24 - 11
+    home.zone = f"Etc/GMT{-ahead:+d}"
+    north, tilt = math.radians(48), math.radians(-23.44 * math.cos(math.tau * (now.timetuple().tm_yday + 10) / 365))
+    side = (math.sin(math.radians(height)) - math.sin(north) * math.sin(tilt)) / (math.cos(north) * math.cos(tilt))
+    turned = math.degrees(math.acos(max(-1.0, min(1.0, side))))
+    east = (turned - (now.hour + now.minute / 60 - 12) * 15 + 180) % 360 - 180
+    await home.ask("config/core/update", time_zone=home.zone, latitude=48.0, longitude=round(east, 3))
+    await asyncio.sleep(2)
+
+
+async def covers_picture(chrome: Chrome, home: Home):
+    """All of them beside each other, each drawn by the interface itself."""
+    size = (480, 317)
+    tab = await open_panel(chrome, home, "/tars", (1600, 1100), "tars-app")
+    try:
+        looks = [
+            {"picture": name, "sky": sky, "animals": True, "snow": None, "away": False, "rooms": LAMPS[lamps][0], "air": LAMPS[lamps][1:],
+             "way": {"up": sky != "dark", "k": 0.62, "marks": [[0.87, "#ffb067"]]}}
+            for name, (sky, lamps) in COVERS.items()
+        ]  # fmt: skip
+        await tab.js(f"""(() => {{
+          const all = document.createElement('div'); all.id = 'covers';
+          all.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#1b1a18;display:grid;grid-template-columns:repeat(3,{size[0]}px);gap:20px;align-content:start';
+          for (const {{ air, ...look }} of {json.dumps(looks)}) {{
+            const el = document.createElement('tars-scenery'); el.look = look;
+            el.style.cssText = `position:relative;width:{size[0]}px;height:{size[1]}px;background:#1b1a18;--sky-a:${{air[0]}};--sky-b:${{air[1]}}`; all.append(el);
+          }}
+          document.body.append(all); }})()""")
+        # until the whale is up, the wolf looks at the moon, and the waves have found something to think about
+        await asyncio.sleep(5)
+        shown = await shot(tab)
+        across = 2 * (size[0] + 20)
+        tiles = [
+            shown.crop((n % 3 * across, n // 3 * 2 * (size[1] + 20), n % 3 * across + 2 * size[0], n // 3 * 2 * (size[1] + 20) + 2 * size[1]))
+            for n in range(len(COVERS))
+        ]
+    finally:
+        await tab.close()
+    width, edge, gap, below = 1600, 56, 32, 92
+    large = (width - 2 * edge - 2 * gap) // 3
+    high = round(large * size[1] / size[0])
+    style = CALM + """
+      .cover { overflow: hidden; border-radius: 22px; background: #1b1a18; box-shadow: 0 0 0 1.5px #ffffff14, 0 24px 44px -22px #000000b0; } .cover img { width: 100%; }
+      .words b { font-size: 26px; } .words span { margin-top: 2px; font-size: 20px; }"""
+    body = '<div class="field" style="inset:0"></div>' + "".join(
+        f'<div class="at cover" style="left:{edge + n % 3 * (large + gap)}px;top:{edge + n // 3 * (high + below + gap)}px;width:{large}px;height:{high}px">'
+        f'<img src="{data_url(tile)}"></div>'
+        f'<div class="at" style="left:{edge + n % 3 * (large + gap) + 4}px;top:{edge + n // 3 * (high + below + gap) + high + 18}px">{words_of(home.words["covers"][name])}</div>'
+        for n, (name, tile) in enumerate(zip(COVERS, tiles, strict=True))
+    )
+    return await compose(chrome, (width, 2 * edge + 3 * (high + below) + 2 * gap - 14), style, body)
+
+
+async def moment(chrome: Chrome, home: Home):
+    """The large statement on the left, as it looks right now."""
+    tab = await open_panel(chrome, home, "/tars", WIDE, "tars-app")
+    try:
+        await asyncio.sleep(3)
+        return (await shot(tab, await around(tab, ".left"))).convert("RGB")
+    finally:
+        await tab.close()
+
+
+async def moments_picture(chrome: Chrome, home: Home):
+    """One picture at four times. Nothing is staged in the picture itself: only the home, its clock, the sun and the weather are."""
+    await look(home, "forest")
+    shown = []
+    await dark(home)
+    await turn_sky(home, 14, 15)
+    shown.append(await moment(chrome, home))
+    await turn_sky(home, 18, 1)
+    await evening_lamps(home)
+    shown.append(await moment(chrome, home))
+    await turn_sky(home, 23, -30)
+    await dark(home)
+    await asyncio.sleep(3)
+    shown.append(await moment(chrome, home))
+    await home.call("demo_home.set", {"device": "weather", "condition": "snowy"})
+    await turn_sky(home, 15, 12)
+    await light(home, "desk_lamp", 80, color_temp_kelvin=4500)
+    for lamp in ("kitchen_spot_1", "kitchen_spot_2"):
+        await light(home, lamp, 80, color_temp_kelvin=5000)
+    await asyncio.sleep(3)
+    shown.append(await moment(chrome, home))
+    await home.call("demo_home.set", {"device": "weather", "condition": "cloudy"})
+    width, edge, gap = 1600, 56, 32
+    large = (width - 2 * edge - 3 * gap) // 4
+    high = round(large * shown[0].height / shown[0].width)
+    style = CALM + " .page { border-radius: 26px; overflow: hidden; box-shadow: 0 0 0 1.5px #ffffff1f, 0 30px 60px -24px #000000b0; } .page img { width: 100%; } .words b { font-size: 27px; } .words span { font-size: 20px; }"
+    body = '<div class="field" style="inset:0"></div>' + "".join(
+        f'<div class="at page" style="left:{edge + n * (large + gap)}px;top:{edge}px;width:{large}px;height:{high}px"><img src="{data_url(image)}"></div>'
+        f'<div class="at" style="left:{edge + n * (large + gap)}px;width:{large}px;top:{edge + high + 28}px">{words_of(said)}</div>'
+        for n, (image, said) in enumerate(zip(shown, home.words["moments"], strict=True))
+    )
+    return await compose(chrome, (width, edge + high + 28 + 66 + edge), style, body)
+
+
+async def evening_lamps(home: Home) -> None:
+    await light(home, "reading_lamp", 70, color_temp_kelvin=2700)
+    await light(home, "arc_lamp", 45, color_temp_kelvin=2200)
+    for lamp in ("pendant_1", "pendant_2"):
+        await light(home, lamp, 60, color_temp_kelvin=2400)
+    for lamp in ("kitchen_spot_1", "kitchen_spot_2"):
+        await light(home, lamp, 45, color_temp_kelvin=2700)
+    await light(home, "bedside_left", 40, color_temp_kelvin=2200)
+    await asyncio.sleep(3)
+
+
+async def live_film(chrome: Chrome, home: Home, out: Path) -> None:
+    """Room after room gets light, and the picture shows it at once. Filmed as it happens, not put together."""
+    from PIL import Image, ImageDraw
+
+    await look(home, "lights")
+    await features(home, motion=False, follow=False, evening=False, simulation=False)
+    await turn_sky(home, 20, -12)
+    await dark(home)
+    # what the pictures before have switched is not by hand any more
+    await asyncio.sleep(3)
+    await home.call("tars.release")
+    await asyncio.sleep(1)
+    width, edge, top = 1200, 48, 146
+    large = width - 2 * edge
+    inner = (large - 14, round((large - 14) * WIDE[1] / WIDE[0]))
+    whole = top + inner[1] + 14 + edge
+    nothing = Image.new("RGB", WIDE, "#1b1a18")
+    body = f"""<div class="field" style="inset:0"></div><div class="at" style="left:{edge}px;top:40px">{words_of(home.words["live"])}</div>
+      <div class="at" style="left:{edge}px;top:{top}px">{tablet(nothing, large)}</div>"""
+    ground = await compose(chrome, (width, whole), CALM, body)
+    ground = ground.resize((width, whole), Image.LANCZOS)
+    mask = Image.new("L", (inner[0] * 4, inner[1] * 4), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, inner[0] * 4 - 1, inner[1] * 4 - 1), 56, fill=255)
+    mask = mask.resize(inner, Image.LANCZOS)
+    tab = await open_panel(chrome, home, "/tars", WIDE, "tars-app")
+    try:
+        await tab.settle(4)
+        clip = await around(tab, tab.element)
+
+        async def story() -> None:
+            await asyncio.sleep(1.2)
+            for lamps, colour in (
+                (("reading_lamp", "arc_lamp"), {"color_temp_kelvin": 2200}),
+                (("pendant_1", "pendant_2"), {"rgb_color": [255, 128, 84]}),
+                (("kitchen_spot_1", "kitchen_spot_2"), {"color_temp_kelvin": 3600}),
+                (("study_ceiling",), {"rgb_color": [255, 92, 138]}),
+                (("terrace_wall",), {"rgb_color": [96, 132, 255]}),
+            ):
+                await asyncio.gather(*(home.call("light.turn_on", {"entity_id": f"light.{lamp}", "brightness_pct": 70, **colour}) for lamp in lamps))
+                await asyncio.sleep(1.15)
+            await asyncio.sleep(1.6)
+            await dark(home)
+            await asyncio.sleep(1.9)
+
+        told, frames, times = asyncio.create_task(story()), [], []
+        while not told.done():
+            began = time.monotonic()
+            frames.append(await shot(tab, clip | {"width": WIDE[0], "scale": 0.5}))
+            times.append(began)
+            await asyncio.sleep(max(0, 1 / LIVE - (time.monotonic() - began)))
+        await told
+    finally:
+        await tab.close()
+    size = (960, round(whole * 960 / width))
+    done = []
+    for frame in frames:
+        page = ground.copy()
+        page.paste(frame.convert("RGB").resize(inner, Image.LANCZOS), (edge + 7, top + 7), mask)
+        done.append(page.resize(size, Image.LANCZOS))
+    lasts = [round((b - a) * 1000) for a, b in zip(times, times[1:], strict=False)] + [600]
+    for quality in (80, 72, 64, 56, 48):
+        data = io.BytesIO()
+        done[0].save(data, "WEBP", save_all=True, append_images=done[1:], duration=lasts, loop=0, quality=quality, method=4, kmin=0, kmax=1)
+        if data.tell() < LARGEST_FILM:
+            break
+    else:
+        raise RuntimeError(f"covers-live stays larger than {LARGEST_FILM} bytes")
+    (out / "covers-live.webp").write_bytes(data.getvalue())
+    print(f"{out.name}/covers-live.webp  {size[0]}x{size[1]}  {len(done)} frames in {sum(lasts) / 1000:.1f} s  quality {quality}  {data.tell() // 1000} kB")
+
+
 async def somebody_comes(home: Home) -> str:
     """Everybody is away, TARS watches, and somebody walks through the hallway. Returns the report."""
     now = await home.ask("tars/get")
@@ -875,6 +1111,17 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
                     await tab.close()
             if wanted("guest-phone"):
                 await guest_picture(chrome, home, out, "guest-phone")
+            if wanted("covers"):
+                save(await covers_picture(chrome, home), out, "covers")
+            if wanted("covers-moments"):
+                save(await moments_picture(chrome, home), out, "covers-moments")
+            if wanted("covers-live"):
+                await live_film(chrome, home, out)
+            if any(wanted(name) for name in ("covers-moments", "covers-live")):
+                # back to the evening of all the others
+                await look(home, "none")
+                await features(home, motion=True, follow=True, evening=True, simulation=True)
+                await evening_there(home)
             if wanted("cameras"):
                 # the last one: with cameras every other page would look different
                 report = await somebody_comes(home)
