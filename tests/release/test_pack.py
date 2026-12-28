@@ -65,6 +65,8 @@ def test_the_badges_say_what_is_so(page):
         (REPO / page).read_text(encoding="utf-8"),
         json.loads((REPO / "hacs.json").read_text(encoding="utf-8")),
     )
+    version = json.loads((pack.SOURCE / "manifest.json").read_text(encoding="utf-8"))["version"]
+    assert f"/Version-{version}-" in text and f'alt="Version {version}"' in text
     assert f"/Home_Assistant-{needs['homeassistant']}%2B-" in text and f" {needs['homeassistant']}" in text
     assert "-Apache_2.0-" in text and "Apache License" in (REPO / "LICENSE").read_text(encoding="utf-8")[:200]
     # the button that installs it is there twice, at the top and at the very end

@@ -1,8 +1,8 @@
 # How a release is made
 
-1. Raise `version` in `custom_components/tars/manifest.json`, and commit it.
+1. Raise `version` in `custom_components/tars/manifest.json` and on the badge of both README, and commit it.
 2. `sh dev/check.sh all` on a computer that has the private blocklist. GitHub only knows the public rules.
-3. Tag that commit with the same version, `v0.2.0`, and push the tag.
+3. Tag that commit with the same version, `v1.1.0`, and push the tag.
 4. GitHub runs all checks, builds the interface, packs `tars.zip` and makes a **draft**. Nobody else sees it.
 5. Read the draft, write down what changes for people at home, and publish it. From then on the Marketplace offers it.
 

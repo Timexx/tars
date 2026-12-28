@@ -1,4 +1,4 @@
-# A tag such as v0.2.0 makes a draft with everything in it. Nobody sees it until a person publishes it: docs/release.md
+# A tag such as v1.1.0 makes a draft with everything in it. Nobody sees it until a person publishes it: docs/release.md
 name: Release
 
 on:
