@@ -1,7 +1,7 @@
 """UniFi Protect, Reolink and Frigate: what we ask their integrations and libraries for, and what we make of the answers.
 
 The behaviour is tried against small stand-ins, the calls against the real libraries, so that an update which changes
-them is noticed. Never tried with a real Reolink or Frigate.
+them is noticed. Never tried with a real recorder.
 """
 
 from __future__ import annotations

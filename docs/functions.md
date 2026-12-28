@@ -179,8 +179,8 @@ one, three, six or twelve months, or never.<br>
 table, and checksums that show whether something was changed later.<br>
 *Export*
 
-If UniFi Protect, Reolink or Frigate records as well, TARS takes the better video from there. Reolink and Frigate have only
-been tested with simulated devices so far.
+If UniFi Protect, Reolink or Frigate records as well, TARS takes the better video from there. So far these three have only
+been tested with simulated devices.
 
 ## Air
 

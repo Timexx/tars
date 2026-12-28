@@ -304,7 +304,7 @@ while it can be seen, and it rests while the dialog is open in front of it. All 
 
 - `book`, `export`, `shelf`: every sentence above, without Home Assistant.
 - `eye`: against a real stream. The demo home has two cameras that draw an invented hallway and send it as video, one that only has photos.
-- `recorders`: against stand-ins, and their calls against the real libraries (`uiprotect`, `reolink-aio`), so that an update that changes them is noticed. Never tried with a real Reolink or Frigate: say so.
+- `recorders`: against stand-ins, and their calls against the real libraries (`uiprotect`, `reolink-aio`), so that an update that changes them is noticed. Never tried with a real recorder of any of the three: say so.
 - Strangers: every address and every command, not signed in, as `visitor`, as a chosen person, after signing out, after the person has been taken off the list, with other methods, with invented ids.
   And the way around TARS: the media browser of Home Assistant, as somebody who knows the name of every file.
 - With sound in the stream: no file on the shelf and none in the export has any.

@@ -123,7 +123,7 @@ Your home works already, and you put time into it. So:
 - For light on motion a motion sensor, for the air a humidity sensor.
 - For messages the Home Assistant app on your phone.
 - For recordings a camera in your Home Assistant. TARS films by itself. If UniFi Protect, Reolink or Frigate records as
-  well, it takes the better video from there. Reolink and Frigate have only been tested with simulated devices so far.
+  well, it takes the better video from there. So far these three have only been tested with simulated devices.
 - For guests an address of your Home Assistant that can be reached from outside with HTTPS, or Home Assistant Cloud.
 
 <!-- ha-marketplace:exclude-start -->

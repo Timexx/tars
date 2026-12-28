@@ -123,7 +123,7 @@ Euer Zuhause funktioniert schon, und ihr habt Zeit hineingesteckt. Darum:
 - Für Licht bei Bewegung einen Bewegungsmelder, für die Luft einen Feuchtesensor.
 - Für Meldungen die App von Home Assistant auf dem Handy.
 - Für Aufnahmen eine Kamera in deinem Home Assistant. TARS filmt selbst. Nimmt auch UniFi Protect, Reolink oder Frigate
-  auf, holt es sich von dort das bessere Video. Reolink und Frigate sind bisher nur mit nachgebauten Geräten getestet.
+  auf, holt es sich von dort das bessere Video. Diese drei sind bisher nur mit nachgebauten Geräten getestet.
 - Für Gäste eine Adresse deines Home Assistant, die von außen mit HTTPS erreichbar ist, oder Home Assistant Cloud.
 
 ## Installieren

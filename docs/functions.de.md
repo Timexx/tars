@@ -182,8 +182,8 @@ einem, drei, sechs oder zwölf Monaten gehen oder nie.<br>
 Drucken, Fotos, Videos, eine Tabelle und Prüfsummen, die zeigen, ob später etwas verändert wurde.<br>
 *Export*
 
-Nimmt auch UniFi Protect, Reolink oder Frigate auf, holt sich TARS von dort das bessere Video. Reolink und Frigate sind
-bisher nur mit nachgebauten Geräten getestet.
+Nimmt auch UniFi Protect, Reolink oder Frigate auf, holt sich TARS von dort das bessere Video. Diese drei sind bisher nur
+mit nachgebauten Geräten getestet.
 
 ## Luft
 
