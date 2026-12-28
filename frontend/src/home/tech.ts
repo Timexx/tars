@@ -5,6 +5,7 @@ import { LOW, busy, lost, weak } from "../core/live";
 import { icon, type IconName } from "../ui/icons";
 import { motion } from "../ui/motion";
 import { style } from "../ui/style";
+import { camerasSection, sectionStyle } from "./camera";
 import type { Ctx } from "./ctx";
 import { gone, powerOf, stateWords, switchPlug, watts, when } from "./device";
 import { grid, percent } from "./parts";
@@ -65,12 +66,12 @@ export class TarsTech extends LitElement {
   }
   render() {
     const { home, t, settings } = this.ctx;
-    return html`<div class="wrap cascade">
+    return html`<div class="wrap cascade">${camerasSection(this.ctx)}
       ${home.devices.length ? html`${this.needs()}${this.openings()}${this.others()}${this.batteries()}` : html`<div class="none"><h2>${t("tech.empty.title")}</h2><p class="note">${t("tech.empty.lead")}</p></div>`}
       ${settings ? html`<div class="grid"><button class="r settings" @click=${() => settings()}><span class="disc">${icon("cog")}</span><span class="t"><b>${t("settings.title")}</b><small>${t("settings.sub")}</small></span><span class="go">${icon("chevron", 18)}</span></button></div>` : nothing}</div>`;
   }
-  static styles = [style, grid, motion, css`
-    :host { display: block; } .wrap { display: grid; gap: 26px; } .wrap .lab { margin-bottom: 12px; } .none h2 { font-size: 20px; font-weight: 450; margin-bottom: 6px; }
+  static styles = [style, grid, motion, sectionStyle, css`
+    :host { display: block; } .wrap { display: grid; gap: 26px; } .wrap .lab { margin-bottom: 12px; } .camhead { margin-bottom: 8px; } .wrap .camhead .lab { margin: 0; } section > .hint { margin-bottom: 10px; } .none h2 { font-size: 20px; font-weight: 450; margin-bottom: 6px; }
     .fine { display: flex; align-items: center; gap: 10px; min-height: 40px; color: var(--green); }
     .disc.amber { background: var(--amber-bg); color: var(--amber); }
     .more { margin-top: 10px; } .go { color: var(--dim); } .left { color: var(--dim); flex: none; }

@@ -14,11 +14,13 @@ import type { Actions } from "../src/setup/page";
 import { icon, type IconName } from "../src/ui/icons";
 import { style } from "../src/ui/style";
 import "../src/home/home";
+import "../src/ui/keep";
 import "./guest";
+import type { Wish } from "./cameras";
 import { inventory, type HomeId } from "./homes";
 import { World } from "./world";
 
-type View = "start" | "setup" | "ha" | "home" | "settings" | "guest";
+type View = "start" | "setup" | "ha" | "home" | "settings" | "guest" | "keep";
 const W = {
   title: ["Setting up TARS", "TARS einrichten"], sub: ["Draft 1, to click through", "Entwurf 1 zum Durchklicken"],
   lead: ["Everything here is invented: homes, names and devices. Nothing is really switched.", "Alles hier ist erfunden: Wohnungen, Namen und Geräte. Es wird nichts wirklich geschaltet."],
@@ -43,12 +45,15 @@ class Preview extends LitElement {
   /** The home as it was set up, with devices that answer. */
   private enter(trouble = false) {
     this.world?.stop();
-    this.world = new World(this.home === "empty" ? "flat" : this.home, this.lang, this.store.s);
+    const q = new URLSearchParams(location.search);
+    this.world = new World(this.home === "empty" ? "flat" : this.home, this.lang, this.store.s, (q.get("cameras") ?? "") as Wish);
     if (trouble) this.world.trouble();
     this.world.addEventListener("change", () => this.requestUpdate()); this.world.play();
     // ?guests: somebody is here already
     const spare = this.store.s.options.guests.rooms[0];
-    if (spare && new URLSearchParams(location.search).has("guests")) this.world.hosts.begin(spare, ["Robin", "Kim"]);
+    if (spare && q.has("guests")) this.world.hosts.begin(spare, ["Robin", "Kim"]);
+    // ?away: nobody is at home, TARS is watching
+    if (q.has("away")) this.world.away();
     this.view = "home"; this.requestUpdate();
   }
   private w(k: keyof typeof W) { return W[k][(this.store && this.view !== "start" && this.view !== "guest" ? this.store.s.language : this.lang) === "de" ? 1 : 0]; }
@@ -102,7 +107,8 @@ class Preview extends LitElement {
     leave: () => { this.view = "ha"; },
   };
 
-  /** For looking at one place directly: ?home=house&lang=en&path=room/kitchen&trouble */
+  /** For looking at one place directly: ?home=house&lang=en&path=room/kitchen&trouble
+   *  and with cameras: &path=camera or camera/report_1, &away, &cameras=empty|many|one|none|viewer */
   connectedCallback() {
     super.connectedCallback();
     const q = new URLSearchParams(location.search), home = q.get("home") as HomeId | null;
@@ -110,6 +116,7 @@ class Preview extends LitElement {
     if (!home) return;
     this.path = q.get("path") ?? "";
     this.begin(home, q.get("view") === "settings" ? "settings" : "home"); if (q.has("trouble")) this.enter(true);
+    if (q.get("view") === "keep") this.view = "keep";
     // &page=moments&moment=arrive_living_room opens a page of the settings
     // &proposal: an AI has suggested something already
     if (q.has("proposal")) { spare(this.store.s); this.store.hears(proposed(this.store, "mcp", this.lang)); }
@@ -131,17 +138,24 @@ class Preview extends LitElement {
   }
   private live() {
     const w = this.world!;
-    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${() => (this.view = "settings")} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
+    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${(page?: string) => (this.view = page === "cameras" ? "keep" : "settings")} .cameras=${w.eyes.now} .listen=${w.listen} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
+  }
+  /** The storage as the settings page shows it, to look at it alone: &view=keep */
+  private keeping() {
+    const w = this.world!;
+    return html`<div class="keeping"><tars-keep .keep=${w.eyes.now?.keep} .lang=${w.home.language} .older=${(months: number) => w.ask<{ count: number }>({ type: "tars/camera/older", months }).then((r) => r.count)}
+      .choose=${(months: number) => w.ask<void>({ type: "tars/camera/keep", months })}></tars-keep></div>`;
   }
   render() {
     const v = this.view;
-    return html`${v === "start" ? this.start() : v === "setup" ? html`<tars-setup .store=${this.store} .act=${this.act} @back=${() => (this.view = "start")} @finished=${() => this.enter()}></tars-setup>` : v === "ha" ? this.ha() : v === "home" && this.world ? this.live() : nothing}
+    return html`${v === "start" ? this.start() : v === "setup" ? html`<tars-setup .store=${this.store} .act=${this.act} @back=${() => (this.view = "start")} @finished=${() => this.enter()}></tars-setup>` : v === "ha" ? this.ha() : v === "home" && this.world ? this.live() : v === "keep" && this.world ? this.keeping() : nothing}
       ${v === "guest" ? html`<tars-guest-preview bar .lang=${this.lang} .show=${"setup"}></tars-guest-preview>` : nothing}
       ${v === "settings" ? html`<tars-settings .store=${this.store} .act=${this.act} @close=${() => this.enter()}></tars-settings>` : nothing}
       ${v === "start" ? nothing : html`<button class="out" aria-label=${this.w("sub")} title=${this.w("sub")} @click=${() => (this.view = "start")}>${icon("grid", 18)}</button>`}`;
   }
   static styles = [style, css`
     :host { display: block; }
+    .keeping { position: absolute; inset: 0; overflow-y: auto; padding: 24px clamp(0px, calc((100% - 280px) / 2), 24px); } .keeping > tars-keep { max-width: 600px; margin: 0 auto; }
     .start { position: absolute; inset: 0; overflow-y: auto; background: radial-gradient(90% 60% at 80% 0, rgba(255, 150, 70, .26), transparent 70%), var(--bg); } .start > div { min-height: 100%; max-width: 560px; margin: 0 auto; padding: 32px 20px; display: flex; flex-direction: column; justify-content: center; gap: 18px; } .start .lead { margin-bottom: 8px; } .start .seg { margin-top: 10px; }
     .ha { position: absolute; inset: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); background: #111; font-family: Roboto, system-ui, sans-serif; } .ha aside { background: #1c1c1c; padding: 18px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid #2c2c2c; } .ha aside > b { font-weight: 500; padding: 4px 12px 16px; font-size: 18px; } .it { display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 0 12px; border-radius: 8px; font-size: 15px; color: #cfcfcf; } .it.on { background: rgba(3, 169, 244, .16); color: #6fd0ff; } .it.tars { background: var(--warm-bg); color: var(--warm); animation: nudge 2.4s ease-in-out infinite; } @keyframes nudge { 50% { box-shadow: 0 0 0 5px rgba(255, 170, 90, .14); } }
     .ha section { position: relative; display: grid; place-items: center; padding: 20px; } .ha .card { background: #1c1c1c; max-width: 420px; display: grid; gap: 14px; padding: 24px; } .ha h2 { font-size: 24px; font-weight: 450; } .notice { position: absolute; top: 16px; right: 16px; display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-radius: 12px; background: #262626; font-size: 15px; } .notice svg { color: var(--amber); }

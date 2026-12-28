@@ -8,6 +8,7 @@ import { lampNow, sceneNow, there, type Lamp } from "../core/live";
 import { icon, type IconName } from "../ui/icons";
 import { Glide, bloom, flow, haptic, motion } from "../ui/motion";
 import { style } from "../ui/style";
+import { roomCameras } from "./camera";
 import type { Ctx } from "./ctx";
 import { deviceSub } from "./device";
 import "./dock";
@@ -105,12 +106,13 @@ export class TarsRoom extends LitElement {
   }
   render() {
     const { t, home, states } = this.ctx, r = this.room, lamps = this.lamps, live = lamps.filter((l) => l.now.reach), on = live.filter((l) => l.now.on), dims = on.filter((l) => l.now.dims);
-    const dock = live.some((l) => l.now.dims || l.now.colored || l.now.whites), mean = dims.reduce((a, l) => a + l.now.level, 0) / (dims.length || 1), others = roomDevices(home, r.id).filter((d) => !d.light && d.kind !== "cover" && d.kind !== "button"), covers = roomDevices(home, r.id).filter((d) => d.kind === "cover");
+    const dock = live.some((l) => l.now.dims || l.now.colored || l.now.whites), mean = dims.reduce((a, l) => a + l.now.level, 0) / (dims.length || 1), others = roomDevices(home, r.id).filter((d) => !d.light && d.kind !== "cover" && d.kind !== "button" && (d.kind as string) !== "camera"), covers = roomDevices(home, r.id).filter((d) => d.kind === "cover");
     const groups = r.groups.map((g) => ({ name: g.name, lamps: lamps.filter((l) => g.devices.includes(l.d.id)) })).filter((g) => g.lamps.length), seen = new Set<string>(), parts = groups.map((g) => ({ ...g, lamps: g.lamps.filter((l) => !seen.has(l.d.id) && seen.add(l.d.id)) })).filter((g) => g.lamps.length), rest = lamps.filter((l) => !seen.has(l.d.id));
     const block = (name: string | undefined, list: typeof lamps) => { const ids = list.filter((l) => l.now.reach).map((l) => l.d.id), all = ids.length > 0 && ids.every((id) => this._marked.includes(id)); return html`<div class="part">${name ? dock ? html`<button class="gn" aria-pressed=${all} aria-label=${t("lamp.markall", name)} @click=${() => this.mark(ids)}>${name}<span class="tick">${all ? icon("check", 15) : nothing}</span></button>` : html`<h3 class="gn">${name}</h3>` : nothing}<div class="lamps">${list.map((l) => this.tile(l.d, l.now, mean, dock))}</div></div>`; };
     const wakes = home.wake?.room === r.id ? wakeRow(this.ctx, true) : nothing;
     return html`<div class="wrap cascade ${this._marked.length ? "marking" : ""}">${home.wake?.now ? wakes : nothing}${this.scenes()}
       ${lamps.length ? html`<section><div class="top2"><h2 class="lab">${t("room.lamps")}</h2><span class="lab num">${t("room.lamps.sub", on.length, lamps.length)}</span></div><div class="parts ${parts.length + (rest.length ? 1 : 0) > 1 ? "two" : ""}">${parts.map((g) => block(g.name, g.lamps))}${rest.length ? block(parts.length ? t("room.others") : undefined, rest) : nothing}</div></section>` : nothing}
+      ${roomCameras(this.ctx, r)}
       ${covers.length ? html`<section><h2 class="lab">${t("room.covers")}</h2><div class="grid">${covers.map((d) => html`<tars-cover .ctx=${this.ctx} .device=${d.id}></tars-cover>`)}</div></section>` : nothing}
       ${others.length ? html`<section><h2 class="lab">${t("room.also")}</h2><div class="grid">${others.map((d) => { const e = states[d.entities.main]; return html`<button class="r ${d.kind !== "contact" && there(e) && ["on", "playing", "cooling", "heating", "cool", "heat", "cleaning"].includes(e.state) && ["plug", "media", "climate", "vacuum"].includes(d.kind) ? "on" : ""}" @click=${() => this.ctx.show(d.id)}><span class="disc">${icon(d.kind as IconName)}</span><span class="t"><b>${d.name}</b><small>${there(e) || d.kind === "button" ? deviceSub(this.ctx, d.id, false) : t("room.gone")}</small></span>${icon("chevron", 18)}</button>`; })}</div></section>` : nothing}
       ${home.wake?.now ? nothing : wakes}${this.automatic()}</div>

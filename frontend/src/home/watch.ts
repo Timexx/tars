@@ -58,15 +58,16 @@ export class TarsWatch extends LitElement {
     return s ? html`<p class="lived">${icon("bulb", 18)}<span><b>${t("watch.lived")}</b><small class="num">${t("watch.lived.sub", hm(s.from, lang), hm(s.until, lang))}</small></span></p>` : nothing;
   }
   render() {
-    const { t, home, lang } = this.ctx, g = home.guard, seen = g?.seen ?? [], shown = this._all ? seen : seen.slice(0, SHOWN), state = !g ? "lived" : seen.length ? "seen" : g.state;
+    // where there are cameras, what moved stands in the card of their reports, with pictures
+    const { t, home, lang } = this.ctx, g = home.guard, told = !!this.ctx.cameras, seen = g?.seen ?? [], listed = told ? [] : seen, shown = this._all ? listed : listed.slice(0, SHOWN), state = !g ? "lived" : listed.length ? "seen" : g.state;
     if (!home.away || (!g && !home.away.simulation)) return nothing;
-    const title = !g ? t("watch.lived") : seen.length ? t("watch.seen") : t(g.state === "watching" ? "watch.on" : "watch.wait"), s = home.away.simulation;
-    const sub = !g ? t("watch.lived.sub", hm(s!.from, lang), hm(s!.until, lang)) : seen.length ? t("watch.seen.sub", this.place(seen[0]), hm(seen[0].at, lang)) : g.state === "watching" ? t("watch.on.sub", hm(g.since, lang)) : t("watch.wait.sub");
+    const title = !g ? t("watch.lived") : listed.length ? t("watch.seen") : t(g.state === "watching" ? "watch.on" : "watch.wait"), s = home.away.simulation;
+    const sub = !g ? t("watch.lived.sub", hm(s!.from, lang), hm(s!.until, lang)) : listed.length ? t("watch.seen.sub", this.place(seen[0]), hm(seen[0].at, lang)) : g.state === "watching" ? t(told && seen.length ? "cam.since" : "watch.on.sub", hm(g.since, lang)) : t("watch.wait.sub");
     return html`<section class="card ${state}"><div class="say"><span class="eye"><i></i><i></i><span class="disc">${icon(g ? "guard" : "bulb", 24)}</span></span><div>${keyed(title, html`<h2 class="swap">${title}</h2>`)}<p class="num">${keyed(sub, html`<span class="swap">${sub}</span>`)}</p></div></div>
-      ${seen.length ? html`<div class="seen"><h3 class="lab">${t("watch.list")}</h3><ol>${repeat(shown, (x) => x.id, (x, i) => html`<li data-k=${x.id} class=${i ? "" : "new"}><time class="num">${hm(x.at, lang)}</time><i></i><span><b>${this.place(x)}</b>${this.place(x) === x.name ? nothing : html`<small>${x.name}</small>`}</span></li>`)}</ol>
-        ${seen.length > shown.length ? html`<button class="chip more" @click=${() => (this._all = true)}>${t("watch.more", seen.length)}</button>` : nothing}</div>` : nothing}
+      ${listed.length ? html`<div class="seen"><h3 class="lab">${t("watch.list")}</h3><ol>${repeat(shown, (x) => x.id, (x, i) => html`<li data-k=${x.id} class=${i ? "" : "new"}><time class="num">${hm(x.at, lang)}</time><i></i><span><b>${this.place(x)}</b>${this.place(x) === x.name ? nothing : html`<small>${x.name}</small>`}</span></li>`)}</ol>
+        ${listed.length > shown.length ? html`<button class="chip more" @click=${() => (this._all = true)}>${t("watch.more", listed.length)}</button>` : nothing}</div>` : nothing}
       ${g ? this.lived() : nothing}
-      ${seen.length ? html`<div class="acts"><button class="btn" @click=${() => this.do("good")}>${icon("check", 18)}${t("watch.good")}</button><button class="btn" @click=${() => this.do("empty")}>${t("watch.empty")}</button></div>` : nothing}</section>`;
+      ${seen.length ? html`<div class="acts"><button class="btn" @click=${() => this.do("good")}>${icon("check", 18)}${t("watch.good")}</button>${told ? nothing : html`<button class="btn" @click=${() => this.do("empty")}>${t("watch.empty")}</button>`}</div>` : nothing}</section>`;
   }
   static styles = [style, motion, css`
     :host { display: block; container-type: inline-size; } .swap { display: inline-block; animation: focus .5s var(--out); }

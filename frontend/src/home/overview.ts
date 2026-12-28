@@ -7,6 +7,7 @@ import { artStyle, frontArt } from "../ui/art";
 import { icon, type IconName } from "../ui/icons";
 import { Glide, Lasting, motion } from "../ui/motion";
 import { style } from "../ui/style";
+import { cameraPair, pairStyle } from "./camera";
 import type { Ctx } from "./ctx";
 import { deviceSub, gone } from "./device";
 import { dismiss, messageCard, messageStyle } from "./messages";
@@ -45,7 +46,7 @@ export class TarsOverview extends LitElement {
   render() {
     const { home, t, hand } = this.ctx, lit = this.lit, running = this.running, told = this.news;
     const wakes = wakeIsNear(this.ctx) ? html`<section>${wakeRow(this.ctx)}</section>` : nothing;
-    return html`<div class="wrap cascade">${home.wake?.now ? wakes : nothing}${home.away ? html`<tars-watch .ctx=${this.ctx}></tars-watch>` : nothing}
+    return html`<div class="wrap cascade">${home.wake?.now ? wakes : nothing}${cameraPair(this.ctx)}${home.away ? html`<tars-watch .ctx=${this.ctx}></tars-watch>` : nothing}
       ${told.length ? html`<section class="grid">${repeat(told, (x) => x.item.id, ({ item: m, going }) => messageCard(this.ctx, m, going, () => dismiss(this.ctx, [m.id])))}</section>` : nothing}
       ${home.guests?.length ? html`<section class="grid">${visitRows(this.ctx)}</section>` : nothing}
       ${home.offer === "proposal" ? html`<section><button class="r waits" @click=${() => this.ctx.settings?.("ai")}><span class="disc on">${icon("ai")}</span><span class="t"><b>${t("review.waits")}</b><small>${t("review.waits.sub")}</small></span>${icon("chevron", 18)}</button></section>` : home.offer === "start_page" ? this.offer() : nothing}
@@ -57,7 +58,7 @@ export class TarsOverview extends LitElement {
         ${d.kind === "media" ? html`<button class="round" aria-label=${t("dev.pause")} @click=${() => void hand.do("media_player.media_pause", [d.entities.main], {}, "paused")}>${icon("pause", 18)}</button>` : icon("chevron", 18)}</div>`)}</div></section>` : nothing}
       ${home.wake?.now ? nothing : wakes}</div>`;
   }
-  static styles = [style, artStyle, grid, messageStyle, motion, wakeStyle, visitStyle, css`
+  static styles = [style, artStyle, grid, messageStyle, motion, wakeStyle, visitStyle, pairStyle, css`
     :host { display: block; } .wrap { display: grid; gap: 24px; } tars-watch:not([shown]) { display: none; } section > .lab { margin-bottom: 12px; } .top2 { margin-bottom: 4px; }
     .more { display: flex; align-items: center; gap: 2px; min-height: 40px; font-size: 13.5px; color: var(--dim); margin-right: -4px; } .calm { min-height: 68px; background: var(--card); }
     .waits { min-height: 68px; border-radius: 22px; background: linear-gradient(110deg, rgba(255, 183, 101, .24), rgba(255, 170, 90, .1)); box-shadow: var(--edge), 0 0 34px rgba(255, 178, 104, .12); }

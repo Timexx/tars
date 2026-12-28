@@ -30,8 +30,8 @@ export interface Camera {
   resting?: boolean;
 }
 export interface Export { id: string; state: "running" | "ready" | "failed"; name: string; bytes: number; at: string; url?: string; /** how many parts of the time have no video */ gaps?: number; problem?: Problem }
-/** Why no recording comes right now: the camera or the recorder does not answer, the disk is full, there is no way to take the sound out, an update has changed something */
-export type Problem = "offline" | "recorder" | "full" | "slow" | "sound" | "changed" | "nothing";
+/** Why no recording comes right now: the camera or the recorder does not answer, the disk is full, there is no way to take the sound out, an update has changed something, the folder for media can't be used */
+export type Problem = "offline" | "recorder" | "full" | "slow" | "sound" | "changed" | "nothing" | "place";
 /** One way to keep recordings, and the disk in two years with it. `full`: from then on there is no space for new videos */
 export interface Outlook { months: number; takes: number; free: number; full?: string }
 export interface Cameras {
