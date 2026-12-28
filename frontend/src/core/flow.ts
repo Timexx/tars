@@ -5,7 +5,7 @@ import type { Place } from "./store";
 export const ASKS = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "camera"] as const satisfies readonly Feature[];
 export type Ask = (typeof ASKS)[number];
 export type PageId =
-  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "moments" | "cameras" | "others" | "overview" | "front" | "help" | "done";
+  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "moments" | "cameras" | "others" | "overview" | "picture" | "front" | "help" | "done";
 
 export const CHAPTERS = ["start", "home", "rules", "features", "finish"] as const;
 export type Chapter = (typeof CHAPTERS)[number];
@@ -38,6 +38,7 @@ export function flow(s: Settings, place: Place, found = false, hue = true): Page
 /** Settings page: the same pages, grouped. */
 export const SECTIONS: { id: string; icon: string; pages: PageId[] }[] = [
   { id: "rooms", icon: "home", pages: ["rooms"] },
+  { id: "picture", icon: "picture", pages: ["picture"] },
   { id: "devices", icon: "bulb", pages: ["devices"] },
   { id: "house", icon: "clock", pages: ["house"] },
   { id: "moments", icon: "moment", pages: ["moments"] },

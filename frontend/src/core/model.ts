@@ -146,6 +146,12 @@ export interface Decision {
   /** what was switched on in TARS for this, so that it can be taken back */
   brought?: { feature?: Feature; /** what had been set there while it was off */ before?: Settings["options"]["motion" | "evening" | "follow" | "wake"]; rooms?: string[]; without?: string[]; within?: string[]; lamps?: string[]; on?: string[]; off?: string[]; follow?: string[] };
 }
+/** The cover pictures of the home page. "none" is the light alone, as from the beginning. */
+export const PICTURES = ["none", "mountains", "sea", "forest", "dunes", "aurora", "door", "flow", "arc", "lights"] as const;
+export type Picture = (typeof PICTURES)[number];
+/** These know the snow and the time of day outside. */
+export const NATURE = ["mountains", "sea", "forest", "dunes", "aurora"] as const satisfies readonly Picture[];
+export type Nature = (typeof NATURE)[number];
 export interface Settings {
   version: 1;
   language: Lang;
@@ -191,6 +197,8 @@ export interface Settings {
      *  `empty`: when nobody is at home · `people`: may see it besides administrators · `months`: 0 keeps everything */
     camera: { cameras: { id: string; rooms: string[] }[]; watch: boolean; empty: boolean; sound: boolean; people: string[]; months: 0 | 1 | 3 | 6 | 12 };
   };
+  /** the picture behind the large statement, for everybody at home, and whether animals live in it */
+  look: { picture: Picture; animals: boolean };
   /** what the person decided about things that already switch light. Without an entry they stay on. */
   others: Record<string, Decision>;
   backup: boolean;
@@ -347,6 +355,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       camera: { cameras: filming(inv, devices, list), watch: true, empty: true, sound: false, people: [], months: 0 },
     },
     others: {},
+    look: { picture: "none", animals: true },
     backup: true,
   };
   // where people sit in the evening it is worth most

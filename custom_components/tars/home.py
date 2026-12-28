@@ -121,6 +121,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "moments": [],
         "guests": None,
         "offer": None,
+        "picture": None,
     }
     if tars is None or (settings := tars.store.settings) is None:
         return home
@@ -138,6 +139,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "light": {"level": glow.level, "kelvin": glow.kelvin} if glow else None,
         "why": {device["id"]: why for device in devices if (why := tars.automatic.why(device["id"]))},
         "outside": _outside(hass, settings, devices, user),
+        "picture": _picture(tars, settings, user),
     }
     for feature in tars.features.values():
         home |= feature.shown(partial(may, user))
@@ -258,6 +260,21 @@ def _outside(hass: HomeAssistant, settings: Settings, devices: list[Json], user:
         if here and (found := {role: here[0][role] for role in sorted(MEASURED & here[0].keys())}):
             return {"room": room["id"], **found} | ({"report": report} if report else {})
     return report
+
+
+def _picture(tars: Tars, settings: Settings, user: User) -> Json | None:
+    """The chosen picture, and what of the sky it shows."""
+    look, sky = settings["look"], tars.sky
+    if look["picture"] == "none":
+        return None
+    return {
+        "is": look["picture"],
+        "animals": look["animals"],
+        "sky": sky.light,
+        # snow comes from a weather report, which not everybody may see
+        "snow": sky.snow if sky.report and may(user, sky.report) else None,
+        "sun": sky.sun if look["picture"] == "arc" else None,
+    }
 
 
 @callback
@@ -500,7 +517,7 @@ class Watch:
         self._stops.append(bus.async_listen(EVENT_USER_UPDATED, self.changed))
         if tars := self.tars:
             sources = (tars.store, tars.mode, tars.day, tars.hold, tars.automatic, tars.messages, tars.others)
-            sources += (tars.start_page, tars.ai, *tars.features.values())
+            sources += (tars.sky, tars.start_page, tars.ai, *tars.features.values())
             self._stops += [source.async_listen(self.changed) for source in sources]
 
     @callback

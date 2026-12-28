@@ -332,7 +332,7 @@ async def test_before_the_settings_and_without_tars(hass: HomeAssistant, tars: T
     empty = {
         "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "zone": "Europe/Berlin", "unit": "°C", "floors": [],
         "rooms": [], "devices": [], "modes": {}, "day": None, "light": None, "why": {}, "messages": [], "timers": {},
-        "wake": None, "air": {}, "band": None, "outside": None, "away": None, "guard": None, "moments": [], "guests": None, "offer": None,
+        "wake": None, "air": {}, "band": None, "outside": None, "away": None, "guard": None, "moments": [], "guests": None, "offer": None, "picture": None,
     }  # fmt: skip
     assert home.home_of(tars, hass, admin) == empty
     assert home.home_of(None, hass, admin) == empty
@@ -426,6 +426,9 @@ class Shape:
             assert re.search(r"export type Place = Tone & \{ used\?: number \}", PLAIN), "Place has changed"
             tone = "{ k: number; used?: number }" if "k" in value else "{ h: number; s: number; used?: number }"
             self.object(value, fields(tone[1:-1]), where)
+        elif found := re.fullmatch(r'Exclude<(\w+), "(\w+)">', kind):
+            assert value != found.group(2), f"{where}: {value!r} is left out"
+            self.fits(value, found.group(1), where)
         elif kind == "string":
             assert isinstance(value, str), where
         elif kind == "number":
@@ -464,11 +467,57 @@ async def test_both_sides_know_the_same_home(busy: World, admin: User) -> None:
     shape = Shape()
     # what moved while the cameras are on
     busy.settings["features"]["camera"] = True
+    # the one picture that is told where the sun is
+    busy.settings["look"] = {"picture": "arc", "animals": True}
     await busy.tars.store.async_save(busy.settings, busy.tars.store.revision)
     await busy.tars.messages.async_notify("quiet", "12:00.", title="Movement: Hallway", photo=("a report", None))
     shape.fits(busy.of(admin), "Home", "Home")
     # every field, also every one that may be missing, is there at least once
     assert shape.declared - shape.seen == set()
+
+
+# ---------------------------------------------------------------- the picture
+
+
+async def test_the_picture_and_what_it_knows_of_the_sky(hass: HomeAssistant, world: World, admin: User) -> None:
+    hass.states.async_set("weather.home", "snowy", {"supported_features": 0, "temperature": -2})
+    world.settings["look"] = {"picture": "none", "animals": True}
+    await world.save()
+    assert world.of(admin)["picture"] is None
+
+    world.settings["look"] = {"picture": "sea", "animals": False}
+    await world.save()
+    assert world.of(admin)["picture"] == {"is": "sea", "animals": False, "sky": "day", "snow": "now", "sun": None}
+
+    # only the arc is told where the sun is, and it shows no land that snow could fall on
+    world.settings["look"] = {"picture": "arc", "animals": True}
+    await world.save()
+    picture = world.of(admin)["picture"]
+    assert (picture["snow"], picture["sun"]["up"]) == (None, True)
+    assert picture["sun"] == world.tars.sky.sun
+
+
+async def test_snow_is_only_told_to_who_may_see_the_weather(hass: HomeAssistant, world: World, admin: User) -> None:
+    hass.states.async_set("weather.home", "snowy", {"supported_features": 0})
+    world.settings["look"] = {"picture": "forest", "animals": True}
+    await world.save()
+    without = world.of(await only(hass, "light.reader"))["picture"]
+    assert (without["is"], without["snow"]) == ("forest", None)
+    assert world.of(await only(hass, "light.reader", "weather.home"))["picture"]["snow"] == "now"
+
+
+async def test_pages_hear_when_the_sky_changes(hass: HomeAssistant, clock: Clock, world: World, admin: User) -> None:
+    hass.states.async_set("weather.home", "cloudy", {"supported_features": 0})
+    world.settings["look"] = {"picture": "dunes", "animals": True}
+    await world.save()
+    page = await listening(hass, clock, admin)
+    assert page.events[-1]["picture"]["snow"] is None
+    hass.states.async_set("weather.home", "snowy-rainy", {"supported_features": 0})
+    await clock.on(seconds=1)
+    assert page.events[-1]["picture"]["snow"] == "now"
+    # and in the evening it gets dark without anything else happening
+    await clock.to(clock.now.replace(hour=23, minute=30))
+    assert page.events[-1]["picture"]["sky"] == "dark"
 
 
 # ---------------------------------------------------------------- scenes

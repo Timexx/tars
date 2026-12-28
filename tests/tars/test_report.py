@@ -146,6 +146,12 @@ async def test_a_log_kept_in_another_way_costs_nothing_else(home: House) -> None
         assert async_report(home.hass, home.tars)["mistakes"] == []
 
 
+async def test_the_picture_is_told(home: House) -> None:
+    home.settings["look"] = {"picture": "aurora", "animals": False}
+    await home.begin()
+    assert async_report(home.hass, home.tars)["look"] == {"picture": "aurora", "animals": False}
+
+
 async def test_home_assistant_offers_it_too(home: House) -> None:
     entry: Any = SimpleNamespace()
     # TARS did not start: what went wrong is all there is

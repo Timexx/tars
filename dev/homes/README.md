@@ -27,7 +27,9 @@ screenshots in the README. Nobody lives here: every name, time and ID is made up
 | `camera` | one camera that draws its picture. With `stream: true` a live stream with sound, without only photos |
 | `vacuum`, `media`, `button` | one entity of that kind, `button` as an event entity |
 
-- `weather` is optional: temperature in °C and humidity of the invented weather report, `weather.home`.
+- `weather` is optional: temperature in °C and humidity of the invented weather report, `weather.home`. `condition` says
+  what the sky does, as Home Assistant names it (`cloudy` if missing). `forecast` is a list of such conditions for the
+  days from today on (five cloudy ones if missing). `demo_home.set` can change all four.
 - `via: hue` means that the device comes from the simulated bridge. Everything else comes from the `demo_home` integration.
 - `state` is the state after a start. A light needs `"on"` (quoted, YAML 1.1 reads a bare `on` as true), and optionally `bri` (1 to 100), `kelvin` or `xy`.
 - `groups[].source` is `hue_room`, `hue_zone` or `light_group`.

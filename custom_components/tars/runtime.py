@@ -31,6 +31,7 @@ from .layers.hold import HoldLayer
 from .layers.messages import MessagesLayer
 from .layers.mode import ModeLayer
 from .layers.status import StatusLayer
+from .sky import Sky
 from .start_page import StartPage
 from .store import Memory, SettingsStore
 from .takeover.others import Others
@@ -61,6 +62,7 @@ class Tars:
     things: Things
     features: dict[str, Feature] = field(default_factory=dict)
     hue: HueLink = field(init=False)
+    sky: Sky = field(init=False)
     start_page: StartPage = field(init=False)
     ai: Ai = field(init=False)
 
@@ -79,6 +81,7 @@ class Tars:
         things = Things(hass, store)
         tars = cls(hass, store, memory, mode, day, hold, automatic, messages, status, others, things)
         tars.hue = HueLink(tars)
+        tars.sky = Sky(hass, store, things)
         tars.start_page = StartPage(hass, memory)
         await tars.start_page.async_load()
         tars.ai = Ai(hass, store, memory)
@@ -108,6 +111,7 @@ class Tars:
         for feature in self.features.values():
             await feature.async_start()
         await self.others.async_carry_on()
+        await self.sky.async_start()
         await self.start_page.async_start()
         # last: nothing may ask before everything is there
         await self.ai.async_start()
@@ -115,6 +119,7 @@ class Tars:
     async def async_stop(self) -> None:
         await self.ai.async_stop()
         await self.start_page.async_stop()
+        await self.sky.async_stop()
         for feature in reversed(self.features.values()):
             await feature.async_stop()
         await self.hue.async_stop()

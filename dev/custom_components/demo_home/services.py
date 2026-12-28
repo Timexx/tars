@@ -13,7 +13,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import past
 from .const import BUTTON_EVENTS, DOMAIN, MAX_KELVIN, MIN_KELVIN
-from .model import SETTABLE, Device, percent_to_brightness
+from .model import CONDITIONS, SETTABLE, Device, percent_to_brightness
 
 PERCENT = vol.All(vol.Coerce(int), vol.Range(0, 100))
 NUMBER = vol.Coerce(float)
@@ -21,6 +21,8 @@ VALUES = {
     "available": cv.boolean,
     "battery": PERCENT,
     "bri": vol.All(vol.Coerce(int), vol.Range(1, 100)),
+    "condition": vol.In(CONDITIONS),
+    "forecast": vol.Schema([vol.In(CONDITIONS)]),
     "home": cv.boolean,
     "humidity": PERCENT,
     "kelvin": vol.All(vol.Coerce(int), vol.Range(MIN_KELVIN, MAX_KELVIN)),

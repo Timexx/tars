@@ -25,7 +25,8 @@ this is about the home itself: start, rooms, climate, technology.
 
 Phone: one column. From 900 px on two halves: on the left the large statement, always in view, on the right the content.
 
-- **Left:** TARS, one statement ("Good evening."), one line below, one main button, what comes next today.
+- **Left:** TARS, one statement ("Good evening."), one line below, one main button, what comes next today. Behind it the light of
+  the home, or a cover picture, see below.
 - **Right:** the tabs Overview · Rooms · Climate · Technology, and the content below.
 - **A room** takes the place of the right half. On the left it has the room as its statement. On a phone it lies on top.
 - **A single device** opens in a sheet, from below on a phone, from the right on a wide screen (`<tars-sheet>`).
@@ -62,7 +63,7 @@ Everything is made of the same material. The pieces are in `ui/motion.ts`, nothi
   other. A sheet comes from below, and what is behind it steps back.
 - **Light behaves like light.** It runs into the tile when it goes on, and ebbs away in its own colour. One colour turns
   into the other (`flow`), it never jumps. Behind the large statement lies the light of the home: soft, without an edge,
-  brighter when the rooms are brighter. It drifts slowly, and rests 40 seconds after the last touch, for tablets on a wall.
+  brighter when the rooms are brighter. It drifts slowly and never stands still.
 - **While a finger moves, nothing lags.** No transition on what is being dragged.
 - **Parts of a page come one after the other** (`cascade`), a changed sentence comes into focus (`swap`).
 - 120 ms to give way, about 500 ms to settle, 900 ms for colours, 1.4 s for the light in the background.
@@ -129,3 +130,35 @@ hidden), one line of tools, and the rest of the window belongs to the list. Besi
 - Everything is saved at once and can be taken back. On phones the picture stays on top and the list is as long as it is.
 
 **House mode.** The button beside the main button. Only modes this home uses.
+
+## Cover pictures
+
+Behind the large statement lies the light of the home and nothing else, unless an administrator chooses a picture in the settings
+("Cover picture", the second entry). It then is there for everybody, on the home page and its tabs, but not in a room, which has
+its own light. Five show nature: mountains, sea, forest, dunes, northern lights. Four are light and shape: an open door, the synapse,
+the arc of the day, string lights. Everything is drawn in code (`frontend/src/scenery/`), there are no image files.
+
+- **Each one has a feeling** and is staged for each device: `CAMERA` in `scenes.ts` says which part of a picture a high, a flat and a
+  wide place shows, the others are built anew for each. It fills the place to its edges, stays calm behind the words and runs out
+  into the page. On a phone the words stand below it.
+- **It goes with the home.** The sky takes some of the colour of the lamps. The windows of the hut and the bulbs on the string
+  shine where a light is on, each bulb in the colour of its room. In the forest the hut is always there, in the others while
+  everybody is away. In the evening without any light on, a picture is darker, the sun almost gone.
+- **It goes with the sky.** Day, dusk and dark follow the height of the sun, snow the weather report of Home Assistant: falling
+  now, or expected today or within two days (`sky.py`). Without a report it never snows. The server only asks while a picture that shows it is chosen.
+- **Who comes with the snow:** a penguin in the mountains, the forest and at the lake with the northern lights. On the sea icebergs and floes drift
+  by, over the dunes a caravan passes with blankets over the humps. On other nights a wolf, a whale, an owl, a moose and the
+  caravan. "Show animals" switches them off.
+- **The synapse** (`flow` in the code) is waves that seem to think: they gather where the attention is, which moves on like eyes do, and thoughts run
+  outwards from there as soft brightness. No sparks, nothing that glitters. Where lines come together each one gives less light, so it stays warm and never
+  burns out to white.
+- **It never stands still**, at no time of the day and however long nobody touches the page. Calm is enough: in the quietest pictures one or two
+  percent change within four seconds. Clouds always go with the wind, mist drifts through the valley, sand blows off the crest. Only with "reduce motion" nothing moves.
+- **It is sharp.** What is painted has a dot for every dot of the screen, also after the window has become larger (`fit` in `scenery.ts`).
+- **Old tablets.** What stands still is a layer of its own and painted once, only what moves is painted again. The two that are
+  painted all the time (northern lights, synapse) do so less often on a slow device.
+- **Nothing about the home is in the drawings.** They only get numbers and choices, colours come in as variables. Files of the
+  interface can be loaded by anybody.
+
+All of them beside each other, without Home Assistant: `npm run preview:dev`, then `/?view=scenery&format=phone&sky=dusk&snow=now`,
+see `preview/scenery.ts`. In the played home: `/?home=house&picture=forest&sky=dark`.

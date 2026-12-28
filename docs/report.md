@@ -15,6 +15,7 @@ names out afterwards: whatever is added to the settings one day stays out of the
 | Rooms | `room 3` is the third one in the list of rooms, with its kind |
 | Devices | `light 12`, its room, what it can do, whether it answers, and the integration it comes from. One that is not part of Home Assistant itself is only called `custom` |
 | Features | which are on, and what is chosen for them, with those numbers |
+| Cover picture | which one, and whether it shows animals |
 | Cameras | how many, how TARS gets their pictures, and the makers of recorders among them. Not one of them by itself |
 | Taken over automations | how many, and where they stand |
 | The way in from outside | whether there is https and a proxy that is set up |

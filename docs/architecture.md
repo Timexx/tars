@@ -135,6 +135,7 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
 - The last 20 states stay available for undo.
 - Rooms in TARS are its own. Areas in Home Assistant are read, never changed.
 - The cameras (`camera`) have a page of their own as well: which ones film and when, sound, who may see it, how long recordings stay.
+- The cover picture of the home page (`look`) is a choice for the whole home, see [home.md](home.md).
 - Light moments (`choreo` in the settings) have a section of their own with their editor, next to rooms, devices and the
   day. It appears once the feature is switched on. How they work is in [moments.md](moments.md).
 

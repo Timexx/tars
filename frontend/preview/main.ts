@@ -5,7 +5,7 @@ import { played } from "./report";
 import "@fontsource-variable/geist/wght.css";
 import { LitElement, css, html, nothing } from "lit";
 import { fitting } from "../src/core/compose";
-import { knownRooms, suggest, type Lang, type Settings } from "../src/core/model";
+import { PICTURES, knownRooms, suggest, type Lang, type Settings } from "../src/core/model";
 import { Store } from "../src/core/store";
 import { say } from "../src/core/texts";
 import "../src/setup/setup";
@@ -14,6 +14,7 @@ import type { Actions } from "../src/setup/page";
 import { icon, type IconName } from "../src/ui/icons";
 import { style } from "../src/ui/style";
 import "../src/home/home";
+import "./scenery";
 import "./guest";
 import type { Wish } from "./cameras";
 import { inventory, type HomeId } from "./homes";
@@ -45,7 +46,8 @@ class Preview extends LitElement {
   /** The home as it was set up, with devices that answer. */
   private enter(trouble = false) {
     this.world?.stop();
-    const q = new URLSearchParams(location.search);
+    const q = new URLSearchParams(location.search), picture = PICTURES.find((p) => p === q.get("picture"));
+    if (picture) this.store.s.look = { picture, animals: q.get("animals") !== "off" };
     this.world = this.playing();
     if (trouble) this.world.trouble();
     this.world.addEventListener("change", () => this.requestUpdate()); this.world.play();
@@ -122,6 +124,7 @@ class Preview extends LitElement {
     this.path = q.get("path") ?? "";
     this.begin(home, q.get("view") === "settings" ? "settings" : "home"); if (q.has("trouble")) this.enter(true);
     // &page=moments&moment=arrive_living_room opens a page of the settings
+    // &picture=forest&animals=off&sky=dark&snow=now: a cover picture, see world.ts for the sky
     // &proposal: an AI has suggested something already
     if (q.has("proposal")) { spare(this.store.s); this.store.hears(proposed(this.store, "mcp", this.lang)); }
     const page = q.get("page");
@@ -165,3 +168,5 @@ class Preview extends LitElement {
 customElements.define("tars-preview", Preview);
 // ?view=guest is the page for guests, see guest.ts
 if (new URLSearchParams(location.search).get("view") === "guest") document.querySelector("tars-preview")?.replaceWith(document.createElement("tars-guest-preview"));
+// ?view=scenery shows all cover pictures, see scenery.ts
+if (new URLSearchParams(location.search).get("view") === "scenery") document.querySelector("tars-preview")?.replaceWith(document.createElement("tars-scenery-preview"));

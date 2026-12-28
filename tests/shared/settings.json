@@ -513,5 +513,9 @@
   }
  },
  "others": {},
+ "look": {
+  "picture": "none",
+  "animals": true
+ },
  "backup": true
 }

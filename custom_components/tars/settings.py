@@ -9,7 +9,7 @@ from typing import Any
 
 import probatio as vol
 
-from .const import DAY_END, DAY_START, FEATURES, HOLDS, KEPT_MONTHS, LANGUAGES, LEVELS, PHASES, POWERS
+from .const import DAY_END, DAY_START, FEATURES, HOLDS, KEPT_MONTHS, LANGUAGES, LEVELS, PHASES, PICTURES, POWERS
 
 VERSION = 1
 MAX_ROOMS = 100
@@ -187,6 +187,14 @@ def _no_camera() -> dict[str, Any]:
     return {"cameras": [], "watch": True, "empty": True, "sound": False, "people": [], "months": 0}
 
 
+# the picture on the home page, and whether animals are in it
+PICTURE = {vol.Required("picture"): vol.In(PICTURES), vol.Required("animals"): bool}
+
+
+def _no_picture() -> dict[str, Any]:
+    return {"picture": "none", "animals": True}
+
+
 OPTIONS = {
     vol.Required("motion"): {
         vol.Required("rooms"): IDS,
@@ -302,6 +310,8 @@ SCHEMA = vol.Schema(
             vol.Required("options"): OPTIONS,
             vol.Required("others"): vol.All({ID: DECISION}, vol.Length(max=MAX_ITEMS)),
             vol.Required("backup"): bool,
+            # missing in the same way as `house.power`
+            vol.Optional("look", default=_no_picture): PICTURE,
         },
         _belongs_together,
     )

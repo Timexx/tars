@@ -92,6 +92,7 @@ def _home(hass: HomeAssistant, tars: Tars) -> Json:
             "cameras": _cameras(cameras),
             "held": sorted(rooms[room] for room in tars.hold.holds if room in rooms),
             "house": _house(settings["house"]),
+            "look": _look(settings["look"]),
             "features": _features(settings, devices, rooms),
             "automations": _automations(tars),
             "outside": {key: bool(value) for key, value in inventory["outside"].items()},
@@ -178,6 +179,11 @@ def _house(house: Mapping[str, Any]) -> Json:
         "left_out": {kind: list(phases) for kind, phases in house["skip"].items()},
         "own_times_on_days_off": bool(house["freeOwn"]),
     }
+
+
+def _look(look: Mapping[str, Any]) -> Json:
+    """The picture on the home page."""
+    return {"picture": look["picture"], "animals": bool(look["animals"])}
 
 
 # --------------------------------------------------------------------------- the features

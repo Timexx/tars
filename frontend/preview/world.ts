@@ -5,7 +5,7 @@ import { compose } from "../src/core/compose";
 import { lightAt, type Mode } from "../src/core/curve";
 import type { Home, HomeDevice, HomeMessage, HomeMoment, HomeRoom, HomeScene, ModeName } from "../src/core/home";
 import type { Ent, States } from "../src/core/live";
-import { PHASES, isLamp, suggest, type Device, type Inventory, type Lang, type Moment, type Phase, type Settings } from "../src/core/model";
+import { NATURE, PHASES, isLamp, suggest, type Device, type Inventory, type Lang, type Moment, type Phase, type Settings } from "../src/core/model";
 import { lengthOf, resolve, type Cue } from "../src/core/moment";
 import { say } from "../src/core/texts";
 import { FIRST, rgbOf, type Place, type Rgb, type Tone } from "../src/core/tone";
@@ -333,6 +333,18 @@ export class World extends EventTarget {
   }
 
   /** Phase, what comes next and the light for this moment */
+  /** The cover picture as the server tells it. The sun of this home rises at 7 and sets at 19 o'clock. The address may choose
+   *  the sky: &sky=dusk&snow=soon */
+  private pictured(minute: number): Home["picture"] {
+    const { picture, animals } = this.settings.look, q = new URLSearchParams(globalThis.location?.search ?? ""), up = minute >= 420 && minute < 1140, nature = (NATURE as readonly string[]).includes(picture);
+    if (picture === "none") return null;
+    const at = (m: number) => new Date(Date.now() + (m - minute) * 60_000).toISOString(), from = up ? 420 : minute < 420 ? -300 : 1140;
+    return {
+      is: picture, animals, sky: (q.get("sky") as "day" | null) ?? (minute < 380 || minute >= 1180 ? "dark" : minute < 460 || minute >= 1100 ? "dusk" : "day"),
+      snow: nature ? ((q.get("snow") as "now" | null) ?? null) : null, sun: picture === "arc" ? { up, from: at(from), until: at(from + 720) } : null,
+    };
+  }
+
   private clockwork() {
     const now = new Date(), today = new Date(now.getTime() - 180 * 60_000);
     const row = [-1, 0, 1, 2].flatMap((days) => {
@@ -346,8 +358,9 @@ export class World extends EventTarget {
     const light = lightAt(plan, skip, this.settings.house.curve, minute < 180 ? minute + 1440 : minute, mode) ?? null;
     const w = this.settings.options.wake, morning = this.settings.features.wake && !this.on("away") && w.room && w.lamps.length ? row.find((x) => x.phase === "waking" && x.at > now)?.at.toISOString() : undefined;
     const wake = morning ? { room: w.room!, at: morning, skip: this.home.wake?.at === morning && this.home.wake.skip, now: false } : null;
-    if (JSON.stringify([day, light, wake]) === JSON.stringify([this.home.day, this.home.light, this.home.wake])) return;
-    this.tell({ day, light, wake });
+    const picture = this.pictured(minute);
+    if (JSON.stringify([day, light, wake, picture?.sky]) === JSON.stringify([this.home.day, this.home.light, this.home.wake, this.home.picture?.sky])) return;
+    this.tell({ day, light, wake, picture });
   }
 
   private tell(change: Partial<Home>) {

@@ -26,8 +26,15 @@ SETTABLE: dict[str, set[str]] = {
     "button": {"press"},
     "camera": {"motion"},
     "phone": {"home"},
-    "weather": {"temperature", "humidity"},
+    "weather": {"temperature", "humidity", "condition", "forecast"},
 }
+# what a weather report of Home Assistant can say
+CONDITIONS = (
+    "clear-night", "cloudy", "exceptional", "fog", "hail", "lightning", "lightning-rainy", "partlycloudy", "pouring",
+    "rainy", "snowy", "snowy-rainy", "sunny", "windy", "windy-variant",
+)  # fmt: skip
+# days of the invented forecast, if the home file does not list its own
+FORECAST_DAYS = 5
 
 
 @dataclass
@@ -138,7 +145,8 @@ class Home:
         self.weather: Device | None = None
         if weather := data.get("weather"):
             name = "Wetter" if language == "de" else "Weather"
-            self.weather = Device(id="weather", kind="weather", name=name, values={"available": True, **weather})
+            values = {"available": True, "condition": "cloudy", "forecast": ["cloudy"] * FORECAST_DAYS, **weather}
+            self.weather = Device(id="weather", kind="weather", name=name, values=values)
         self.phones: dict[str, Device] = {
             person["id"]: Device(
                 id=f"{person['id']}_phone",

@@ -85,6 +85,7 @@ Aufnahmen von UniFi Protect, Reolink und Frigate nutzt TARS mit. Das ist bisher 
 | Ihr habt schon Automationen | TARS übernimmt nur, wozu du Ja sagst | Andere Automationen |
 | Du sagst lieber, was du willst | Deine KI schlägt es vor, du sagst Ja oder Nein | KI-Zugang |
 | Das Tablet im Flur soll euer Zuhause zeigen | Home Assistant startet mit TARS | Startseite |
+| Eure Startseite soll nach euch aussehen | Neun Bilder oder nur euer Licht. Sie gehen mit euren Lampen, der Tageszeit und dem Schnee mit | Titelbild |
 | Eine Lampe ist im falschen Raum gelandet | Ein Tipp macht es rückgängig | Rückgängig |
 | Etwas klappt nicht | Du kopierst einen Bericht ohne Namen und Adressen | Hilfe |
 | „Filmabend“, laut gesagt | Eure Sprachbefehle und Automationen können TARS nutzen | [Auf TARS aufbauen](build.md) |

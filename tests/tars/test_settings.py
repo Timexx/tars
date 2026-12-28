@@ -57,6 +57,10 @@ def test_accepts_what_the_interface_suggests(file: str) -> None:
         ("options/camera/cameras", [{"id": "a", "rooms": ["kitchen"] * 2}]), ("options/camera/cameras", [{"id": "a"}]),
         ("options/camera/months", 2), ("options/camera/months", False), ("options/camera/sound", "yes"),
         ("options/camera/people", ["a"] * 2), ("options/camera/watch", ...), ("features/camera", None),
+        ("look", None), ("look", {}), ("look", {"picture": "sea"}), ("look", {"animals": True}),
+        ("look", {"picture": "city", "animals": True}), ("look", {"picture": None, "animals": True}),
+        ("look", {"picture": "sea", "animals": 1}), ("look", {"picture": "sea", "animals": "yes"}),
+        ("look", {"picture": "sea", "animals": True, "snow": True}),
     ],
 )  # fmt: skip
 def test_refuses(settings: dict[str, Any], path: str, value: Any) -> None:
@@ -82,6 +86,26 @@ def test_what_was_saved_before_the_cameras_has_none(settings: dict[str, Any]) ->
     assert check(put(settings, "options/camera", chosen))["options"]["camera"] == chosen
 
 
+def test_what_was_saved_before_the_pictures_has_none(settings: dict[str, Any]) -> None:
+    """Also sent by a page that has been open since then."""
+    old = {key: value for key, value in settings.items() if key != "look"}
+    none = {"picture": "none", "animals": True}
+    assert check(copy.deepcopy(old)) == old | {"look": none}
+    # each gets its own
+    check(copy.deepcopy(old))["look"]["picture"] = "sea"
+    assert check(copy.deepcopy(old))["look"] == none
+
+
+@pytest.mark.parametrize("picture", const.PICTURES)
+def test_every_picture_can_be_chosen(settings: dict[str, Any], picture: str) -> None:
+    look = {"picture": picture, "animals": False}
+    assert check(put(settings, "look", look))["look"] == look
+
+
+def test_only_pictures_know_snow() -> None:
+    assert set(const.NATURE) < set(const.PICTURES) - {"none"}
+
+
 @pytest.mark.parametrize("raw", [None, [], "tars", 1, {}])
 def test_refuses_what_is_no_document(raw: Any) -> None:
     with pytest.raises(vol.Invalid):
@@ -98,6 +122,7 @@ def test_both_languages_know_the_same_words() -> None:
     assert _names("PHASES") == const.PHASES
     assert _names("FEATURES") == const.FEATURES
     assert _names("LEVELS") == const.LEVELS
+    assert _names("PICTURES") == const.PICTURES
     kinds = re.search(r"export type Kind =([^;]+);", MODEL)
     assert kinds and tuple(re.findall(r'"(\w+)"', kinds.group(1))) == const.KINDS
 

@@ -85,6 +85,7 @@ TARS also uses what UniFi Protect, Reolink and Frigate record. So far this has o
 | You already have automations | TARS only takes over what you say yes to | Other automations |
 | You would rather say it than tap it | Your AI suggests it, you say yes or no | AI access |
 | The tablet in the hallway should show your home | Home Assistant opens with TARS | Start page |
+| Your home page should look like yours | Nine pictures, or your light alone. They go with your lamps, the time of day and the snow | Cover picture |
 | A lamp has ended up in the wrong room | One tap takes it back | Undo |
 | Something isn't working | You copy a report without names or addresses | Help |
 | "Film night", said out loud | Your voice commands and automations can use TARS | [Build on TARS](build.md) |

@@ -1,6 +1,6 @@
 // What TARS tells everybody who is signed in: rooms, devices and what is going on. No settings, no people, nothing about
 // other automations. The twin is custom_components/tars/home.py. What the devices are doing comes from `hass.states`.
-import type { Can, Kind, Lang, Level, Phase } from "./model";
+import type { Can, Kind, Lang, Level, Phase, Picture } from "./model";
 import type { Place } from "./tone";
 
 export interface HomeDevice {
@@ -80,11 +80,16 @@ export interface Home {
   guests: { room: string; until: string }[] | null;
   /** what waits for an answer of an administrator: the proposal of their AI, or whether Home Assistant should open with TARS */
   offer: "proposal" | "start_page" | null;
+  /** the picture behind the large statement, if somebody has chosen one, and the sky it shows */
+  picture?: HomePicture | null;
   /** its time zone. Missing: the one of this device */
   zone?: string;
   /** who watches over the house, and what has moved, the newest first */
   guard: { state: "waiting" | "watching"; since: string; seen: HomeSight[] } | null;
 }
+/** `sky`: how light it is outside · `snow`: falling, or on its way within two days · `sun`: from its rise to its setting while it
+ *  is up, otherwise from its setting to its rise. Only told to the picture that shows it. */
+export interface HomePicture { is: Exclude<Picture, "none">; animals: boolean; sky: "day" | "dusk" | "dark"; snow: "now" | "soon" | null; sun: { up: boolean; from: string; until: string } | null }
 /** Where the air outside is measured, by entity or "entity@attribute". `room`: the garden, if something there measures ·
  *  `report`: then the weather report as well, to reckon with where the garden does not know both */
 export interface HomeOutside { room?: string; temperature?: string; humidity?: string; report?: { temperature: string; humidity: string } }

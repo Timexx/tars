@@ -20,6 +20,10 @@ LANGUAGES: Final = ("en", "de")
 HOLDS: Final = ("hour", "night", "morning")
 # what happens when a lamp has power again, see "Power again" in docs/features.md
 POWERS: Final = ("usual", "stay")
+# the picture on the home page that people can choose
+PICTURES: Final = ("none", "mountains", "sea", "forest", "dunes", "aurora", "door", "flow", "arc", "lights")
+# those of them that show the land outside, only these know snow
+NATURE: Final = ("mountains", "sea", "forest", "dunes", "aurora")
 
 # recorders whose earlier pictures TARS can fetch, by the name of the integration, see docs/cameras.md
 RECORDERS: Final = {"unifiprotect": "UniFi Protect", "reolink": "Reolink", "frigate": "Frigate"}
