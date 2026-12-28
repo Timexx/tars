@@ -79,6 +79,8 @@ NEVER: Final = {
     "people": "TARS takes nothing about people from an AI",
     "messages": 'who gets messages is decided by the person. Quiet hours go into "quiet"',
     "guests": 'guests are set up by the person in TARS, only {"features": {"guests": {"on": true}}} can be proposed',
+    "camera": "cameras are set up by the person in TARS",
+    "cameras": "cameras are set up by the person in TARS",
 }
 
 
@@ -154,6 +156,7 @@ FEATURE_HELP: Final[dict[str, tuple[str, dict[str, Option]]]] = {
     "choreo": ("Lamps come on one group after the other. The person composes this in TARS.", {}),
     "guests": ("Guests control the light of their room with their phone. The person sets this up in TARS.", {}),
     "sound": ("Messages of TARS have their own sound on iPhones.", {}),
+    "camera": ("Photos and videos while nobody is at home. The person sets this up in TARS.", {}),
 }
 WANTED: Final = {
     "lamps": "a lamp or a socket with a lamp in it",
@@ -254,9 +257,14 @@ LONG_ID: Final = re.compile(r"[0-9a-f]{32}")
 SHORT_ID: Final = re.compile(r"[0-9a-f]{4,32}")
 
 
+def seen(inventory: dict[str, Any]) -> list[dict[str, Any]]:
+    """The devices an AI is told about and may speak of. Cameras are none of its business, see docs/cameras.md."""
+    return [device for device in inventory["devices"] if device["kind"] != "camera"]
+
+
 def short_ids(inventory: dict[str, Any]) -> dict[str, str]:
     """As much of each id as it takes to tell the devices apart. An AI has to write them again and again."""
-    ids = [device["id"] for device in inventory["devices"]]
+    ids = [device["id"] for device in seen(inventory)]
     if not ids or not all(LONG_ID.fullmatch(each) for each in ids):
         return {}
     length = next(n for n in range(4, 33) if len({each[:n] for each in ids}) == len(set(ids)))
@@ -354,6 +362,7 @@ def _room_refs(options: dict[str, Any]) -> set[str]:
         *(x for rooms in guests["open"].values() for x in rooms),
     }
     refs |= {moment["room"] for moment in options["choreo"]["moments"]}
+    refs |= {room for camera in options["camera"]["cameras"] for room in camera["rooms"]}
     return refs | {options["wake"].get("room", "")}
 
 
@@ -381,7 +390,7 @@ class _Draft:
         # the names of the proposal are always those of the whole result, also when only parts of it are taken
         self.meant = self.after if meant is None else meant
         self.inventory, self.proposal = inventory, proposal
-        self.devices: dict[str, Any] = {device["id"]: device for device in inventory["devices"]}
+        self.devices: dict[str, Any] = {device["id"]: device for device in seen(inventory)}
         self.ids = sorted(self.devices)
         self.problems: list[str] = []
         # what each part made of the settings, before the features came
@@ -606,6 +615,12 @@ class _Draft:
         }
         if options["wake"].get("room") in gone:
             del options["wake"]["room"]
+        # no rooms means everything: a camera that loses its last one stops filming instead
+        options["camera"]["cameras"] = [
+            camera | {"rooms": left}
+            for camera in options["camera"]["cameras"]
+            if (left := [room for room in camera["rooms"] if room not in gone]) or not camera["rooms"]
+        ]
 
     def names(self, given: Any) -> None:
         if not isinstance(given, dict):
@@ -763,6 +778,8 @@ class _Draft:
                 self._switch(feature, where, value)
             elif key in options:
                 self._option(feature, where, options[key], options[key].field or key, value)
+            elif feature == "camera":
+                self.problem(where, "the person sets this up in TARS")
             elif not options:
                 self.problem(where, 'the person sets this up in TARS, only "on" can be proposed')
             else:
@@ -771,6 +788,9 @@ class _Draft:
     def _switch(self, feature: str, where: str, on: Any) -> None:
         if not isinstance(on, bool):
             return self.problem(where, "has to be true or false")
+        # nobody films a home because an AI said so
+        if feature == "camera" and on and not self.before["features"][feature]:
+            return self.problem(where, "the person switches this on in TARS")
         # as the interface does it: whoever lets guests in wants the mode for guests as well
         if feature == "guests" and on and not self.after["features"][feature]:
             self.after["house"]["modes"]["guests"] = True
@@ -980,7 +1000,7 @@ def said(proposal: dict[str, Any]) -> str:
 
 def present(settings: Settings, inventory: dict[str, Any]) -> dict[str, Any]:
     """What is set now, as a proposal that changes nothing. Only what an AI may see."""
-    devices = {device["id"]: device for device in inventory["devices"]}
+    devices = {device["id"]: device for device in seen(inventory)}
     placed = {device: values for device, values in settings["devices"].items() if device in devices}
     house = settings["house"]
     return {
@@ -1050,7 +1070,7 @@ def words(before: Settings, after: Settings, inventory: dict[str, Any], proposal
 
 def _seen_names(settings: Settings, inventory: dict[str, Any]) -> dict[str, str]:
     placed = settings["devices"]
-    return {device["id"]: placed.get(device["id"], {}).get("name") or device["name"] for device in inventory["devices"]}
+    return {device["id"]: placed.get(device["id"], {}).get("name") or device["name"] for device in seen(inventory)}
 
 
 def _room_words(before: Settings, after: Settings) -> list[str]:

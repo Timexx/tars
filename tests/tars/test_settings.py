@@ -52,6 +52,11 @@ def test_accepts_what_the_interface_suggests(file: str) -> None:
         ("rooms/0/floor", "nowhere"), ("rooms/0/id", "kitchen"), ("devices/tv_strip", {"room": "nowhere"}),
         ("devices/tv_strip", {"owner": "me"}), ("others", {"a": {"do": "delete"}}), ("others", {"a": {}}),
         ("options/timer/devices", ["a"] * 2), ("options/timer/devices", [str(i) for i in range(3001)]),
+        ("options/camera/cameras", [{"id": "a", "rooms": []}] * 2),
+        ("options/camera/cameras", [{"id": str(i), "rooms": []} for i in range(51)]),
+        ("options/camera/cameras", [{"id": "a", "rooms": ["kitchen"] * 2}]), ("options/camera/cameras", [{"id": "a"}]),
+        ("options/camera/months", 2), ("options/camera/months", False), ("options/camera/sound", "yes"),
+        ("options/camera/people", ["a"] * 2), ("options/camera/watch", ...), ("features/camera", None),
     ],
 )  # fmt: skip
 def test_refuses(settings: dict[str, Any], path: str, value: Any) -> None:
@@ -63,6 +68,18 @@ def test_without_an_answer_about_power_it_is_as_usual(settings: dict[str, Any]) 
     """Saved before it could be chosen, or sent by a page that has been open since then."""
     assert check(put(settings, "house/power", ...)) == put(settings, "house/power", "usual")
     assert check(put(settings, "house/power", "stay"))["house"]["power"] == "stay"
+
+
+def test_what_was_saved_before_the_cameras_has_none(settings: dict[str, Any]) -> None:
+    """Also sent by a page that has been open since then."""
+    old = put(put(settings, "features/camera", ...), "options/camera", ...)
+    none = {"cameras": [], "watch": True, "empty": True, "sound": False, "people": [], "months": 0}
+    assert check(copy.deepcopy(old)) == put(put(settings, "features/camera", False), "options/camera", none)
+    # each gets lists of its own
+    check(copy.deepcopy(old))["options"]["camera"]["cameras"].append("a")
+    assert check(copy.deepcopy(old))["options"]["camera"]["cameras"] == []
+    chosen = none | {"cameras": [{"id": str(i), "rooms": ["gone"]} for i in range(50)], "people": ["a"], "months": 12}
+    assert check(put(settings, "options/camera", chosen))["options"]["camera"] == chosen
 
 
 @pytest.mark.parametrize("raw", [None, [], "tars", 1, {}])

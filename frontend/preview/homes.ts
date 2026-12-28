@@ -56,13 +56,18 @@ export function inventory(id: HomeId | "empty", lang: Lang, bridge = false): Inv
   }
   return inv;
 }
+/** One entry of dev/homes/*.yaml as TARS would find it. A camera says how TARS gets its pictures, and `by` which recorder. */
+export function device(d: any, name: string): Inventory["devices"][number] {
+  const kind = d.kind as Kind, camera = kind === "camera" ? { camera: { how: d.how ?? "video", ...(d.by ? { by: d.by as string } : {}), saves: !!d.saves }, entities: { main: `camera.${d.id}` } } : {};
+  return { id: d.id, name, kind, area: d.area, can: d.can, hue: d.via === "hue", power: d.power, ...camera };
+}
 function base(id: HomeId, lang: Lang): Inventory {
   const h = HOMES[id], n = (x: any) => x.name[lang] as string;
   return {
     name: n(h),
     floors: (h.floors ?? []).map((f: any) => ({ id: f.id, name: n(f), level: f.level })),
     areas: h.areas.map((a: any) => ({ id: a.id, name: n(a), icon: a.icon, floor: a.floor })),
-    devices: h.devices.map((d: any) => ({ id: d.id, name: n(d), kind: d.kind as Kind, area: d.area, can: d.can, hue: d.via === "hue", power: d.power })),
+    devices: h.devices.map((d: any) => device(d, n(d))),
     groups: h.groups.map((g: any) => ({ id: g.id, name: n(g), source: g.source, area: g.area, members: g.members })),
     people: h.persons.map((p: any) => ({ id: p.id, name: p.name, phone: p.phone })),
     ...FOUND[id](lang === "de"),

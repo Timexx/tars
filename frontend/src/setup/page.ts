@@ -2,7 +2,7 @@
 // they only put a different frame around them.
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import {
-  FEATURES, LEVELS, CURVE, PHASES, adopt, canDecide, clock, cover, devicesIn, dropRoom, homeless, isLamp, keep, leftOut, knownRooms, limits, missing, movePhase, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
+  FEATURES, LEVELS, CURVE, PHASES, adopt, canDecide, clock, cover, devicesIn, dropRoom, filming, homeless, isLamp, keep, leftOut, knownRooms, limits, missing, movePhase, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
   type DayPlan, type Device, type Found, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
 } from "../core/model";
 import type { Mode } from "../core/curve";
@@ -16,6 +16,8 @@ import type { Place, Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
 import { compose } from "../core/compose";
 import "../moments/list";
+import { sensorChips } from "./cameras";
+import { same } from "../core/review";
 import type { Live } from "../moments/editor";
 import { keyed } from "lit/directives/keyed.js";
 import { bridgeArt, artStyle, featureArt, frontArt, lookArt, nextDoorArt, plainArt, stripArt, syncArt, wayArt } from "../ui/art";
@@ -56,6 +58,12 @@ export interface Actions {
   can?: { hue: boolean };
   /** plays a light moment with the real lamps. Missing until there are some. */
   live?: Live;
+  /** the still picture of a camera, as Home Assistant hands it out. Missing where there is none */
+  picture?(entity: string): string | undefined;
+  /** how many recordings keeping them only this many months would delete */
+  older?(months: number): Promise<number>;
+  /** a test report with every chosen camera. Fails if TARS can't. */
+  tryCameras?(): Promise<void>;
   leave(): void;
   /** a page of Home Assistant where something for TARS is set: its network, or the password of the Wi-Fi for guests */
   open?(where: "network" | "password"): void;
@@ -577,13 +585,22 @@ export class TarsPage extends LitElement {
 
   // ------------------------------------------------------------------ features
 
+  private switchFeature(f: (typeof FEATURES)[number]) {
+    this.store.change((s) => {
+      s.features[f] = !s.features[f];
+      if (f === "guests" && s.features[f]) s.house.modes.guests = true;
+      // nobody has chosen cameras yet: suggested for the rooms as they are by now, not as they were at the start
+      const list = s.options.camera.cameras;
+      if (f === "camera" && s.features[f] && (!list.length || same(list, suggest(this.inv, s.language).options.camera.cameras))) s.options.camera.cameras = filming(this.inv, s.devices, s.rooms);
+    });
+  }
   private features() {
     const t = this.t;
     return html`${this.head(t("features.title"), t("features.lead"))}<div class="many"><div class="pics">${FEATURES.map((f) => {
       const lack = missing(f, this.inv), on = this.s.features[f] && !lack;
-      return html`<button class="pic tap ${on ? "on" : ""}" role="switch" aria-checked=${on} ?disabled=${!!lack} @click=${() => this.store.change((s) => { s.features[f] = !s.features[f]; if (f === "guests" && s.features[f]) s.house.modes.guests = true; })}>
+      return html`<button class="pic tap ${on ? "on" : ""}" role="switch" aria-checked=${on} ?disabled=${!!lack} @click=${() => this.switchFeature(f)}>
         <span class="im">${featureArt[f]()}</span><span class="tx"><b>${t(`feature.${f}`)}</b><small>${lack ? t(`missing.${lack}`) : t(`feature.${f}.sub`)}</small></span><span class="sw"></span></button>`; })}</div></div>
-      ${this.inSettings ? html`<section><h2 class="lab">${t("nav.change")}</h2><div class="stack">${FEATURES.filter((f) => this.s.features[f] && f !== "sound").map((f) => html`<button class="r" @click=${() => this.go({ page: f === "choreo" ? "moments" : `ask:${f as Ask}` })}><span class="t"><b>${t(`feature.${f}`)}</b></span>${icon("chevron")}</button>`)}</div></section>` : html`<p class="note">${t("features.always")}</p>`}`;
+      ${this.inSettings ? html`<section><h2 class="lab">${t("nav.change")}</h2><div class="stack">${FEATURES.filter((f) => this.s.features[f] && f !== "sound").map((f) => html`<button class="r" @click=${() => this.go({ page: f === "choreo" ? "moments" : f === "camera" ? "cameras" : `ask:${f as Ask}` })}><span class="t"><b>${t(`feature.${f}`)}</b></span>${icon("chevron")}</button>`)}</div></section>` : html`<p class="note">${t("features.always")}</p>`}`;
   }
   private ask(f: Ask) {
     const t = this.t, s = this.s, o = s.options, title = this.head(t(`ask.${f}.title`), t(`ask.${f}.lead`)), pic = html`<div class="card shot only">${featureArt[f]()}</div>`;
@@ -622,7 +639,8 @@ export class TarsPage extends LitElement {
       }), roomIcon(r.icon, 18)))}</div><p class="note">${t("ask.choreo.more")}</p>`;
     }
     if (f === "simulation") return html`${title}${pic}${this.byRoom((d) => isLamp(d, s), o.simulation.lamps, (x, ids, on) => { const e = x.options.simulation; e.lamps = on ? [...new Set([...e.lamps, ...ids])] : e.lamps.filter((id) => !ids.includes(id)); })}`;
-    if (f === "guard") return html`${title}${pic}<div class="chips">${this.inv.devices.filter((d) => ["motion", "presence", "contact"].includes(d.kind) && s.devices[d.id]?.room).map((d) => this.pick(d.kind === "contact" ? nameOf(s, d) : this.roomName(s.devices[d.id].room), o.guard.sensors.includes(d.id), () => this.store.change((x) => this.flip(x.options.guard.sensors, d.id)), this.deviceIcon(d, 16)))}</div>${this.inv.devices.some((d) => ["motion", "presence"].includes(d.kind) && o.guard.sensors.includes(d.id)) ? html`<p class="hint">${icon("alert")}<span>${t("ask.guard.pets")}</span></p>` : nothing}
+    if (f === "camera") return html`${title}${pic}${this.cameras()}`;
+    if (f === "guard") return html`${title}${pic}${sensorChips(this.inv, s, (id) => this.store.change((x) => this.flip(x.options.guard.sensors, id)))}${this.inv.devices.some((d) => ["motion", "presence"].includes(d.kind) && o.guard.sensors.includes(d.id)) ? html`<p class="hint">${icon("alert")}<span>${t("ask.guard.pets")}</span></p>` : nothing}
       <section><h2 class="lab">${t("ask.guard.calm")}</h2>${this.segment(t("ask.guard.calm"), [5, 10, 20].map((n) => [n, t("ask.minutes", n)] as [number, string]), o.guard.calm, (v) => this.store.change((x) => (x.options.guard.calm = v)))}</section>
       ${this.inv.devices.some((d) => d.kind === "vacuum") ? this.toggle({ on: o.guard.robot, title: t("ask.guard.robot"), sub: t("ask.guard.robot.sub"), icon: icon("vacuum"), flip: () => this.store.change((x) => (x.options.guard.robot = !x.options.guard.robot)) }) : nothing}`;
     const net = this.inv.outside, line = (ok: boolean, key: Key) => html`<li class=${ok ? "ok" : "no"}>${icon(ok ? "check" : "close", 18)}${t(key)}</li>`;
@@ -772,13 +790,17 @@ export class TarsPage extends LitElement {
       <div class="stack"><div class="stack" role="radiogroup" aria-label=${t("front.title")}>${way(true, "home")}${way(false, "dashboard")}</div><p class="note" role="status">${this._lost ? t("front.failed") : t("front.note")}</p></div></div>`;
   }
 
+  // ------------------------------------------------------------------ cameras
+
+  private cameras() { return html`<tars-cameras .store=${this.store} .act=${this.act} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-cameras>`; }
+
   // ------------------------------------------------------------------ frame
 
   private sheetHead(title: string, sub = "") { return html`<div class="sh"><h2>${title}${sub ? html`<small>${sub}</small>` : nothing}</h2><button class="round" aria-label=${this.t("nav.close")} @click=${this.close}>${icon("close")}</button></div>`; }
   private content() {
     const p = this.page;
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
-    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, others: () => this.others(), overview: () => this.overview(), front: () => this.front(), help: () => html`<tars-help .store=${this.store} .report=${this.act.report}></tars-help>`, done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
+    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, cameras: () => html`${this.head(this.t("cameras.title"), this.t("cameras.lead"))}${this.cameras()}`, others: () => this.others(), overview: () => this.overview(), front: () => this.front(), help: () => html`<tars-help .store=${this.store} .report=${this.act.report}></tars-help>`, done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
   private sheetBody() {
     return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
@@ -902,6 +924,8 @@ export class TarsPage extends LitElement {
       .done { justify-items: center; text-align: center; gap: 30px; } .done .shot { width: min(720px, 100%); } .done .lead { margin: 0 auto; }
       /* a question with its picture beside it */
       .ask { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 36px; } .ask > * { grid-column: 2; } .ask > header { grid-column: 1 / -1; } .ask > .shot.only { grid-column: 1; grid-row: 2 / span 12; align-self: start; } .ask > .shot.only .art { aspect-ratio: 160 / 118; }
+      /* cameras need the width: the picture of the question stands beside its words only */
+      .ask.camera { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } .ask.camera > header { grid-column: 1; align-self: center; } .ask.camera > .shot.only { grid-column: 2; grid-row: 1; } .ask.camera > .shot.only .art { aspect-ratio: 160 / 70; } .ask.camera > tars-cameras { grid-column: 1 / -1; }
       .ai .half { gap: 14px; } .ai > .stack:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 420px) { .half:not(.tight) { grid-template-columns: 1fr; } .sheet .half { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

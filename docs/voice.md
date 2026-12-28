@@ -65,6 +65,8 @@ Never talk down what people have built. It is "today", not "the old way".
 | sensor | Melder, Sensor | binary sensor, detector |
 | socket | Steckdose | plug, switch entity |
 | message | Meldung | notification, push |
+| report (camera) | Meldung | event, alert, incident |
+| recording | Aufnahme | clip, footage, Mitschnitt |
 | your day | euer Tag | schedule, phases |
 | away | verreist | absence mode, vacation mode |
 | by hand | von Hand | manual override |

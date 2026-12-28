@@ -9,11 +9,13 @@ from typing import Any
 
 import probatio as vol
 
-from .const import DAY_END, DAY_START, FEATURES, HOLDS, LANGUAGES, LEVELS, PHASES, POWERS
+from .const import DAY_END, DAY_START, FEATURES, HOLDS, KEPT_MONTHS, LANGUAGES, LEVELS, PHASES, POWERS
 
 VERSION = 1
 MAX_ROOMS = 100
 MAX_ITEMS = 3000
+MOST_CAMERAS = 50
+MOST_PEOPLE = 100
 
 type Settings = dict[str, Any]
 
@@ -163,6 +165,28 @@ def _moments(moments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return moments
 
 
+def _cameras(cameras: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    _unique([camera["id"] for camera in cameras])
+    return cameras
+
+
+# which cameras film, when, and who may see it, see docs/cameras.md
+CAMERA = {
+    vol.Required("cameras"): vol.All(
+        [{vol.Required("id"): ID, vol.Required("rooms"): IDS}], vol.Length(max=MOST_CAMERAS), _cameras
+    ),
+    vol.Required("watch"): bool,
+    vol.Required("empty"): bool,
+    vol.Required("sound"): bool,
+    vol.Required("people"): vol.All([ID], vol.Length(max=MOST_PEOPLE), _unique),
+    vol.Required("months"): vol.All(_whole, vol.In(KEPT_MONTHS)),
+}
+
+
+def _no_camera() -> dict[str, Any]:
+    return {"cameras": [], "watch": True, "empty": True, "sound": False, "people": [], "months": 0}
+
+
 OPTIONS = {
     vol.Required("motion"): {
         vol.Required("rooms"): IDS,
@@ -197,6 +221,8 @@ OPTIONS = {
         vol.Required("open"): vol.All({ID: IDS}, vol.Length(max=MAX_ROOMS)),
         vol.Required("wifi"): _text(32),
     },
+    # missing in the same way as `house.power`
+    vol.Optional("camera", default=_no_camera): CAMERA,
 }
 DECISION = {
     vol.Required("do"): vol.In(("keep", "replace")),
@@ -270,7 +296,9 @@ SCHEMA = vol.Schema(
                 ),
                 vol.Required("quiet"): {vol.Required("from"): MINUTE_OF_DAY, vol.Required("to"): MINUTE_OF_DAY},
             },
-            vol.Required("features"): {vol.Required(feature): bool for feature in FEATURES},
+            vol.Required("features"): {vol.Required(feature): bool for feature in FEATURES if feature != "camera"}
+            # missing in what was saved before cameras came, and in a page that is still open
+            | {vol.Optional("camera", default=False): bool},
             vol.Required("options"): OPTIONS,
             vol.Required("others"): vol.All({ID: DECISION}, vol.Length(max=MAX_ITEMS)),
             vol.Required("backup"): bool,

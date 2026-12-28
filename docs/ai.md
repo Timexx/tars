@@ -19,6 +19,7 @@ People can talk to the AI they already use, and it fills in what they would othe
   A conversation agent or voice assistant gets nothing.
 - **It never sees** people, who is at home, states of any device, notification services, network names, the Hue Bridge, guests, messages, or what other
   automations do. It does see names of rooms and devices, because it can't help without them. The page says so before anything is opened or copied.
+- **Cameras stay with the person.** It gets no camera as a device and never a picture, and it can neither switch `camera` on nor change what belongs to it.
 - **It never answers for the person.** A proposal that touches `others`, `huePaired`, `backup`, the start page, people and their messages, or guests is refused in words.
 - What an AI app does with the login of an administrator *outside* these tools is not in the hands of TARS. The page says: use an app you trust.
 - Text from an AI is data. It is shown as plain text, cut to its length, without signs nobody can see, and never as markup. A name without anything to see is a problem. Names that are in the settings already are never changed by this.
@@ -46,7 +47,7 @@ One JSON object, made to be written by an AI and read by a person. Names instead
 - `rooms` is the whole list when it is there: a room that is not in it is gone, a device that is in none has no room. A room that keeps its name keeps its id,
   its icon, its groups and everything that hangs on it. A room that says nothing about `devices` keeps them. `kind` is one of the kinds the setup offers
   and gives a room its icon. A room that is there already keeps its own one, unless it is to be another kind of room than it looks like. `was` is the present name of a room that gets another one: it stays the same room and gets exactly the new name, also when only capital letters change. Names are compared without caring for capital letters, for signs nobody can see, or for how an accent is written. If two rooms have the same name, their `floor` has to tell them apart, or else the exact spelling.
-- A room that goes away also leaves the options of the features (motion, climate, wake, guests). Light moments stay, they are the person's work.
+- A room that goes away also leaves the options of the features (motion, climate, wake, guests, cameras). A camera whose last room goes no longer films. Light moments stay, they are the person's work.
 - `day`: only the times that change. The phases come in their order, times after midnight belong to the night before.
 - `features`: `on` and the options of docs/features.md, with rooms by name and devices by id. The two lists of `evening` are called `turn_on` and `turn_off`,
   because `on` switches the feature itself. A list replaces the present one, but keeps what the AI could not see, such as a hidden lamp. Its order says nothing.

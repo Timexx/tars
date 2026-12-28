@@ -263,7 +263,7 @@ class Ai:
             "language": LANGUAGE_NAMES[settings["language"]],
             "floors": [floor["name"] for floor in settings["floors"]],
             "room_kinds": {kind: label for kind, label, _ in proposal.ROOM_KINDS},
-            "devices": [_device(device, settings, areas) for device in inventory["devices"]],
+            "devices": [_device(device, settings, areas) for device in proposal.seen(inventory)],
             "now": proposal.present(settings, inventory),
             "features": {
                 key: {"does": does, "options": {option: about.about for option, about in options.items()}}

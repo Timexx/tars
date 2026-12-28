@@ -47,6 +47,7 @@ const OPTIONS: { [F in keyof Options]: Record<keyof Options[F], Kind | "fixed" |
   guard: { sensors: "devices", robot: "flag", calm: "minutes" },
   choreo: { moments: "fixed" },
   guests: { rooms: "rooms", shared: "rooms", open: "open", wifi: "fixed" },
+  camera: { cameras: "fixed", watch: "fixed", empty: "fixed", sound: "fixed", people: "fixed", months: "fixed" },
 };
 
 /** The same, no matter in which order an object names its fields. What is missing is the same as undefined. */
@@ -114,7 +115,13 @@ export function review(inv: Inventory, a: Settings, b: Settings): Review {
 
   const features = FEATURES.flatMap((feature): FeatureChange[] => {
     const on = a.features[feature] === b.features[feature] ? undefined : b.features[feature], options: OptionChange[] = [];
-    if (feature in OPTIONS) {
+    if (feature === "camera") {
+      // nobody films a home because an AI said so, and what belongs to it is the person's alone. Only a room that goes may take a camera with it.
+      if (on) unseen.push("features.camera");
+      for (const k of Object.keys(OPTIONS.camera) as (keyof Options["camera"])[]) if (!same(left.options.camera[k], b.options.camera[k])) unseen.push(`camera.${k}`);
+      const gone = without(a.options.camera.cameras.map((c) => c.id), b.options.camera.cameras.map((c) => c.id));
+      if (gone.length) options.push({ feature, option: "cameras", kind: "devices", added: [], gone, stay: [] });
+    } else if (feature in OPTIONS) {
       const f = feature as keyof Options, table = OPTIONS[f] as Record<string, Kind | "fixed" | "open">, x = a.options[f] as Record<string, unknown>, y = b.options[f] as Record<string, unknown>;
       for (const option of new Set([...Object.keys(table), ...Object.keys(x), ...Object.keys(y)])) {
         const kind = table[option] ?? "fixed"; let was = x[option], is = y[option];

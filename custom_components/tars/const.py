@@ -10,15 +10,20 @@ MORNING: Final = ("early", "waking", "active", "day")
 MODES: Final = ("holiday", "away", "guests", "party")
 LEVELS: Final = ("danger", "urgent", "normal", "quiet")
 FEATURES: Final = (
-    "motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound",
+    "motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound", "camera",
 )  # fmt: skip
 KINDS: Final = (
-    "light", "plug", "cover", "motion", "presence", "contact", "air", "climate", "vacuum", "media", "button",
+    "light", "plug", "cover", "motion", "presence", "contact", "air", "climate", "vacuum", "media", "button", "camera",
 )  # fmt: skip
 LANGUAGES: Final = ("en", "de")
 HOLDS: Final = ("hour", "night", "morning")
 # what happens when a lamp has power again, see "Power again" in docs/features.md
 POWERS: Final = ("usual", "stay")
+
+# recorders whose earlier pictures TARS can fetch, by the name of the integration, see docs/cameras.md
+RECORDERS: Final = {"unifiprotect": "UniFi Protect", "reolink": "Reolink", "frigate": "Frigate"}
+# how long recordings are kept, in months. 0: until somebody deletes them
+KEPT_MONTHS: Final = (0, 1, 3, 6, 12)
 
 # A day begins at 3 o'clock. Times of the plan are minutes after midnight and may go beyond 24 hours.
 DAY_START: Final = 180

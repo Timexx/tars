@@ -6,7 +6,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -14,7 +14,7 @@ from pace import SLOWER
 from homeassistant.components.http.config import async_get_and_load_store
 from homeassistant.config_entries import SOURCE_USER, ConfigEntry, ConfigEntryState
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -990,3 +990,109 @@ def test_an_unknown_home_assistant_costs_only_the_proxy(hass, monkeypatch):
     """The proxy setting has no official way to ask for it. If it moves, everything else still works."""
     monkeypatch.setitem(sys.modules, "homeassistant.components.http.config", None)
     assert async_inventory(hass)["outside"]["proxy"] is False
+
+
+# ------------------------------------------------------------------ cameras
+
+
+def cameras(found: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
+    return [
+        (device["name"], device["entities"]["main"], device["camera"])
+        for device in found["devices"]
+        if device["kind"] == "camera"
+    ]
+
+
+def test_one_camera_for_each_device_the_first_that_can_send_video(hass: HomeAssistant) -> None:
+    home = Home(hass)
+    hall = home.area("Hallway")
+    door = home.device("Front door", area=hall)
+    # by unique id: the first without a stream, then two with one, a disabled and a hidden one before them
+    home.entity("camera.a_still", door, unique_id="1")
+    home.entity("camera.b_stream", door, unique_id="3", supported_features=2)
+    home.entity("camera.c_stream", door, unique_id="4", supported_features=2)
+    home.entity("camera.d_disabled", door, unique_id="0", disabled=True)
+    home.entity("camera.e_hidden", door, unique_id="2", hidden=True, supported_features=2)
+    home.entity("binary_sensor.door_motion", door, device_class="motion")
+    home.entity("sensor.door_lux", door, device_class="illuminance", name="Lux")
+    home.entity("camera.f_photos", home.device("Shed"))
+    found = home.read()
+    assert cameras(found) == [
+        ("Front door", "camera.b_stream", {"how": "video", "saves": False}),
+        ("Shed", "camera.f_photos", {"how": "photos", "saves": False}),
+    ]
+    camera = next(device for device in found["devices"] if device["kind"] == "camera")
+    assert camera["area"] == hall and camera["entities"] == {"main": "camera.b_stream"}
+    # the motion sensor of the same thing stays one
+    motion = next(device for device in found["devices"] if device["kind"] == "motion")
+    assert motion["entities"] == {"main": "binary_sensor.door_motion", "lux": "sensor.door_lux"}
+
+
+def test_a_camera_without_a_device_or_without_a_state(hass: HomeAssistant) -> None:
+    home = Home(hass)
+    home.entity("camera.restarting", home.device("Garden"), state=None, capabilities=None)
+    home.entities.async_update_entity("camera.restarting", supported_features=2)
+    home.entity("camera.one", unique_id="one")
+    hass.states.async_set("camera.by_hand", "idle", {"friendly_name": "By hand", "supported_features": 2})
+    hass.states.async_set("camera.by_hand_too", "idle", {"friendly_name": "By hand too"})
+    assert [(name, camera["how"]) for name, _, camera in cameras(home.read())] == [
+        ("By hand", "video"),
+        ("By hand too", "photos"),
+        ("Garden", "video"),
+        ("one", "photos"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("platform", "by"), [("unifiprotect", "UniFi Protect"), ("reolink", "Reolink"), ("frigate", "Frigate")]
+)
+def test_a_camera_with_a_recorder(hass: HomeAssistant, platform: str, by: str) -> None:
+    home = Home(hass)
+    home.entity("camera.yard", home.device("Yard"), platform=platform, supported_features=2)
+    assert cameras(home.read()) == [("Yard", "camera.yard", {"how": "recorder", "by": by, "saves": False})]
+
+
+def test_pictures_that_are_no_camera(hass: HomeAssistant) -> None:
+    home = Home(hass)
+    home.entity("camera.birdseye", platform="frigate", unique_id="abc:camera:birdseye", supported_features=2)
+    home.entity("camera.yard_person", platform="frigate", unique_id="abc:camera_snapshots:yard_person")
+    robot = home.device("Robot")
+    home.entity("vacuum.robot", robot)
+    home.entity("camera.robot_map", robot)
+    home.entity("image.yard", home.device("Yard"))
+    home.entity("camera.own", platform="tars")
+    # TARS's own are none either
+    assert cameras(home.read()) == []
+
+
+@pytest.mark.parametrize(
+    ("iot_class", "saves"),
+    [("local_push", False), ("local_polling", False), ("calculated", False), (None, False),
+     ("cloud_push", True), ("cloud_polling", True)],
+)  # fmt: skip
+def test_a_camera_that_goes_through_a_cloud_saves(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, iot_class: str | None, saves: bool
+) -> None:
+    monkeypatch.setattr(inventory, "async_get_loaded_integration", lambda _, domain: SimpleNamespace(iot_class=iot_class))
+    home = Home(hass)
+    home.entity("camera.yard", home.device("Yard"))
+    assert cameras(home.read())[0][2]["saves"] is saves
+
+
+def test_a_camera_with_a_battery_saves_it(hass: HomeAssistant) -> None:
+    home = Home(hass)
+    bell = home.device("Bell")
+    home.entity("camera.bell", bell, supported_features=2)
+    home.entity("sensor.bell_battery", bell, device_class="battery", category="diagnostic")
+    found = home.read()
+    assert cameras(found) == [("Bell", "camera.bell", {"how": "video", "saves": True})]
+    assert found["devices"][0]["entities"] == {"main": "camera.bell", "battery": "sensor.bell_battery"}
+
+
+def test_a_camera_that_learns_to_stream_is_read_anew() -> None:
+    def changed(entity_id: str, old: int, new: int) -> bool:
+        states = [State(entity_id, "idle", {"supported_features": features}) for features in (old, new)]
+        return inventory.matters({"entity_id": entity_id, "old_state": states[0], "new_state": states[1]})
+
+    assert changed("camera.yard", 0, 2)
+    assert not changed("camera.yard", 1, 0) and not changed("media_player.tv", 0, 2)
