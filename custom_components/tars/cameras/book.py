@@ -79,6 +79,11 @@ def _has_files(report: Json) -> bool:
     return any(take["video"] or any(take["photos"]) for take in report["takes"])
 
 
+def _is_wanted(report: Json) -> bool:
+    """There is a recording, or one is still to come."""
+    return _has_files(report) or any(take["state"] == "waiting" for take in report["takes"])
+
+
 def _spot(report_room: str | None, device: str) -> tuple[str, str]:
     """What counts as the same place."""
     return ("room", report_room) if report_room else ("device", device)
@@ -308,16 +313,16 @@ class Book:
         self._add_takes(report, cameras)
 
     def _trim(self, newest: Json) -> None:
-        """At most so many lines. The oldest without a recording go, one with files never does."""
+        """At most so many lines. The oldest without a recording go, one with files or waiting for them never does."""
         while len(self._reports) > MOST:
             index = self._kept
             while index < len(self._reports) and _has_files(self._reports[index]):
                 index += 1
             self._kept = index
-            if index < len(self._reports) and self._reports[index] is newest:
+            while index < len(self._reports) and (
+                self._reports[index] is newest or _is_wanted(self._reports[index])
+            ):
                 index += 1
-                while index < len(self._reports) and _has_files(self._reports[index]):
-                    index += 1
             if index >= len(self._reports):
                 return
             self._forget(index)
@@ -441,7 +446,7 @@ class Book:
         return [
             report["id"]
             for report in self._reports[:end]
-            if _has_files(report) or any(take["state"] == "waiting" for take in report["takes"])
+            if _is_wanted(report)
         ]
 
     # ------------------------------------------------------------------ space

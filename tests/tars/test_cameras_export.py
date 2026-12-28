@@ -144,14 +144,23 @@ def test_several_cameras_and_several_photos(tmp_path: Path, disk: Path) -> None:
             f"photos/{first}_2.jpg",
             f"videos/{first}_2.mp4",
             f"photos/{second}.jpg",
-            f"photos/{second}_2.jpg",
-            f"photos/{second}_3.jpg",
+            f"photos/{second}_p2.jpg",
+            f"photos/{second}_p3.jpg",
         ]
         rows = table(archive)
         assert [(row[0], row[7]) for row in rows[1:]] == [("1", "Front"), ("1", "Front"), ("2", "Hall cam")]
         assert rows[3][8] == ", ".join(names[-3:]) and rows[3][9] == ""
         page = read(archive, "report.html")
         assert "Cameras: Front, Hall cam. 2 reports." in page and "No video." in page
+
+
+def test_the_same_name_never_twice(tmp_path: Path, disk: Path) -> None:
+    files: dict[str, Files] = {}
+    # the second photo of the first camera, and the first one of the second
+    made = report(disk, files, cameras=("Front", "Front", "Front 2"), photos=3)
+    with build(tmp_path, [made], files) as archive:
+        names = archive.namelist()
+        assert len(names) == len(set(names)) and len([name for name in names if name.startswith("photos/")]) == 9
 
 
 def test_in_german(tmp_path: Path, disk: Path) -> None:

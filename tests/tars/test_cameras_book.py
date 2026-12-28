@@ -737,14 +737,17 @@ def test_recordings_are_never_dropped_to_make_room() -> None:
     log = book(many(MOST, files=True))
     first, _ = note(log, T + MOST * 400)
     assert len(log.data()["reports"]) == MOST + 1 and log.get(first["id"]) is first
+    # its recording is still to come, so it stays as well
     second, _ = note(log, T + MOST * 400 + 400)
-    # the one that never got a recording makes room, the newest stays
-    assert log.get(first["id"]) is None and log.get(second["id"]) is second
-    assert len(log.data()["reports"]) == MOST + 1
+    assert log.get(first["id"]) is first and len(log.data()["reports"]) == MOST + 2
+    # none came: now it makes room, the newest stays
+    log.filmed(first, first["takes"][0], 0, log.span(first)[1], "own", False)
+    third, _ = note(log, T + MOST * 400 + 800)
+    assert log.get(first["id"]) is None and log.get(second["id"]) is second and log.get(third["id"]) is third
     # once one is deleted it can go
     log.delete(["20260101-000000-000000"], T)
-    note(log, T + MOST * 400 + 800)
-    assert log.get("20260101-000000-000000") is None and len(log.data()["reports"]) == MOST
+    note(log, T + MOST * 400 + 1200)
+    assert log.get("20260101-000000-000000") is None
 
 
 def test_more_than_allowed_in_what_is_saved() -> None:

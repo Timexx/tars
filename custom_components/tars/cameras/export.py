@@ -262,7 +262,8 @@ def pack(
                     )
                     photos: list[str] = []
                     for path in found.photos:
-                        more = f"_{len(photos) + 1}" if photos else ""
+                        # not just "_2": that is what a second camera of the same name gets
+                        more = f"_p{len(photos) + 1}" if photos else ""
                         if name := archive.file(path, f"{say('photo_folder')}/{stem}{more}.jpg"):
                             photos.append(name)
                     video = archive.file(found.video, f"{say('video_folder')}/{stem}.mp4") if found.video else ""
