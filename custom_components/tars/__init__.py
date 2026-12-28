@@ -12,7 +12,9 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
 from . import home, hue, panel, services, websocket
+from .cameras import commands, views
 from .const import DOMAIN
+from .features import camera
 from .features.guests import PAGE, STORE
 from .guests import door, hosts
 from .runtime import Tars, TarsConfigEntry
@@ -22,6 +24,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.SCENE, Platform.SENSOR, Platform.SWITCH]
 # the door for guests. Registered once, who is behind it changes with every reload.
 DOOR: HassKey[door.Door] = HassKey(f"{DOMAIN}_door")
+# the same for photos and videos of the cameras
+FILES: HassKey[views.Files] = HassKey(f"{DOMAIN}_camera_files")
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -31,12 +35,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     home.async_register(hass)
     hue.async_register(hass)
     hosts.async_register(hass)
+    commands.async_register(hass)
     files = await hass.async_add_executor_job(door.load_files)
     hass.data[PAGE] = "index" in files and "app" in files
     # None only where there is no web server at all, as in tests
     if hass.http is not None:
         hass.data[DOOR] = guest_door = door.Door(hass, files)
         guest_door.register(hass.http.app)
+        hass.data[FILES] = files_of_cameras = views.Files(hass)
+        files_of_cameras.register(hass.http.app)
     return True
 
 
@@ -49,6 +56,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> bool
     if guest_door := hass.data.get(DOOR):
         guest_door.house = tars.features["guests"]  # type: ignore[assignment]
         entry.async_on_unload(partial(setattr, guest_door, "house", None))
+    if files := hass.data.get(FILES):
+        files.camera = tars.features["camera"]  # type: ignore[assignment]
+        entry.async_on_unload(partial(setattr, files, "camera", None))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # who has the home open stays subscribed, and hears that TARS is gone while it is reloaded
     hass.data[home.DATA].follow(tars)
@@ -100,4 +110,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> Non
     await tars.memory.async_flush()
     await SettingsStore(hass).async_remove()
     await Memory(hass).async_remove()
+    await camera.async_remove(hass, tars.store.language)
     await Store(hass, 1, STORE).async_remove()

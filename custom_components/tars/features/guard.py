@@ -13,6 +13,7 @@ import secrets
 from collections.abc import Callable, Coroutine, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
+from homeassistant.auth.models import User
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, callback
 from homeassistant.helpers import entity_registry as er
@@ -26,6 +27,7 @@ from . import Feature, Json
 
 if TYPE_CHECKING:
     from ..runtime import Tars
+    from .camera import Camera
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -187,21 +189,41 @@ class Guard(Feature):
                 self._wait_anew()
         self._look()
 
+    # ------------------------------------------------------------------ what the cameras ask
+
+    @property
+    def watching(self) -> bool:
+        return self._is_on() and self._data["state"] == "watching"
+
+    @property
+    def since(self) -> float:
+        """Since when it has been waiting or watching."""
+        return self._data["since"]
+
     # ------------------------------------------------------------------ what people say
 
     @callback
-    def all_good(self) -> bool:
+    def all_good(self, by: User | None = None) -> bool:
         """Somebody says that everything is all right: wait for calm again. False if it is not on."""
         if not self._is_on():
             return False
+        self._camera.all_seen(by)
         self._data["seen"] = []
         self._wait_anew()
         self._look()
         return True
 
     @callback
-    def empty(self) -> bool:
+    def empty(self, by: User | None = None) -> bool:
         """Empty the list and take the movement message away. The watching goes on."""
+        if not self.clear():
+            return False
+        self._camera.all_seen(by)
+        return True
+
+    @callback
+    def clear(self) -> bool:
+        """The same, when the reports of the cameras have all been ticked off."""
         if not self._is_on():
             return False
         self._data["seen"] = []
@@ -228,7 +250,11 @@ class Guard(Feature):
         if what == "OFF":
             await self.tars.mode.async_set("away", False)
         else:
-            self.all_good()
+            self.all_good(user)
+
+    @property
+    def _camera(self) -> Camera:
+        return self.tars.features["camera"]  # type: ignore[return-value]
 
     def _is_on(self) -> bool:
         return self.active and self.away and self._data["state"] != "off"
@@ -408,7 +434,7 @@ class Guard(Feature):
         entity_id = event.data["entity_id"]
         device, contact = self._sensors[entity_id]
         now = _now()
-        counts = self._counts(device, contact, now)
+        counts = self.counts(device, contact, now)
         stuck = entity_id in data["stuck"]
         if stuck and after != STATE_ON:
             data["stuck"].remove(entity_id)
@@ -492,7 +518,7 @@ class Guard(Feature):
             and (state := self.hass.states.get(entity_id)) is not None
             and state.state == STATE_ON
             and now - state.last_changed.timestamp() < STUCK - SLACK
-            and self._counts(device, contact, now)
+            and self.counts(device, contact, now)
             for entity_id, (device, contact) in self._sensors.items()
         )
 
@@ -531,7 +557,7 @@ class Guard(Feature):
             return bool(robot["stopped"]) and now - robot["stopped"] < ROBOT_AFTER - SLACK
         return False
 
-    def _counts(self, device: str, contact: bool, now: float) -> bool:
+    def counts(self, device: str, contact: bool, now: float) -> bool:
         """Doors and windows always count. A motion sensor does not while a robot is out on its floor."""
         if contact or not self.options["robot"]:
             return True
@@ -570,8 +596,14 @@ class Guard(Feature):
         message = self._text("time", time=_clock(when))
         if places := self._places(when - PAST, when, entry):
             message += " " + self._text("before", places=places)
-        self._send("urgent", SEEN, title, message, self._buttons())
+        self._in_turn(SEEN, self._async_say(title, message, entry["device"], entry["contact"], when))
         return True
+
+    async def _async_say(self, title: str, message: str, device: str, contact: bool, when: float) -> None:
+        """What moved, with a photo if a camera has one within three seconds."""
+        buttons = self._buttons()
+        photo = await self._camera.async_photo_of(device, contact, when)
+        await self.tars.messages.async_notify("urgent", message, title, tag=SEEN, buttons=buttons, photo=photo)
 
     @callback
     def _alarm(self, incident: Json, now: float) -> None:

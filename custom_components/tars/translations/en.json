@@ -91,6 +91,15 @@
     },
     "moments_off": {
       "message": "Light moments are switched off in the settings of TARS."
+    },
+    "cameras_off": {
+      "message": "Cameras are switched off in the settings of TARS."
+    },
+    "unknown_camera": {
+      "message": "This camera is not chosen in the settings of TARS: {camera}."
+    },
+    "no_camera_now": {
+      "message": "No camera can record right now."
     }
   },
   "selector": {
@@ -176,6 +185,20 @@
         "on": {
           "name": "On",
           "description": "Switched off, the light goes out."
+        }
+      }
+    },
+    "record": {
+      "name": "Record",
+      "description": "The cameras chosen in TARS take a photo and a video now.",
+      "fields": {
+        "place": {
+          "name": "Place",
+          "description": "What the report is called, for example Front door."
+        },
+        "camera": {
+          "name": "Cameras",
+          "description": "Left empty, all that are chosen in TARS."
         }
       }
     }

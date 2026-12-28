@@ -57,6 +57,9 @@
     },
     "play": {
       "service": "mdi:motion-play-outline"
+    },
+    "record": {
+      "service": "mdi:cctv"
     }
   }
 }

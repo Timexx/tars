@@ -82,14 +82,22 @@ class House:
             "guard": {"sensors": [], "robot": True, "calm": 10},
             "choreo": {"moments": []},
             "guests": {"rooms": [], "shared": [], "open": {}, "wifi": ""},
+            "camera": {"cameras": [], "watch": True, "empty": True, "sound": False, "people": [], "months": 0},
         }
 
     # ------------------------------------------------------------------ building
 
     def _add(
-        self, domain: str, name: str, room: str | None, state: str, attributes: dict[str, Any], **placed: Any
+        self,
+        domain: str,
+        name: str,
+        room: str | None,
+        state: str,
+        attributes: dict[str, Any],
+        platform: str = "test",
+        **placed: Any,
     ) -> str:
-        entry = er.async_get(self.hass).async_get_or_create(domain, "test", name, object_id_base=name)
+        entry = er.async_get(self.hass).async_get_or_create(domain, platform, name, object_id_base=name)
         self.ids[name], self._entities[name] = entry.id, entry.entity_id
         attributes = {"friendly_name": name.replace("_", " ").capitalize(), **attributes}
         self.hass.states.async_set(entry.entity_id, state, attributes)
@@ -108,6 +116,10 @@ class House:
     def sensor(self, name: str, room: str | None, kind: str = "motion", state: str = "off") -> str:
         """Kinds: motion, presence, door, window."""
         return self._add("binary_sensor", name, room, state, {"device_class": SENSORS[kind]})
+
+    def camera(self, name: str, room: str | None, streams: bool = True, platform: str = "test") -> str:
+        """With the platform of a recorder, such as unifiprotect, it has one."""
+        return self._add("camera", name, room, "idle", {"supported_features": 2 if streams else 0}, platform)
 
     def vacuum(self, name: str, room: str | None, state: str = "docked") -> str:
         return self._add("vacuum", name, room, state, {})

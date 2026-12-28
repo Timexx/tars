@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from .ai import Ai
 from .features import Feature
 from .features.by_hand import ByHand
+from .features.camera import Camera
 from .features.choreo import Choreo
 from .features.climate import Climate
 from .features.evening import Evening
@@ -37,7 +38,7 @@ from .takeover.others import Others
 # by hand comes first: it has to know who used a lamp before anything else reacts to it. Then guests: which rooms
 # belong to a visit has to be known before anything switches.
 FEATURES: tuple[type[Feature], ...] = (
-    ByHand, Guests, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate,
+    ByHand, Guests, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate, Camera,
 )  # fmt: skip
 # which of them does what an automation did, by the kind of `match`, see docs/features.md
 SERVES = {"motion": "motion", "wake": "wake", "phase": "evening", "curve": "follow"}

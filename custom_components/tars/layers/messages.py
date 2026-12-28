@@ -8,6 +8,7 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
+from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
 from homeassistant.core import callback
 from homeassistant.exceptions import ServiceValidationError
@@ -15,6 +16,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util.ulid import ulid_now
 
+from ..cameras.who import may_watch, users_of
 from ..const import DOMAIN
 from ..phones import Phone, Platform, phones_of
 from . import Layer
@@ -36,6 +38,8 @@ CLEAR = "clear_notification"
 type Buttons = Sequence[tuple[str, str]]
 # level, quiet hours, title, message, tag, buttons, url
 type Content = tuple[str, bool, str | None, str, str | None, Buttons, str | None]
+# a report of the cameras and the address of its photo
+type Photo = tuple[str, str]
 
 
 def is_quiet(quiet: dict[str, int], now: datetime) -> bool:
@@ -56,8 +60,12 @@ def payload(
     tag: str | None,
     buttons: Buttons = (),
     url: str | None = None,
+    photo: Photo | None = None,
 ) -> dict[str, Any]:
-    """What goes to a notify action of the Home Assistant companion app. `quiet`: the quiet hours are on."""
+    """What goes to a notify action of the Home Assistant companion app. `quiet`: the quiet hours are on.
+
+    `photo`: only for a phone whose owner may see it. The app signs in to load it, so its address needs no key.
+    """
     silent = level == "quiet" or (level == "normal" and quiet)
     data: dict[str, Any] = {"tag": tag} if tag else {}
     if platform == "ios":
@@ -92,6 +100,17 @@ def payload(
         data["url"] = url
     elif url and platform == "android":
         data["clickAction"] = url
+    if photo and platform in ("ios", "android"):
+        report, picture = photo
+        if platform == "ios":
+            # the round picture is seen on the closed message as well, the large one is loaded when it is opened
+            data |= {
+                "icon_url": picture,
+                "attachment": {"url": picture, "content-type": "jpeg", "lazy": True},
+                "url": f"{PAGE}/camera/{report}",
+            }
+        else:
+            data |= {"image": picture, "clickAction": f"{PAGE}/camera/{report}"}
     result: dict[str, Any] = {"message": message}
     if title:
         result["title"] = title
@@ -122,9 +141,11 @@ class MessagesLayer(Layer):
         buttons: Buttons = (),
         url: str | None = None,
         admins: bool = False,
+        photo: Photo | None = None,
     ) -> dict[str, list[str]]:
         """Keep the message and send it. Returns which persons were reached and which were not. `url`: what a tap on it
-        opens. `admins`: it names a guest, so only administrators get it, here and on their phones.
+        opens. `admins`: it names a guest, so only administrators get it, here and on their phones. `photo`: of the
+        cameras. Everybody gets the message, but only who may see the cameras gets it with the photo.
         """
         if (settings := self.store.settings) is None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_ready")
@@ -158,7 +179,9 @@ class MessagesLayer(Layer):
         content = (level, quiet, title, message, tag, buttons, url)
         # before it is sent: it may be over while the slowest phone has not answered yet
         self._on_phones(tag, wanted)
-        sent, failed = await self._async_send({person: phones_of(self.hass, person) for person in wanted}, content)
+        sent, failed = await self._async_send(
+            {person: phones_of(self.hass, person) for person in wanted}, content, photo
+        )
         if level == "danger" and not sent:
             # danger has to reach somebody: everybody else who has a phone
             others = {
@@ -232,12 +255,17 @@ class MessagesLayer(Layer):
                 self.memory.async_set(MEMORY, items)
                 self.async_tell()
 
+    async def _user(self, person: str) -> User | None:
+        """Who signs in as this person."""
+        user_id = next(iter(users_of(self.hass, [person])), None)
+        return await self.hass.auth.async_get_user(user_id) if user_id else None
+
     async def _is_admin(self, person: str) -> bool:
-        entry = er.async_get(self.hass).async_get(person)
-        state = self.hass.states.get(entry.entity_id if entry else person)
-        user_id = state.attributes.get("user_id") if state else None
-        user = await self.hass.auth.async_get_user(user_id) if user_id else None
+        user = await self._user(person)
         return user is not None and user.is_admin
+
+    async def _may_watch(self, person: str) -> bool:
+        return may_watch(self.hass, self.store, await self._user(person))
 
     def _person(self, given: str) -> str:
         """The id the settings use, for a person given by id or entity id."""
@@ -263,19 +291,33 @@ class MessagesLayer(Layer):
         others = (self._person(entity_id) for entity_id in self.hass.states.async_entity_ids("person"))
         return list(dict.fromkeys([*chosen, *others]))
 
-    async def _async_send(self, people: dict[str, list[Phone]], content: Content) -> tuple[list[str], list[str]]:
+    async def _async_send(
+        self, people: dict[str, list[Phone]], content: Content, photo: Photo | None = None
+    ) -> tuple[list[str], list[str]]:
         """Send to all phones at once. A person is reached if one of their phones took it."""
         phones = {phone.service: phone for owned in people.values() for phone in owned}
-        results = await asyncio.gather(*(self._async_send_to(phone, content) for phone in phones.values()))
+        # a phone that also belongs to somebody who may not see the cameras gets no photo
+        blind = {
+            phone.service
+            for person, owned in people.items()
+            if photo and not await self._may_watch(person)
+            for phone in owned
+        }
+        results = await asyncio.gather(
+            *(
+                self._async_send_to(phone, content, None if phone.service in blind else photo)
+                for phone in phones.values()
+            )
+        )
         reached = {service for service, ok in zip(phones, results, strict=True) if ok}
         if len(reached) < len(phones):
             _LOGGER.warning("A message did not reach %d of %d phones", len(phones) - len(reached), len(phones))
         sent = [person for person, owned in people.items() if any(phone.service in reached for phone in owned)]
         return sent, [person for person in people if person not in sent]
 
-    async def _async_send_to(self, phone: Phone, content: Content) -> bool:
+    async def _async_send_to(self, phone: Phone, content: Content, photo: Photo | None) -> bool:
         level, quiet, title, message, tag, buttons, url = content
-        what = payload(level, quiet, phone.platform, title, message, tag, buttons, url)
+        what = payload(level, quiet, phone.platform, title, message, tag, buttons, url, photo)
         if message == CLEAR:
             what = {"message": CLEAR, "data": {"tag": tag}}
         try:

@@ -39,3 +39,11 @@ play:
     "on":
       default: true
       selector: { boolean: }
+record:
+  fields:
+    place:
+      required: true
+      example: Front door
+      selector: { text: }
+    camera:
+      selector: { entity: { multiple: true, filter: { domain: camera } } }

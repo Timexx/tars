@@ -1,4 +1,4 @@
-"""Actions for your own automations: tars.hold, tars.release, tars.notify and tars.play."""
+"""Actions for your own automations: tars.hold, tars.release, tars.notify, tars.play and tars.record."""
 
 from __future__ import annotations
 
@@ -11,13 +11,16 @@ from homeassistant.core import Context, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 
+from .cameras.who import Refused, may_watch
 from .const import DOMAIN, HOLDS, LEVELS, SERVICE_HOLD, SERVICE_NOTIFY, SERVICE_RELEASE
+from .features.camera import Camera
 from .features.choreo import Choreo
 from .home import entities_of, lamps_in
 from .rights import may_control
 from .runtime import Tars
 
 SERVICE_PLAY: Final = "play"
+SERVICE_RECORD: Final = "record"
 ROOMS = vol.All(cv.ensure_list, [cv.string])
 HOLD = vol.Schema({vol.Required("room"): ROOMS, vol.Optional("until"): vol.Any(vol.In(HOLDS), cv.time)})
 RELEASE = vol.Schema({vol.Optional("room"): ROOMS})
@@ -39,6 +42,12 @@ PLAY = vol.All(
         }
     ),
     cv.has_at_least_one_key("moment", "room"),
+)
+RECORD = vol.Schema(
+    {
+        vol.Required("place"): vol.All(cv.string, vol.Length(min=1, max=100)),
+        vol.Optional("camera"): cv.entity_ids,
+    }
 )
 
 
@@ -168,6 +177,27 @@ def async_register(hass: HomeAssistant) -> None:
         by = call.context if user or tars.automatic.behind(call.context) == "hand" else None
         (_play_moment if "moment" in call.data else _play_rooms)(tars, call, user, by)
 
+    async def record(call: ServiceCall) -> None:
+        user = await _person(hass, call)
+        tars = _running(hass)
+        # whoever may not see the cameras can't make them film either
+        if user and not may_watch(hass, tars.store, user):
+            raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
+        camera = cast(Camera, tars.features["camera"])
+        chosen = {each["entity"]: each["id"] for each in camera.view()}
+        wanted: list[str] | None = call.data.get("camera")
+        if missing := [entity_id for entity_id in wanted or () if entity_id not in chosen]:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="unknown_camera", translation_placeholders={"camera": missing[0]}
+            )
+        try:
+            camera.record(call.data["place"], None if wanted is None else [chosen[each] for each in wanted])
+        except Refused as refused:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="cameras_off" if refused.why == "off" else "no_camera_now"
+            ) from None
+
+    hass.services.async_register(DOMAIN, SERVICE_RECORD, record, RECORD)
     hass.services.async_register(DOMAIN, SERVICE_PLAY, play, PLAY)
     hass.services.async_register(DOMAIN, SERVICE_HOLD, hold, HOLD)
     hass.services.async_register(DOMAIN, SERVICE_RELEASE, release, RELEASE)

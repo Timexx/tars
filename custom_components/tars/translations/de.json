@@ -91,6 +91,15 @@
     },
     "moments_off": {
       "message": "Lichtmomente sind in den Einstellungen von TARS ausgeschaltet."
+    },
+    "cameras_off": {
+      "message": "Kameras sind in den Einstellungen von TARS ausgeschaltet."
+    },
+    "unknown_camera": {
+      "message": "Diese Kamera ist in den Einstellungen von TARS nicht gewählt: {camera}."
+    },
+    "no_camera_now": {
+      "message": "Gerade kann keine Kamera aufnehmen."
     }
   },
   "selector": {
@@ -176,6 +185,20 @@
         "on": {
           "name": "An",
           "description": "Ausgeschaltet geht das Licht aus."
+        }
+      }
+    },
+    "record": {
+      "name": "Aufnehmen",
+      "description": "Die in TARS gewählten Kameras machen jetzt ein Foto und ein Video.",
+      "fields": {
+        "place": {
+          "name": "Ort",
+          "description": "So heißt die Meldung, zum Beispiel Haustür."
+        },
+        "camera": {
+          "name": "Kameras",
+          "description": "Ohne Angabe alle, die in TARS gewählt sind."
         }
       }
     }

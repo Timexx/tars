@@ -28,6 +28,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
+from .cameras.who import may_watch
 from .const import DOMAIN, MODES
 from .features import Feature
 from .features.choreo import Choreo
@@ -126,8 +127,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
 
     watch = hass.data.get(DATA)
     found = watch.inventory() if watch else async_inventory(hass)
-    # the lead fills this in: cameras/who.py
-    devices = _devices(settings, found, user, watches=False)
+    devices = _devices(settings, found, user, watches=may_watch(hass, tars.store, user))
     glow = tars.day.light
     home |= {
         "floors": [{"id": floor["id"], "name": floor["name"]} for floor in settings["floors"]],
@@ -657,7 +657,7 @@ def ws_guard(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
     if not may_control(connection.user, [switch] if switch else []):
         raise Unauthorized
     guard = _feature(tars, Guard)
-    _answer(connection, msg, guard is not None and (guard.all_good() if msg["do"] == "good" else guard.empty()))
+    _answer(connection, msg, guard is not None and (guard.all_good(connection.user) if msg["do"] == "good" else guard.empty(connection.user)))
 
 
 @websocket_api.websocket_command(

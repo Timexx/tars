@@ -185,6 +185,10 @@ class Book:
         """Not ticked off, the newest first."""
         return [report for report in reversed(self._reports) if report["done"] is None]
 
+    @property
+    def count(self) -> int:
+        return len(self._reports)
+
     def page(
         self, before: float | None, count: int, only_open: bool = False, since: float | None = None
     ) -> tuple[list[Json], bool]:

@@ -135,11 +135,13 @@ class Things:
         found: dict[str, Device] = {}
         for device in async_inventory(self.hass)["devices"]:
             placed = settings["devices"].get(device["id"])
-            if placed is None or placed.get("hidden") or placed.get("room") not in rooms:
+            room = placed.get("room") if placed else None
+            if placed is None or placed.get("hidden") or (room not in rooms and device["kind"] != "camera"):
                 continue
             lamp = lamp_entity(self.hass, settings, device["id"]) is not None
             name = placed.get("name") or device["name"]
-            found[device["id"]] = {**device, "room": placed["room"], "name": name, "lamp": lamp}
+            # a camera sees what it sees, also without a room of its own
+            found[device["id"]] = {**device, "room": room if room in rooms else None, "name": name, "lamp": lamp}
         return found
 
     # ------------------------------------------------------------------ the sky
