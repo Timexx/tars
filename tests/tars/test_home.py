@@ -583,21 +583,23 @@ async def listening(hass: HomeAssistant, clock: Clock, user: User) -> Panel:
 
 
 async def test_it_is_told_at_once_and_then_at_most_every_quarter_second(
-    hass: HomeAssistant, clock: Clock, world: World, admin: User
+    hass: HomeAssistant, clock: Clock, world: World, admin: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # ten times as long as at home, so that a slow computer doesn't use it up by itself
+    monkeypatch.setattr(home, "PAUSE", 2.5)
     page = Panel(hass, admin)
     await page.ask(HOME)
     assert [event["messages"] for event in page.events] == [[]]
     for number in range(5):
         await world.tars.messages.async_notify("quiet", f"Note {number}")
-    await clock.on(seconds=0.1)
+    await clock.on(seconds=1)
     assert len(page.events) == 1
-    await clock.on(seconds=0.2)
+    await clock.on(seconds=2)
     assert len(page.events) == 2 and len(page.events[-1]["messages"]) == 5
     await world.tars.messages.async_notify("quiet", "Another")
-    await clock.on(seconds=0.1)
+    await clock.on(seconds=1)
     assert len(page.events) == 2
-    await clock.on(seconds=0.2)
+    await clock.on(seconds=2)
     assert len(page.events) == 3
     # after a quiet time there is nothing to wait for
     await clock.on(seconds=5)

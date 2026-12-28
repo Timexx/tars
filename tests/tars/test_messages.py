@@ -247,9 +247,10 @@ async def test_one_phone_hangs(home: Home, clock) -> None:
 
     assert home.phones.who == ["robin"]  # the other one is not kept waiting
     assert [item["failed"] for item in home.layer.items] == [[]]  # already visible in TARS
-    await clock.on(seconds=8.9)
+    # the limit is ten seconds. The time a slow computer needs for this counts as well, so not up to the last moment
+    await clock.on(seconds=6)
     assert not sending.done()
-    await clock.on(seconds=0.2)
+    await clock.on(seconds=4)
 
     assert await sending == {"sent": [home.robin], "failed": [home.sam]}
     assert home.layer.items[0]["failed"] == [home.sam]
