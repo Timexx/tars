@@ -1,5 +1,5 @@
 #!/bin/sh
-# Every check that needs no running Home Assistant, in parts at the same time. Takes less than a minute.
+# Every check that needs no running Home Assistant, in parts at the same time. Takes about two minutes.
 # With "all" as well: the real test instances. With "homes" only those, one after the other.
 cd "$(dirname "$0")/.." || exit 1
 out=$(mktemp -d)
