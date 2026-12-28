@@ -38,8 +38,8 @@ CLEAR = "clear_notification"
 type Buttons = Sequence[tuple[str, str]]
 # level, quiet hours, title, message, tag, buttons, url
 type Content = tuple[str, bool, str | None, str, str | None, Buttons, str | None]
-# a report of the cameras and the address of its photo
-type Photo = tuple[str, str]
+# a report of the cameras and the address of its photo, if there is one
+type Photo = tuple[str, str | None]
 
 
 def is_quiet(quiet: dict[str, int], now: datetime) -> bool:
@@ -102,15 +102,12 @@ def payload(
         data["clickAction"] = url
     if photo and platform in ("ios", "android"):
         report, picture = photo
-        if platform == "ios":
+        data["url" if platform == "ios" else "clickAction"] = f"{PAGE}/camera/{report}"
+        if picture and platform == "ios":
             # the round picture is seen on the closed message as well, the large one is loaded when it is opened
-            data |= {
-                "icon_url": picture,
-                "attachment": {"url": picture, "content-type": "jpeg", "lazy": True},
-                "url": f"{PAGE}/camera/{report}",
-            }
-        else:
-            data |= {"image": picture, "clickAction": f"{PAGE}/camera/{report}"}
+            data |= {"icon_url": picture, "attachment": {"url": picture, "content-type": "jpeg", "lazy": True}}
+        elif picture:
+            data["image"] = picture
     result: dict[str, Any] = {"message": message}
     if title:
         result["title"] = title
@@ -171,6 +168,9 @@ class MessagesLayer(Layer):
         }
         if admins:
             item["admins"] = True
+        if photo:
+            # only told to who may see the cameras, see home.py
+            item["report"] = photo[0]
         self._keep(item)
         if level == "quiet":
             return {"sent": [], "failed": []}
@@ -296,12 +296,12 @@ class MessagesLayer(Layer):
     ) -> tuple[list[str], list[str]]:
         """Send to all phones at once. A person is reached if one of their phones took it."""
         phones = {phone.service: phone for owned in people.values() for phone in owned}
-        # a phone that also belongs to somebody who may not see the cameras gets no photo
+        # a phone that also belongs to somebody who may not see the cameras gets no photo, whoever this message is for
         blind = {
             phone.service
-            for person, owned in people.items()
-            if photo and not await self._may_watch(person)
-            for phone in owned
+            for person in (dict.fromkeys([*people, *self._everybody()]) if photo else ())
+            if not await self._may_watch(person)
+            for phone in phones_of(self.hass, person)
         }
         results = await asyncio.gather(
             *(

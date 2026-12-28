@@ -12,6 +12,7 @@ this is about the home itself: start, rooms, climate, technology.
 
 ## Where it comes from
 
+- `tars/camera` tells who may see the cameras what they have recorded, and everybody else nothing at all ([cameras.md](cameras.md)).
 - `tars/home` (websocket, everybody who is signed in) says which rooms and devices there are, and what TARS knows: modes,
   the day, holds, messages. It is told again whenever one of these changes. Nobody gets a device they may not see.
 - What the devices are doing comes from the states of Home Assistant, which the panel has anyway.
@@ -74,7 +75,7 @@ Everything is made of the same material. The pieces are in `ui/motion.ts`, nothi
 **Overview.** Only what matters now: messages that need somebody, rooms with light on, what is running (music, climate,
 vacuum, a moving blind, whatever goes off by itself soon). Nothing on: one calm sentence. From the evening before until it
 is over, the waking light, with a switch to sleep in for once. While everybody is away, one card says whether TARS is
-watching, what has moved, and when the home looks lived in.
+watching, what has moved, and when the home looks lived in. Who may see the cameras also finds here what they have recorded, until it has been ticked off.
 
 **Rooms.** All rooms by floor. A card has the name, what is on, a switch and brightness: the card itself is the slider,
 its filling is the brightness in the colour of the light. A tap opens the room.
@@ -107,8 +108,12 @@ after a shower, also where TARS watches the air. The humidity of one room at lea
   water in the air is reckoned from two values of one of them, never one of each: where the garden does not measure both, from
   the weather report, while the page goes on showing what the garden measures.
 
-**Technology.** What can't be reached, weak batteries, doors and windows, sockets and other devices. Administrators find
+**Technology.** What can't be reached, weak batteries, doors and windows, sockets and other devices, and the cameras with their live picture. Administrators find
 the settings here.
+
+**Cameras.** One dialog over whatever page one was on (`/tars/camera`, `/tars/camera/<report>`): the picture on top, on a wide screen beside the list, then the reports and the
+export. Closing it leads back. Only one live picture runs at a time. Whoever may not see the cameras finds none of this, and an address of it leads to the overview. See
+[cameras.md](cameras.md).
 
 **The editor for light moments** (settings) is a workbench, made for up to thirty lamps in one room. On large windows nothing scrolls but the list of
 lamps: one line with the name and the way on or off, below it the room as a picture with its lamps where they are (they can be moved, and the picture can be

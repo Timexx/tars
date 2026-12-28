@@ -10,7 +10,8 @@ MORNING: Final = ("early", "waking", "active", "day")
 MODES: Final = ("holiday", "away", "guests", "party")
 LEVELS: Final = ("danger", "urgent", "normal", "quiet")
 FEATURES: Final = (
-    "motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound", "camera",
+    "motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound",
+    "camera",
 )  # fmt: skip
 KINDS: Final = (
     "light", "plug", "cover", "motion", "presence", "contact", "air", "climate", "vacuum", "media", "button", "camera",

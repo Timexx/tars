@@ -68,6 +68,7 @@ export const CAMERA = {
   "cam.problem.changed": ["The recorder has changed after an update. TARS films by itself.", "Der Rekorder ist nach einem Update anders. TARS filmt selbst."],
   "cam.problem.nothing": ["Nothing was recorded at that time.", "Zu der Zeit wurde nichts aufgezeichnet."],
   "cam.problem.place": ["The folder for recordings can't be used.", "Der Ordner für Aufnahmen lässt sich nicht nutzen."],
+  "cam.problem.video": ["Home Assistant can't work with video here. There are reports, but no videos.", "Home Assistant kann hier nicht mit Videos umgehen. Es gibt Meldungen, aber keine Videos."],
 
   "cam.refused": ["That isn't possible right now.", "Das geht gerade nicht."],
   "cam.refused.busy": ["An export is being packed. Try again once it is ready.", "Ein Export wird gerade gepackt. Danach geht der nächste."],

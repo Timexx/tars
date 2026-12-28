@@ -10,7 +10,6 @@ from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
-from pace import SLOWER
 from homeassistant.components.http.config import async_get_and_load_store
 from homeassistant.config_entries import SOURCE_USER, ConfigEntry, ConfigEntryState
 from homeassistant.const import EntityCategory
@@ -20,6 +19,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.setup import async_setup_component
+from pace import SLOWER
 
 from custom_components.tars import inventory
 from custom_components.tars.inventory import async_inventory

@@ -601,8 +601,11 @@ class Guard(Feature):
 
     async def _async_say(self, title: str, message: str, device: str, contact: bool, when: float) -> None:
         """What moved, with a photo if a camera has one within three seconds."""
-        buttons = self._buttons()
-        photo = await self._camera.async_photo_of(device, contact, when)
+        buttons, photo = self._buttons(), None
+        try:
+            photo = await self._camera.async_photo_of(device, contact, when)
+        except Exception as why:  # noqa: BLE001, whatever is wrong with a camera: the message goes out
+            _LOGGER.warning("A message goes out without its photo: %s", type(why).__name__)
         await self.tars.messages.async_notify("urgent", message, title, tag=SEEN, buttons=buttons, photo=photo)
 
     @callback

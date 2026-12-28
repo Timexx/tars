@@ -272,9 +272,8 @@ class Frigate(_Adapter):
     @asynccontextmanager
     async def _get(self, path: Callable[[str], str]) -> AsyncIterator[Any]:
         from aiohttp import ClientTimeout
-        from yarl import URL
-
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        from yarl import URL
 
         entry, data, name = self._camera()
         client = data["client"]
@@ -306,6 +305,15 @@ class Frigate(_Adapter):
 
 
 _MAKERS: dict[str, type[_Adapter]] = {kind.platform: kind for kind in (UniFiProtect, Reolink, Frigate)}
+
+
+def away(hass: HomeAssistant, entity_id: str) -> bool:
+    """The integration of its recorder is just starting or has no connection, so nobody can tell yet what it has."""
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None or entry.disabled_by or entry.platform not in _MAKERS:
+        return False
+    found = hass.config_entries.async_get_entry(entry.config_entry_id or "")
+    return found is not None and not found.disabled_by and found.state is not ConfigEntryState.LOADED
 
 
 def recorder_of(hass: HomeAssistant, entity_id: str) -> Recorder | None:

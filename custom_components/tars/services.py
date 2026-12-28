@@ -184,11 +184,15 @@ def async_register(hass: HomeAssistant) -> None:
         if user and not may_watch(hass, tars.store, user):
             raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
         camera = cast(Camera, tars.features["camera"])
+        if not camera.active:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="cameras_off")
         chosen = {each["entity"]: each["id"] for each in camera.view()}
         wanted: list[str] | None = call.data.get("camera")
         if missing := [entity_id for entity_id in wanted or () if entity_id not in chosen]:
             raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="unknown_camera", translation_placeholders={"camera": missing[0]}
+                translation_domain=DOMAIN,
+                translation_key="unknown_camera",
+                translation_placeholders={"camera": missing[0]},
             )
         try:
             camera.record(call.data["place"], None if wanted is None else [chosen[each] for each in wanted])

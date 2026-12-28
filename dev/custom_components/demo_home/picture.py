@@ -10,7 +10,7 @@ import io
 import math
 from datetime import datetime
 from fractions import Fraction
-from functools import lru_cache
+from functools import cache
 
 import av
 import numpy as np
@@ -105,12 +105,12 @@ def _landing() -> Image.Image:
 SCENES = {"hallway": _hallway, "terrace": _terrace, "landing": _landing}
 
 
-@lru_cache(maxsize=None)
+@cache
 def background(scene: str) -> Image.Image:
     return SCENES.get(scene, _hallway)()
 
 
-@lru_cache(maxsize=None)
+@cache
 def _font() -> ImageFont.ImageFont:
     return ImageFont.load_default(size=20)
 

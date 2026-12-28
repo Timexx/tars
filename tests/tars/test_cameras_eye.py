@@ -24,7 +24,6 @@ pytest.importorskip("homeassistant")
 
 import av
 import numpy as np
-
 from homeassistant import loader
 from homeassistant.auth import auth_manager_from_config
 from homeassistant.bootstrap import async_load_base_functionality
@@ -465,6 +464,13 @@ async def test_a_changed_home_assistant(hass, source, tmp_path, monkeypatch):
     assert failed.value.code == "changed"
 
 
+@pytest.mark.parametrize(("missed", "asked"), [(0, 10), (3, 14), (20, 30)])
+def test_what_was_missed_is_asked_for_as_well(missed, asked):
+    """Another recording had to end first. Whole segments, so it is a little more."""
+    hls = SimpleNamespace(target_duration=2, last_segment=None)
+    assert module._lookback(hls, missed) == asked and module._lookback(None, missed) == 0
+
+
 def test_what_eye_asks_home_assistant_for():
     """An update that changes one of these has to be looked at in cameras/eye.py."""
 
@@ -493,6 +499,8 @@ def film(path: Path, seconds: int = 2, sound: bool = True, width: int = 320, for
     with av.open(str(path), "w", format=form) as output:
         video = output.add_stream("libx264", rate=10)
         video.width, video.height, video.pix_fmt = width, 240, "yuv420p"
+        # a whole picture every second, as cameras send it
+        video.codec_context.gop_size = 10
         audio = output.add_stream("aac", rate=16000) if sound else None
         if audio:
             audio.layout = "mono"
@@ -583,6 +591,34 @@ def test_join_puts_one_behind_the_other(tmp_path):
     assert kinds(tmp_path / "joined") == ["video", "audio"] and faststart(tmp_path / "joined")
     assert len(packets(tmp_path / "joined")) == 50
     assert leftovers(tmp_path) == []
+
+
+def shades(path: Path) -> list[int]:
+    """The grey of every picture, in the order in which they are seen."""
+    with av.open(str(path)) as video:
+        return [int(frame.to_ndarray(format="gray")[120, 160]) for frame in video.decode(video=0)]
+
+
+@pytest.mark.parametrize("form", ["mp4", "mpegts"])
+@pytest.mark.parametrize("sound", [True, False])
+def test_join_takes_only_the_new_end_of_the_last_one(tmp_path, form, sound):
+    """The second recording begins with the seconds before the movement, which the first one has already."""
+    first, second = film(tmp_path / "a", 3, sound), film(tmp_path / "b", 5, sound, form=form)
+    join([first, second], tmp_path / "joined", 2)
+    seen, before, after = shades(tmp_path / "joined"), shades(first), shades(second)
+    # nothing is missing, and only as much is there twice as a video needs to begin with a whole picture
+    more = len(seen) - len(before)
+    assert 20 <= more <= 20 + 12 and seen[: len(before)] == pytest.approx(before, abs=2)
+    assert seen[len(before) :] == pytest.approx(after[-more:], abs=2)
+    assert seconds_of(tmp_path / "joined") == pytest.approx(len(seen) / 10, abs=0.3)
+    assert kinds(tmp_path / "joined") == (["video", "audio"] if sound else ["video"]) and leftovers(tmp_path) == []
+
+
+def test_join_with_all_of_the_last_one(tmp_path):
+    parts = [film(tmp_path / "a", 2), film(tmp_path / "b", 3)]
+    for last in (3, 100, None):
+        join(parts, tmp_path / "joined", last)
+        assert len(packets(tmp_path / "joined")) == 50
 
 
 def test_join_refuses_what_does_not_go_together(tmp_path):

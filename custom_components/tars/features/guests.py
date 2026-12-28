@@ -128,6 +128,11 @@ class Guests(Feature):
         """Whether a room belongs to a visit right now."""
         return room is not None and self.chosen and self.access.visit_in(room) is not None
 
+    def since(self, room: str) -> float | None:
+        """Since when the visit lasts that is in this room."""
+        visit = self.access.visit_in(room)
+        return datetime.fromisoformat(self.data["visits"][visit]["from"]).timestamp() if visit else None
+
     def shared_now(self, visit: str) -> list[str]:
         """The other rooms they may switch. A room with a visit of its own belongs to that guest."""
         return [room for room in self.access.shared_with(visit) if self.access.visit_in(room) is None]

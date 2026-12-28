@@ -14,4 +14,8 @@ ignore = ["ASYNC109", "ASYNC110", "B008"]
 
 [tool.ruff.lint.per-file-ignores]
 # sentences and tables read better in one line, and optional packages are checked before they are imported
-"tests/**" = ["ASYNC240", "E402", "E501"]
+# and pytest finds a fixture by its name, so importing one looks like defining it twice
+"tests/**" = ["ASYNC240", "E402", "E501", "F811"]
+# programs that run on their own, nothing waits beside them
+"tools/**" = ["ASYNC220", "ASYNC240", "E501"]
+"dev/**" = ["E501"]

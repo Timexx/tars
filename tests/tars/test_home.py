@@ -462,6 +462,10 @@ def test_the_reader_of_the_types_finds_what_is_wrong() -> None:
 
 async def test_both_sides_know_the_same_home(busy: World, admin: User) -> None:
     shape = Shape()
+    # what moved while the cameras are on
+    busy.settings["features"]["camera"] = True
+    await busy.tars.store.async_save(busy.settings, busy.tars.store.revision)
+    await busy.tars.messages.async_notify("quiet", "12:00.", title="Movement: Hallway", photo=("a report", None))
     shape.fits(busy.of(admin), "Home", "Home")
     # every field, also every one that may be missing, is there at least once
     assert shape.declared - shape.seen == set()

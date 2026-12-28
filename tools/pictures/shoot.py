@@ -31,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -250,7 +250,7 @@ def moments(words: dict[str, str]) -> list[dict]:
 
 async def evening_there(home: Home) -> None:
     """A time zone in which it is evening right now, and a sun that fits to it."""
-    ahead = (EVENING - datetime.now(timezone.utc).hour + 11) % 24 - 11
+    ahead = (EVENING - datetime.now(UTC).hour + 11) % 24 - 11
     # the names of these zones count the other way round
     home.zone = f"Etc/GMT{-ahead:+d}"
     await home.ask("config/core/update", time_zone=home.zone, longitude=ahead * 15, external_url=f"https://{HOST}")
@@ -690,7 +690,7 @@ async def code_picture(chrome: Chrome, home: Home, code, guest, clock: str):
     """How a guest gets in: the code on one phone, their room on the other."""
     width, small, top = 1200, 330, 80
     high = round(small * TALL)
-    body = f'<div class="field" style="inset:0"></div>' + "".join(
+    body = '<div class="field" style="inset:0"></div>' + "".join(
         f'<div class="at" style="left:{x}px;top:{top}px">{phone(image, small, clock)}</div>'
         f'<div class="at" style="left:{x - 40}px;width:{small + 80}px;top:{top + high + 30}px;text-align:center">{words_of(home.words[said])}</div>'
         for x, image, said in ((190, code, "code"), (680, guest, "scan"))

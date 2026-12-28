@@ -19,7 +19,6 @@ import pytest
 import pytest_asyncio
 from aiohttp import DummyCookieJar, TCPConnector, web
 from aiohttp.test_utils import TestClient, TestServer
-from camera_home import Cameras
 from conftest import Clock
 from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.components import media_source
@@ -30,7 +29,6 @@ from homeassistant.components.http.request_context import setup_request_context
 from homeassistant.components.http.security_filter import setup_security_filter
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.http import KEY_HASS, current_request
-from house import House
 from test_cameras_who import NAMES, NOT_ALLOWED, PERSONAS, Household, cameras, family  # noqa: F401, fixtures
 
 from custom_components.tars.cameras import views

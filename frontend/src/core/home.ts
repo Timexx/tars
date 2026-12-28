@@ -39,7 +39,8 @@ export interface HomeRoom {
   /** the colours used last here, at most eight, each in its place */
   tones: Place[];
 }
-export interface HomeMessage { id: string; level: Level; title: string | null; message: string; at: string }
+/** `report`: of the cameras, only for who may see them */
+export interface HomeMessage { id: string; level: Level; title: string | null; message: string; at: string; report?: string }
 export type ModeName = "holiday" | "away" | "guests" | "party";
 export interface Home {
   name: string;

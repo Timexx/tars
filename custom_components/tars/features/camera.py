@@ -1,8 +1,8 @@
 """Cameras: what happens while nobody is there, a photo at once and a video a moment later. docs/cameras.md.
 
-It listens to the sensors of the guard and decides whether a movement is worth a report (`films`). Then everything about a
-recording is in the book (cameras/book.py) and on the shelf (cameras/shelf.py): the tasks here only bring the two
-together, so that a restart in the middle loses nothing but the seconds that were just being filmed.
+It listens to the sensors of the guard and decides whether a movement is worth a report (`films`). Then everything about
+a recording is in the book (cameras/book.py) and on the shelf (cameras/shelf.py): the tasks here only bring the two
+together, so that a crash in the middle loses nothing but the seconds that were just being filmed.
 
 Never in the way: nothing here is waited for by anybody except `async_photo_of`, and that for three seconds at most.
 """
@@ -11,10 +11,16 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import errno
 import logging
 import math
+import os
 import secrets
+import shutil
+from collections import defaultdict
 from collections.abc import Coroutine, Iterable, Mapping
+from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Final
@@ -22,7 +28,14 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.auth import EVENT_USER_REMOVED, EVENT_USER_UPDATED
 from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
-from homeassistant.const import EVENT_STATE_CHANGED, STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STOP,
+    EVENT_STATE_CHANGED,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.importlib import async_import_module
@@ -30,7 +43,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from ..cameras.book import Book
+from ..cameras.book import BEFORE, ONE_GO, Book
 from ..cameras.errors import Nothing, NotThere
 from ..cameras.export import Files, Part, pack
 from ..cameras.shelf import Shelf, Space
@@ -67,6 +80,8 @@ LOOK: Final = 0.1
 PHOTOS: Final = 5
 BETWEEN: Final = 5
 CLEAN: Final = 3600
+# how long a recording gets to be written when TARS stops
+FINISH: Final = 15
 # an export is gone this long after it was made or loaded for the last time, and longer if it takes long to load
 EXPORT_STAYS: Final = 5 * 60
 SLOWEST: Final = 1_000_000
@@ -74,9 +89,9 @@ PIECE: Final = 5 * 60
 LONGEST_STRETCH: Final = 3600
 # bytes a second a recorder may give, to know before whether there is space for it
 RICH: Final = 1_500_000
-# how long TARS remembers when a camera was off for a guest: longer than most recorders keep anything
-REMEMBERED: Final = 90 * 86400
 HALF: Final = ".part"
+# what does not work, besides the cameras themselves: the disk, what was to be deleted, and video as such
+DISK, LITTER, VIDEO = "", ":litter", ":video"
 
 # (English, German). docs/voice.md applies.
 TEXTS: Final[dict[str, tuple[str, str]]] = {
@@ -105,6 +120,35 @@ def _drop(*paths: Path) -> None:
         path.unlink(missing_ok=True)
 
 
+def _same(source: Path, target: Path) -> None:
+    """The same video for another report. Without taking the space twice, where the disk can do that."""
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
+def _why(error: OSError) -> str:
+    """What to tell of a disk that refuses. Never its message: that has the name of the file in it."""
+    return "full" if error.errno in (errno.ENOSPC, errno.EDQUOT) else "place"
+
+
+@dataclass(eq=False)
+class _Film:
+    """One recording of one camera, for every report that wants it. What happens at the same time shares it."""
+
+    camera: str
+    eye: Eye
+    # up to when it goes, and since when. Before it runs: when it was asked for
+    until: float
+    began: float
+    takes: list[tuple[Json, Json]]
+    runs: bool = False
+    # its end is fixed, and it is being written
+    over: bool = False
+    task: asyncio.Task[Any] | None = None
+
+
 class Camera(Feature):
     """The only one who knows the book, the shelf and the cameras."""
 
@@ -127,16 +171,23 @@ class Camera(Feature):
         # camera -> what is known of it, and its eye
         self._cameras: dict[str, Json] = {}
         self._eyes: dict[str, Eye] = {}
-        # (report, camera) -> the recording that is being made
-        self._filming: dict[tuple[str, str], asyncio.Task[None]] = {}
-        self._fetching: dict[str, asyncio.Task[None]] = {}
+        # the recordings that are being made or written, in the order in which they began
+        self._filming: list[_Film] = []
+        self._films: set[asyncio.Task[Any]] = set()
+        # (report, camera) of the photos that are being taken, and of those whose first one is still to come
+        self._shooting: set[tuple[str, str]] = set()
+        self._expected: set[tuple[str, str]] = set()
+        # one at a time: recordings of a camera, questions to a recorder
+        self._turns: defaultdict[tuple[str, str], asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._fetching: set[str] = set()
+        self._ending = asyncio.Event()
         self._work: set[asyncio.Task[Any]] = set()
-        # what does not work: camera -> code, "" for the shelf
+        # what does not work: camera -> code, and DISK, LITTER and VIDEO
         self._troubles: dict[str, str] = {}
         self._preparing = False
-        # since when nobody is at home, and when a camera was off for a guest: camera -> [from, to or None]
-        self._data: Json = {"left": None, "rests": {}}
-        self._told_unreachable: float | None = None
+        # since when nobody is at home, when a room or camera belonged to a guest: its id -> [from, to or None], and
+        # since when the watch is on of which people have been told that a camera can't be reached
+        self._data: Json = {"left": None, "rests": {}, "told": None}
 
     # ------------------------------------------------------------------ start and stop
 
@@ -149,16 +200,29 @@ class Camera(Feature):
     async def async_stop(self) -> None:
         await super().async_stop()
         self.hass.data.pop(CAMERA, None)
-        eyes, self._eyes = list(self._eyes.values()), {}
-        await asyncio.gather(*(eye.stop() for eye in eyes), return_exceptions=True)
+        await self._async_finish()
         for task in list(self._work):
             task.cancel()
         await asyncio.gather(*self._work, return_exceptions=True)
-        self._filming.clear()
-        self._fetching.clear()
+        if self.shelf and self.exports:
+            await self.hass.async_add_executor_job(self._drop_quietly, *map(self.shelf.export, self.exports))
+        self.exports.clear()
         if self._unsaved:
-            await self._store.async_save(self.book.data())
-            self._unsaved = False
+            await self._async_save()
+
+    async def _async_finish(self, _: Event[Any] | None = None) -> None:
+        """Every recording that runs ends now, and what there is of it goes into the book."""
+        self._ending.set()
+        if tasks := {*(self._background(eye.stop(), "stop") for eye in self._eyes.values()), *self._films}:
+            await asyncio.wait(tasks, timeout=FINISH)
+        self._eyes = {}
+
+    @staticmethod
+    def _drop_quietly(*paths: Path) -> None:
+        try:
+            _drop(*paths)
+        except OSError as why:
+            _LOGGER.warning("An export could not be deleted: %s", type(why).__name__)
 
     @callback
     def begin(self) -> None:
@@ -181,6 +245,8 @@ class Camera(Feature):
             # whoever is no longer an administrator stops seeing it at once
             bus.async_listen(EVENT_USER_UPDATED, rights),
             bus.async_listen(EVENT_USER_REMOVED, rights),
+            # Home Assistant waits for this one
+            bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_finish),
             self._guard.async_listen(self.async_review),
             self.store.async_listen(self._saved_settings),
         ]
@@ -202,9 +268,13 @@ class Camera(Feature):
         if not self.running or self.store.settings is None:
             return
         self._look_at_people()
+        self._remember_guests()
         if not self.chosen:
             self._sensors, self._cameras, self._troubles = {}, {}, {}
-            self._let_go(set())
+            self._let_go()
+            for timer in ("alone", "fetch", "prepare"):
+                self.forget(timer)
+            self._tell_unreachable()
             self.async_tell()
             return
         if self.options["cameras"]:
@@ -232,44 +302,56 @@ class Camera(Feature):
                 # nobody is filmed where they sleep: during a visit it does not exist
                 "resting": bool(room and self.tars.automatic.guest_room(room)),
             }
-        self._remember_rests()
-        self._let_go({camera["entity"] for camera in self._cameras.values()})
-        for camera in self._cameras.values() if self._live else ():
-            if camera["id"] not in self._eyes:
+        self._let_go()
+        for camera in self._cameras.values() if self._live and not self.hass.is_stopping else ():
+            if camera["id"] not in self._eyes and not camera["resting"]:
                 self._eyes[camera["id"]] = self._live[0].Eye(self.hass, camera["entity"])
 
     @callback
-    def _let_go(self, wanted: set[str]) -> None:
-        """Eyes nobody needs any more, or whose camera has another entity now."""
+    def _let_go(self) -> None:
+        """Eyes nobody needs any more, whose camera has another entity now, or is in the room of a guest. Without an eye
+        nothing can film: a recording that runs ends at once, and what there is of it stays.
+        """
         for camera, eye in list(self._eyes.items()):
             known = self._cameras.get(camera)
-            if known is None or known["entity"] != eye.entity_id or eye.entity_id not in wanted:
+            if known is None or known["entity"] != eye.entity_id or known["resting"]:
                 del self._eyes[camera]
                 self._background(eye.stop(), "stop")
 
     @callback
-    def _remember_rests(self) -> None:
-        """When a camera was off for a guest: a recorder has filmed on, and that is nobody's business later either."""
-        now, rests = _now(), copy.deepcopy(self._data["rests"])
-        for camera in self._cameras.values():
-            times = rests.setdefault(camera["id"], [])
-            runs = bool(times) and times[-1][1] is None
-            if camera["resting"] and not runs:
-                times.append([now, None])
-            elif runs and not camera["resting"]:
+    def _remember_guests(self) -> None:
+        """When a room belonged to a guest: a recorder has filmed on, and that is nobody's business later either.
+
+        For good, for every room and every camera, also while the cameras are switched off: one may be chosen only
+        later, or be in another room by then.
+        """
+        settings = self.store.settings
+        assert settings is not None
+        now, rests, theirs = _now(), copy.deepcopy(self._data["rests"]), {}
+        guests: Any = self.tars.features["guests"]
+        for room in settings["rooms"]:
+            if self.tars.automatic.guest_room(room["id"]):
+                theirs[room["id"]] = min(now, guests.since(room["id"]) or now)
+        for device in self.things.devices.values():
+            if device["kind"] == "camera" and device["room"] in theirs:
+                theirs[device["id"]] = theirs[device["room"]]
+        for each, since in theirs.items():
+            times = rests.setdefault(each, [])
+            if not times or times[-1][1] is not None:
+                times.append([since, None])
+        for each, times in rests.items():
+            if each not in theirs and times[-1][1] is None:
                 times[-1][1] = now
-        rests = {
-            camera: left
-            for camera, times in rests.items()
-            if (left := [each for each in times if each[1] is None or each[1] > now - REMEMBERED])
-        }
         if rests != self._data["rests"]:
             self._data["rests"] = rests
             self.memory.async_set(MEMORY, self._data)
 
-    def _was_resting(self, camera: str, since: float, until: float) -> bool:
+    def _was_theirs(self, camera: str, since: float, until: float) -> bool:
+        """Whether a guest lived in its room at that time."""
         return any(
-            start < until and (end is None or end > since) for start, end in self._data["rests"].get(camera, ())
+            start < until and (end is None or end > since)
+            for each in (camera, self.things.room_of(camera))
+            for start, end in self._data["rests"].get(each, ())
         )
 
     @callback
@@ -290,12 +372,11 @@ class Camera(Feature):
                 what = "window" if state and state.attributes.get("device_class") == "window" else "door"
             self._sensors[entity_id] = (device, what)
         # shut while nobody was looking
-        for report in self.book.open():
-            if report["what"] != "motion" and report["until"] is None and report["entity"]:
-                state = self.hass.states.get(report["entity"])
-                if state and state.state == STATE_OFF:
-                    self.book.closed(report["device"], state.last_changed.timestamp())
-                    self._keep()
+        for report in self.book.ajar():
+            state = self.hass.states.get(report["entity"])
+            if state and state.state == STATE_OFF:
+                self.book.closed(report["device"], state.last_changed.timestamp())
+                self._keep()
 
     # ------------------------------------------------------------------ when it films
 
@@ -348,8 +429,8 @@ class Camera(Feature):
     def _look(self) -> None:
         """Keep the streams running while a reason holds, and set the timers for what comes next."""
         why = self.films()
-        for camera, eye in self._eyes.items():
-            eye.watch(why is not None and not self._cameras[camera]["resting"] and not eye.saves)
+        for eye in self._eyes.values():
+            eye.watch(why is not None and not eye.saves)
         alone = self._alone_since() if self.options["empty"] else None
         self.at(
             "alone",
@@ -364,10 +445,12 @@ class Camera(Feature):
     def _tell_unreachable(self) -> None:
         """Once when a watch begins. Only administrators: nobody else learns that there are cameras in TARS."""
         guard = self._guard
-        since = guard.since if self.options["watch"] and guard.watching else None
-        if since == self._told_unreachable:
+        since = guard.since if self.chosen and self.options["watch"] and guard.watching else None
+        before = self._data["told"]
+        if since == before:
             return
-        before, self._told_unreachable = self._told_unreachable, since
+        self._data["told"] = since
+        self.memory.async_set(MEMORY, self._data)
         if since is None:
             if before is not None:
                 self.do(self.tars.messages.async_clear(TAG))
@@ -378,7 +461,7 @@ class Camera(Feature):
             if not camera["resting"]
             and ((state := self.hass.states.get(camera["entity"])) is None or state.state == STATE_UNAVAILABLE)
         ]
-        # after a restart the watch goes on, and it has been said
+        # only what is so from the beginning: somebody may switch the cameras on in the middle of it
         if gone and _now() - since < ALONE:
             text = TEXTS["unreachable"][self.store.language == "de"].format(names=", ".join(gone))
             self.do(self.tars.messages.async_notify("normal", text, "TARS", tag=TAG, admins=True))
@@ -422,26 +505,67 @@ class Camera(Feature):
         names = [(camera, self._cameras[camera]["name"]) for camera in cameras]
         report, _ = self.book.note(what, place, room, device, entity, why, _now(), names)
         self._keep()
-        end = self.book.span(report)[1]
         for take in report["takes"]:
-            if take["state"] != "waiting" or take["camera"] not in self._eyes:
-                continue
-            spot = (report["id"], take["camera"])
-            left = end - _now()
-            if (task := self._filming.get(spot)) and not task.done():
-                self._eyes[take["camera"]].longer(left)
-            elif left > 1:
-                self._filming[spot] = self._background(self._async_film(report, take), "film")
-                self._filming[spot].add_done_callback(lambda _, spot=spot: self._filmed(spot))
+            # no eye: it has been taken out of the settings since, or is in the room of a guest now
+            if take["state"] == "waiting" and (eye := self._eyes.get(take["camera"])):
+                self._film(report, take, eye)
         self._fetch()
         self.async_tell()
         return report["id"]
 
     @callback
-    def _filmed(self, spot: tuple[str, str]) -> None:
-        if (task := self._filming.get(spot)) and task.done():
-            del self._filming[spot]
+    def _film(self, report: Json, take: Json, eye: Eye) -> None:
+        """A photo, and a video up to where the report goes now. One that runs already becomes longer."""
+        spot = (report["id"], take["camera"])
+        only_photos = eye.how == "photos"
+        if spot not in self._shooting and not any(take["photos"]):
+            self._shooting.add(spot)
+            self._expected.add(spot)
+            shot = self._background(self._async_shoot(report, take, eye, PHOTOS if only_photos else 1), "shot")
+            self._films.add(shot)
+            shot.add_done_callback(lambda task: self._shot(spot, task))
+        now, end = _now(), self.book.span(report)[1]
+        if only_photos or end - now <= 1:
+            return
+        for film in self._filming:
+            if film.eye is eye and self._reaches(film, end):
+                if not any(take is each for _, each in film.takes):
+                    film.takes.append((report, take))
+                return
+        film = _Film(take["camera"], eye, end, now, [(report, take)])
+        self._filming.append(film)
+        film.task = self._background(self._async_film(film), "film")
+        self._films.add(film.task)
+        film.task.add_done_callback(lambda task: self._filmed(film, task))
+
+    @callback
+    def _reaches(self, film: _Film, end: float) -> bool:
+        """Whether this recording goes up to there, or does so from now on. No: it is over, or would become too long."""
+        if film.over or end > film.began + BEFORE + ONE_GO:
+            return False
+        until = max(film.until, end)
+        if film.runs and not film.eye.longer(until - _now()):
+            return False
+        film.until = until
+        return True
+
+    @callback
+    def _filmed(self, film: _Film, task: asyncio.Task[Any]) -> None:
+        self._films.discard(task)
+        self._filming.remove(film)
         self._fetch()
+
+    @callback
+    def _shot(self, spot: tuple[str, str], task: asyncio.Task[Any]) -> None:
+        self._films.discard(task)
+        self._shooting.discard(spot)
+        self._expected.discard(spot)
+        self._fetch()
+
+    def _is_filming(self, report: Json, take: Json) -> bool:
+        return (report["id"], take["camera"]) in self._shooting or any(
+            take is each for film in self._filming for _, each in film.takes
+        )
 
     @callback
     def record(self, place: str, cameras: list[str] | None = None, why: str = "asked") -> str:
@@ -463,89 +587,145 @@ class Camera(Feature):
         """Whether it still is in the book, and not deleted."""
         return take["state"] != "deleted" and self.book.get(report["id"]) is report
 
-    async def _async_film(self, report: Json, take: Json) -> None:
-        """What TARS gets by itself: a photo at once, and a video or four more photos."""
-        eye = self._eyes[take["camera"]]
-        if eye.how == "photos":
-            for n in range(PHOTOS):
-                if n:
-                    await asyncio.sleep(BETWEEN)
-                await self._async_photo(report, take, eye, n)
-            self.book.filmed(report, take, 0, self.book.span(report)[1], "own", self._recorder(take["camera"]) is not None)
-        else:
-            # at the same time: a camera that takes long for a photo must not cost seconds of the video
-            photo = asyncio.ensure_future(self._async_photo(report, take, eye, 0))
-            try:
-                await self._async_own_video(report, take, eye)
-            finally:
-                await photo
+    async def _async_shoot(self, report: Json, take: Json, eye: Eye, count: int) -> None:
+        """A photo at once. A camera that has nothing else gives four more."""
+        camera = take["camera"]
+        for n in range(count):
+            if n:
+                with suppress(TimeoutError):
+                    async with asyncio.timeout(BETWEEN):
+                        await self._ending.wait()
+                        break
+            photo, problem = None, None
+            if self._eyes.get(camera) is eye:
+                try:
+                    photo = await eye.photo()
+                except NotThere as why:
+                    problem = why.code
+            # a guest may have moved in, also while the camera was still thinking
+            if self._eyes.get(camera) is not eye:
+                break
+            if photo:
+                await self._async_put_photo(report, take, n, photo)
+            # with a video as well, only that says whether the camera works
+            if count > 1:
+                self._trouble(camera, problem)
+            self._expected.discard((report["id"], camera))
+        if count > 1:
+            self.book.filmed(report, take, 0, self.book.span(report)[1], "own", self._may_ask(camera))
         self._keep()
         self.async_tell()
-
-    async def _async_photo(self, report: Json, take: Json, eye: Eye, n: int) -> None:
-        if len(take["photos"]) > n and take["photos"][n]:
-            return
-        try:
-            await self._async_put_photo(report, take, n, await eye.photo())
-        except NotThere as why:
-            self._trouble(take["camera"], why.code)
 
     async def _async_put_photo(self, report: Json, take: Json, n: int, data: bytes) -> None:
         if (shelf := self.shelf) is None or not self._wanted(report, take):
             return
         try:
             size = await self.hass.async_add_executor_job(shelf.write, shelf.photo(report, take, n), data)
-        except OSError:
-            self._trouble("", "full")
+        except OSError as why:
+            self._trouble(DISK, _why(why))
             return
         if not self._wanted(report, take):
-            await self.hass.async_add_executor_job(shelf.remove, report, [take])
+            await self._async_discard(report, take)
             return
         self.book.photo(take, n, size)
         self._keep()
         self.async_tell()
 
-    async def _async_own_video(self, report: Json, take: Json, eye: Eye) -> None:
-        size, end, more = 0, self.book.span(report)[1], self._recorder(take["camera"]) is not None
-        if (shelf := self.shelf) is not None and await self._async_has_space():
-            video = shelf.video(report, take)
-            part = video.with_name(f"{video.name}.own{HALF}")
-            whole = video.with_name(f"{video.name}.both{HALF}")
-            try:
-                await self.hass.async_add_executor_job(lambda: video.parent.mkdir(parents=True, exist_ok=True))
-                await eye.record(part, max(1.0, end - _now()))
-                # it may have become longer while it ran
-                end = self.book.span(report)[1]
-                await self._async_silence(take, part)
-                if take["video"] and self._wanted(report, take):
-                    # the movement went on after the first recording had ended: one behind the other
-                    await self.hass.async_add_executor_job(self._live[0].join, [video, part], whole)
-                    await self.hass.async_add_executor_job(_drop, part)
-                    part = whole
-                if self._wanted(report, take):
-                    size = await self.hass.async_add_executor_job(_put, part, video)
-                self._trouble(take["camera"], None)
-            except NotThere as why:
-                self._trouble(take["camera"], why.code)
-            except OSError:
-                self._trouble("", "full")
-            finally:
-                await asyncio.shield(self.hass.async_add_executor_job(_drop, part, whole))
-        if not self._wanted(report, take):
-            if shelf:
-                await self.hass.async_add_executor_job(shelf.remove, report, [take])
-            return
-        self.book.filmed(report, take, size, end, "own", more)
+    async def _async_film(self, film: _Film) -> None:
+        """One recording, then a copy of it for every report that wants it."""
+        camera, eye, shelf = film.camera, film.eye, self.shelf
+        report, take = film.takes[0]
+        part: Path | None = None
+        there = False
+        try:
+            if shelf is not None and await self._async_has_space():
+                video = shelf.video(report, take)
+                part = video.with_name(f"{video.name}.{secrets.token_hex(4)}{HALF}")
+                await self.hass.async_add_executor_job(lambda: part.parent.mkdir(parents=True, exist_ok=True))
+                async with self._turns["film", camera]:
+                    # it had to wait for the one before: the seconds before make up for some of it
+                    missed = _now() - film.began
+                    film.runs, film.began = True, _now()
+                    await eye.record(part, max(1.0, film.until - _now()), missed)
+                film.over = True
+                await self._async_silence(part)
+                there = True
+                self._trouble(camera, None)
+        except NotThere as why:
+            if why.code == "sound":
+                self._lost([each for _, each in film.takes])
+            if self._eyes.get(camera) is eye:
+                # what is different here is Home Assistant, not a recorder
+                self._trouble(camera, "video" if why.code == "changed" else why.code)
+        except OSError as why:
+            self._trouble(DISK, _why(why))
+        finally:
+            film.over = True
+            if part and not there:
+                await self._async_drop(part)
+        try:
+            # in the order in which they were filmed: one before it may take longer to lose its sound
+            while (first := next(each for each in self._filming if each.camera == camera)) is not film and first.task:
+                await asyncio.wait({first.task})
+            for number, (report, take) in enumerate(film.takes, 1):
+                await self._async_put_film(
+                    report, take, film.until, part if there else None, number == len(film.takes)
+                )
+        finally:
+            if part:
+                await self._async_drop(part)
+        self._keep()
+        self.async_tell()
 
-    async def _async_silence(self, take: Json, path: Path) -> None:
-        """Before anybody can see it. If the sound can't be taken out there is no video."""
-        if not (self.store.settings and self.store.settings["options"][self.key]["sound"]):
+    async def _async_put_film(self, report: Json, take: Json, until: float, part: Path | None, last: bool) -> None:
+        """What was filmed up to `until` becomes the video of this report. None: nothing was.
+
+        `last`: nobody else needs it any more.
+        """
+        size, job, shelf = 0, self.hass.async_add_executor_job, self.shelf
+        if part and shelf and self._live and self._wanted(report, take) and until > (take["upto"] or 0):
+            video = shelf.video(report, take)
+            whole = part.with_name(f"{part.name}{HALF}")
             try:
-                await self.hass.async_add_executor_job(self._live[0].mute, path)
+                if take["video"]:
+                    # the movement went on after the first recording had ended: one behind the other
+                    await job(self._live[0].join, [video, part], whole, until - take["upto"])
+                else:
+                    await job(_put if last else _same, part, whole)
+                if self._wanted(report, take):
+                    size = await job(_put, whole, video)
             except NotThere:
-                # people have to know why there is no video, also later
+                pass  # they don't go together, so the first one stays
+            except OSError as why:
+                self._trouble(DISK, _why(why))
+            finally:
+                await self._async_drop(whole)
+        if not self._wanted(report, take):
+            await self._async_discard(report, take)
+            return
+        end = self.book.span(report)[1]
+        more = self._may_ask(take["camera"]) and not (take["source"] == "recorder" and take["upto"] >= end)
+        # it may have become longer since, then another recording has the rest
+        self.book.filmed(report, take, size, min(until, end), "own", more)
+
+    async def _async_drop(self, *paths: Path) -> None:
+        """Also when TARS is just being stopped. What the disk refuses goes with the next start."""
+        await asyncio.shield(self.hass.async_add_executor_job(self._drop_quietly, *paths))
+
+    async def _async_silence(self, path: Path) -> None:
+        """Before anybody can see it. If the sound can't be taken out there is no video."""
+        settings, live = self.store.settings, self._live
+        if live is None:
+            raise NotThere("sound")
+        if not (settings and settings["options"][self.key]["sound"]):
+            await self.hass.async_add_executor_job(live[0].mute, path)
+
+    @callback
+    def _lost(self, takes: Iterable[Json]) -> None:
+        """People have to know why there is no video, also later."""
+        for take in takes:
+            if not take["video"]:
                 self.book.lost(take)
-                raise
 
     def _recorder(self, camera: str) -> Recorder | None:
         known = self._cameras.get(camera)
@@ -555,6 +735,17 @@ class Camera(Feature):
             return self._live[1].recorder_of(self.hass, known["entity"])
         except Exception:  # noqa: BLE001, whatever an integration does: TARS films by itself
             return None
+
+    def _is_away(self, camera: str) -> bool:
+        """There is a recorder, but its integration is just starting or has no connection."""
+        known = self._cameras.get(camera)
+        if known is None or known["how"] != "recorder" or self._live is None:
+            return False
+        return self._live[1].away(self.hass, known["entity"])
+
+    def _may_ask(self, camera: str) -> bool:
+        """Whether a recorder may still have something better."""
+        return self._recorder(camera) is not None or self._is_away(camera)
 
     # ------------------------------------------------------------------ what a recorder still has to give
 
@@ -566,35 +757,35 @@ class Camera(Feature):
             return
         now, soonest = _now(), None
         for report, take in self.book.due(math.inf):
-            if (report["id"], take["camera"]) in self._filming:
+            if self._is_filming(report, take):
                 continue
             if take["next"] > now:
                 soonest = min(soonest or take["next"], take["next"])
             elif (recorder := self._recorder(take["camera"])) is None:
-                known = self._cameras.get(take["camera"])
-                if known and known["how"] == "recorder":
-                    # its integration is just starting, or away
+                if self._is_away(take["camera"]):
                     self.book.missed(report, take, now)
                 else:
                     self.book.filmed(report, take, 0, self.book.span(report)[1], "own", False)
                 self._keep()
                 soonest = min(soonest or now + 60, now + 60)
             elif recorder.key not in self._fetching:
+                key = recorder.key
+                self._fetching.add(key)
                 task = self._background(self._async_fetch(report, take, recorder), "fetch")
-                self._fetching[recorder.key] = task
-                task.add_done_callback(lambda _, key=recorder.key: self._fetched(key))
+                task.add_done_callback(lambda _, key=key: self._fetched(key))
         self.at("fetch", dt_util.utc_from_timestamp(soonest) if soonest else None, self._fetch)
 
     @callback
     def _fetched(self, key: str) -> None:
-        self._fetching.pop(key, None)
+        self._fetching.discard(key)
         self._fetch()
 
     async def _async_fetch(self, report: Json, take: Json, recorder: Recorder) -> None:
         shelf = self.shelf
         assert shelf is not None
         start, end = self.book.span(report)
-        if self._was_resting(take["camera"], start, end):
+        camera = take["camera"]
+        if self._was_theirs(camera, start, end):
             self.book.filmed(report, take, 0, end, "own", False)
         elif not await self._async_has_space():
             self.book.missed(report, take, _now())
@@ -603,26 +794,43 @@ class Camera(Feature):
             part = video.with_name(f"{video.name}.recorder{HALF}")
             try:
                 await self.hass.async_add_executor_job(lambda: video.parent.mkdir(parents=True, exist_ok=True))
-                await recorder.video(start, end, part)
-                await self._async_silence(take, part)
+                async with self._turns["ask", recorder.key]:
+                    await recorder.video(start, end, part)
+                await self._async_silence(part)
                 if self._wanted(report, take):
                     size = await self.hass.async_add_executor_job(_put, part, video)
                     self.book.filmed(report, take, size, end, "recorder", False)
-                    self._trouble(take["camera"], None)
-                if not any(take["photos"]) and self._wanted(report, take):
-                    await self._async_put_photo(report, take, 0, await recorder.photo(report["at"]))
+                self._trouble(camera, None)
             except Nothing:
+                # that is an answer
+                self._trouble(camera, None)
                 self.book.nothing(report, take, _now())
             except NotThere as why:
+                self._trouble(camera, why.code)
+                if why.code == "sound":
+                    # it would be the same every time
+                    self._lost([take])
+                    self.book.filmed(report, take, 0, end, "own", False)
+                else:
+                    self.book.missed(report, take, _now())
+            except OSError as why:
+                self._trouble(DISK, _why(why))
                 self.book.missed(report, take, _now())
-                self._trouble(take["camera"], why.code)
-            except OSError:
+            except Exception as why:  # noqa: BLE001, whatever it is: later again, not at once and for ever
+                _LOGGER.warning("A recorder could not be asked: %s", type(why).__name__)
+                self._trouble(camera, "changed")
                 self.book.missed(report, take, _now())
-                self._trouble("", "full")
             finally:
-                await asyncio.shield(self.hass.async_add_executor_job(_drop, part))
+                await self._async_drop(part)
+            if not any(take["photos"]) and take["video"] and self._wanted(report, take):
+                try:
+                    async with self._turns["ask", recorder.key]:
+                        photo = await recorder.photo(report["at"])
+                    await self._async_put_photo(report, take, 0, photo)
+                except Exception as why:  # noqa: BLE001, there is a video, that is what matters
+                    _LOGGER.debug("A recorder has no photo: %s", type(why).__name__)
         if not self._wanted(report, take):
-            await self.hass.async_add_executor_job(shelf.remove, report, [take])
+            await self._async_discard(report, take)
         self._keep()
         self.async_tell()
 
@@ -639,11 +847,12 @@ class Camera(Feature):
         try:
             await self._async_open_shelf()
             if self._live is None:
-                eye, recorders = [await async_import_module(self.hass, f"{LIVE}.{name}") for name in ("eye", "recorders")]
-                self._live = eye, recorders
+                eye = await async_import_module(self.hass, f"{LIVE}.eye")
+                self._live = eye, await async_import_module(self.hass, f"{LIVE}.recorders")
+                self._trouble(VIDEO, None)
         except ImportError as why:
             _LOGGER.warning("Home Assistant can't work with video here: %s", type(why).__name__)
-            self._trouble("", "changed")
+            self._trouble(VIDEO, "video")
         finally:
             self._preparing = False
         if self.shelf is None or self._live is None:
@@ -663,19 +872,19 @@ class Camera(Feature):
                 shelf, self.space = await self.hass.async_add_executor_job(prepare)
             except (OSError, ValueError) as why:
                 _LOGGER.warning("The folder for media can't be used for recordings: %s", type(why).__name__)
-                self._trouble("", "place")
+                self._trouble(DISK, "place")
                 return
             self.shelf = shelf
-            self._trouble("", None)
+            self._trouble(DISK, None)
 
     async def _async_has_space(self) -> bool:
         assert self.shelf is not None
         try:
             self.space = await self.hass.async_add_executor_job(self.shelf.space)
         except OSError:
-            self._trouble("", "place")
+            self._trouble(DISK, "place")
             return False
-        self._trouble("", "full" if self.space.low else None)
+        self._trouble(DISK, "full" if self.space.low else None)
         return not self.space.low
 
     @callback
@@ -688,14 +897,48 @@ class Camera(Feature):
         settings = self.store.settings
         if settings is None:
             return
-        if self.shelf is None and self.book.used()[0]:
+        if self.shelf is None and (self.book.used()[0] or self.book.litter()):
             await self._async_open_shelf()
         if self.shelf is None:
             return
         if old := self.book.older(_now(), settings["options"][self.key]["months"]):
-            await self.async_delete(old)
+            self.book.delete(old, _now())
+            await self._async_save()
+        await self._async_sweep()
         await self._async_has_space()
         self.async_tell()
+
+    async def _async_sweep(self) -> bool:
+        """Remove the files of what has been deleted. False: the disk refuses, and it is tried again every hour."""
+        if not (litter := self.book.litter()):
+            return True
+        if (shelf := self.shelf) is None:
+            return False
+
+        def sweep() -> tuple[list[str], str | None]:
+            gone, problem = [], None
+            for report, key in litter:
+                try:
+                    shelf.remove({"id": report}, [{"key": key}])
+                    gone.append(key)
+                except OSError as why:
+                    problem = type(why).__name__
+            return gone, problem
+
+        gone, problem = await self.hass.async_add_executor_job(sweep)
+        self.book.swept(gone)
+        if gone:
+            self._keep()
+        if problem:
+            _LOGGER.warning("Deleted recordings are still on the disk, it refuses: %s", problem)
+        self._trouble(LITTER, "place" if problem else None)
+        return not problem
+
+    async def _async_discard(self, report: Json, take: Json) -> None:
+        """It was deleted while its files were still being made."""
+        self.book.discard(report, take)
+        self._keep()
+        await self._async_sweep()
 
     # ------------------------------------------------------------------ what people do
 
@@ -713,7 +956,9 @@ class Camera(Feature):
     @callback
     def all_seen(self, user: User | None) -> None:
         """Somebody has told the guard that all is well. Only who may see the reports can have seen them."""
-        if user and self.active and may_watch(self.hass, self.store, user) and self.book.done(None, True, user.name or "", _now()):
+        if not user or not self.active or not may_watch(self.hass, self.store, user):
+            return
+        if self.book.done(None, True, user.name or "", _now()):
             self._keep()
             self.async_tell()
 
@@ -726,15 +971,16 @@ class Camera(Feature):
         return True
 
     async def async_delete(self, reports: list[str]) -> int:
-        """Photos and videos. The lines stay."""
+        """Photos and videos. The lines stay. Raises Refused if files are still there: it is tried again every hour."""
         gone = self.book.delete(reports, _now())
-        # first the book: if Home Assistant is stopped now, a file nobody knows is better than a line without its file
+        # first the book, which remembers what is still to be removed: also if Home Assistant is stopped right now
         await self._async_save()
+        swept = await self._async_sweep()
         if self.shelf:
-            for report, takes in gone:
-                await self.hass.async_add_executor_job(self.shelf.remove, report, takes)
             await self._async_has_space()
         self.async_tell()
+        if not swept:
+            raise Refused("place")
         return len(gone)
 
     def test(self) -> str:
@@ -752,7 +998,7 @@ class Camera(Feature):
             raise Refused("off")
         if any(export["state"] == "running" for export in self.exports.values()):
             raise Refused("busy")
-        recorder = None
+        recorder, size = None, 0
         found = [copy.deepcopy(report) for each in reports or () if (report := self.book.get(each))]
         if stretch:
             camera, since, until = stretch
@@ -762,13 +1008,13 @@ class Camera(Feature):
                 raise Refused("long")
             if until > _now():
                 raise Refused("future")
-            if self._was_resting(camera, since, until):
+            if self._was_theirs(camera, since, until):
                 raise Refused("guest")
+            # once as it comes, once in the zip
             size = int((until - since) * RICH) * 2
-        elif found:
-            size = sum(take["video"] + sum(take["photos"]) for report in found for take in report["takes"])
-        else:
+        elif not found:
             raise Refused("none")
+        size += sum(take["video"] + sum(take["photos"]) for report in found for take in report["takes"])
         await self._async_has_space()
         if self.space is None or self.space.free - size < self.space.keep:
             raise Refused("full")
@@ -786,7 +1032,12 @@ class Camera(Feature):
         return key
 
     async def _async_pack(
-        self, key: str, by: str, reports: list[Json], stretch: tuple[str, float, float] | None, recorder: Recorder | None
+        self,
+        key: str,
+        by: str,
+        reports: list[Json],
+        stretch: tuple[str, float, float] | None,
+        recorder: Recorder | None,
     ) -> None:
         export, shelf = self.exports[key], self.shelf
         assert shelf is not None
@@ -802,7 +1053,8 @@ class Camera(Feature):
                     path = target.with_name(f"{key}-{len(pieces)}{HALF}")
                     pieces.append(path)
                     try:
-                        await recorder.video(since, end, path)
+                        async with self._turns["ask", recorder.key]:
+                            await recorder.video(since, end, path)
                         await self._async_silence(path)
                         parts.append(Part(since, end, path))
                     except Nothing:
@@ -829,13 +1081,13 @@ class Camera(Feature):
             export |= {"state": "ready", "bytes": size, "gaps": len(gaps)}
         except NotThere as why:
             export |= {"state": "failed", "problem": why.code}
-        except OSError:
-            export |= {"state": "failed", "problem": "full"}
-        except (AssertionError, KeyError, ValueError) as why:
+        except OSError as why:
+            export |= {"state": "failed", "problem": _why(why)}
+        except Exception as why:  # noqa: BLE001, whatever it is: an export that never ends would block every other one
             _LOGGER.warning("An export did not work: %s", type(why).__name__)
             export |= {"state": "failed", "problem": "changed"}
         finally:
-            await asyncio.shield(self.hass.async_add_executor_job(_drop, *pieces))
+            await self._async_drop(*pieces)
         self._export_stays(key)
         self.async_tell()
 
@@ -849,7 +1101,7 @@ class Camera(Feature):
     @callback
     def _export_goes(self, key: str) -> None:
         if self.exports.pop(key, None) and self.shelf:
-            self._background(self.hass.async_add_executor_job(_drop, self.shelf.export(key)), "export")
+            self._background(self._async_drop(self.shelf.export(key)), "export")
             self.async_tell()
 
     # ------------------------------------------------------------------ what the addresses ask, see cameras/views.py
@@ -866,7 +1118,8 @@ class Camera(Feature):
 
     def export_file(self, export: str) -> tuple[Path, str] | None:
         found = self.exports.get(export)
-        return (self.shelf.export(export), found["name"]) if self.shelf and found and found["state"] == "ready" else None
+        ready = self.shelf is not None and found is not None and found["state"] == "ready"
+        return (self.shelf.export(export), found["name"]) if ready else None
 
     @callback
     def export_fetched(self, export: str) -> None:
@@ -874,9 +1127,10 @@ class Camera(Feature):
 
     # ------------------------------------------------------------------ what others ask
 
-    async def async_photo_of(self, device: str, contact: bool, since: float) -> tuple[str, str] | None:
-        """The report about this sensor since then, and the address of its photo. None after three seconds, or at once
-        if there will be none. The address only works for who may see it: a phone signs in for it.
+    async def async_photo_of(self, device: str, contact: bool, since: float) -> tuple[str, str | None] | None:
+        """The report about this sensor since then, and the address of its photo, without one after three seconds, or at
+        once if there will be none. The address only works for who may see it: a phone signs in for it. None: no camera
+        belongs to it.
         """
         # the same change of the sensor may still be on its way to this feature
         await asyncio.sleep(0)
@@ -894,14 +1148,14 @@ class Camera(Feature):
                 ),
                 None,
             )
-            if report is None:
+            if report is None or not report["takes"]:
                 return None
             for take in report["takes"]:
                 if take["photos"] and take["photos"][0]:
                     return report["id"], photo_path(report["id"], take["camera"], 0, take["photos"][0])
-            busy = any((report["id"], take["camera"]) in self._filming for take in report["takes"])
-            if not busy or loop.time() >= late:
-                return None
+            coming = any((report["id"], take["camera"]) in self._expected for take in report["takes"])
+            if not coming or loop.time() >= late:
+                return report["id"], None
             await asyncio.sleep(LOOK)
         return None
 
@@ -912,8 +1166,12 @@ class Camera(Feature):
             # a recorder that can't be asked is none, whatever its name is
             asks = self._recorder(camera["id"]) is not None
             shown = {key: camera[key] for key in ("id", "name", "entity")}
-            eye = self._eyes.get(camera["id"])
-            shown["how"] = "recorder" if asks else eye.how if eye else "photos"
+            if asks:
+                shown["how"] = "recorder"
+            elif self._live:
+                shown["how"] = self._live[0].how_of(self.hass, camera["entity"])
+            else:
+                shown["how"] = "photos" if camera["how"] == "photos" else "video"
             if asks and camera["by"]:
                 shown["by"] = camera["by"]
             if camera["room"]:
@@ -942,9 +1200,9 @@ class Camera(Feature):
 
     @property
     def problem(self) -> str | None:
-        """One at a time, the one about the disk first."""
-        known = {camera["id"] for camera in self._cameras.values()}
-        return self._troubles.get("") or next((why for camera, why in self._troubles.items() if camera in known), None)
+        """One at a time, first what concerns all of them."""
+        order = (DISK, LITTER, VIDEO, *self._cameras)
+        return next((self._troubles[each] for each in order if each in self._troubles), None)
 
     @property
     def losing(self) -> list[str]:
@@ -966,7 +1224,10 @@ class Camera(Feature):
         """Nothing of Home Assistant waits for it, and it ends with the feature."""
 
         async def run() -> Any:
-            return await work
+            try:
+                return await work
+            except Exception as why:  # noqa: BLE001, left to Home Assistant, the log would get names of files
+                _LOGGER.warning("Something about the cameras did not work (%s): %s", what, type(why).__name__)
 
         task = self.hass.async_create_background_task(run(), f"{DOMAIN} camera {what}")
         self._work.add(task)

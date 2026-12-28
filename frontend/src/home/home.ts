@@ -174,7 +174,7 @@ export class TarsHome extends LitElement {
     const day = dated(now, lang, { weekday: "long", day: "numeric", month: "long" }), modes = Object.keys(home.modes).length > 0, extra = (["guests", "party"] as const).filter((m) => home.modes[m]?.on);
     const lamps = home.rooms.flatMap((r) => lampsOf(home, r.id));
     return html`<div class="lead2 cascade"><p class="eye num">${this.wide ? hm(now, lang) : day}</p><h1 class=${say.length > 42 ? "long" : ""} tabindex="-1">${this.swap(say)}</h1><p class="line">${this.swap(line)}</p>
-      <div class="acts ${hot ? "many" : ""}">${hot ? html`<button class="btn pri" @click=${() => (this._sheet = { is: "messages" })}>${t("home.look")}</button>` : nothing}
+      <div class="acts ${hot ? "many" : ""}">${hot ? html`<button class="btn pri" @click=${() => (hot.report ? this.go(`camera/${hot.report}`) : (this._sheet = { is: "messages" }))}>${t("home.look")}</button>` : nothing}
         ${modes ? html`<button class="btn" aria-label=${t("mode.button", t(`mode.${mode}`))} @click=${() => (this._sheet = { is: "mode" })}>${icon(MODE[extra[0] && mode === "normal" ? extra[0] : mode], 18)}${t(`mode.${extra[0] && mode === "normal" ? extra[0] : mode}`)}</button>` : nothing}
         ${n ? html`<button class="btn ${hot ? "" : "pri"}" @click=${() => lightOff(ctx, lamps, t("home.alloff.done", count))}>${t("home.alloff")}</button>` : nothing}</div></div>`;
   }

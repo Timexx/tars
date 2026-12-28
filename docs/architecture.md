@@ -134,6 +134,7 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
   revision they started from. If it is no longer the current one, nothing is overwritten.
 - The last 20 states stay available for undo.
 - Rooms in TARS are its own. Areas in Home Assistant are read, never changed.
+- The cameras (`camera`) have a page of their own as well: which ones film and when, sound, who may see it, how long recordings stay.
 - Light moments (`choreo` in the settings) have a section of their own with their editor, next to rooms, devices and the
   day. It appears once the feature is switched on. How they work is in [moments.md](moments.md).
 
@@ -166,4 +167,6 @@ answer finds the same question once on the overview. `start_page.py` does what t
 - An AI can propose settings. Only a person can accept them, start TARS or replace an automation.
 - The key for a paired Hue Bridge lies in a file of its own in `.storage`. It is in no setting, export, answer or log, and
   only goes to the bridge that showed the same certificate as while pairing.
+- Recordings of the cameras are only for administrators and the people they have chosen, checked on the server for every single request. Nobody else learns that there are any,
+  also not through the media of Home Assistant. See [cameras.md](cameras.md).
 - Names, messages and settings are never written to the log.

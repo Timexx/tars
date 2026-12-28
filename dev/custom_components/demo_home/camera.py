@@ -10,7 +10,6 @@ import asyncio
 import secrets
 
 from aiohttp import web
-
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE

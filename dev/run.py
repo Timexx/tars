@@ -28,7 +28,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -337,7 +337,7 @@ def prepare(folder: Path, args: argparse.Namespace, bridge: str | None) -> None:
                 "ip_ban_enabled": False,
                 "ssl_profile": "intermediate_v6",
                 "use_x_frame_options": True,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
                 "error": None,
                 "error_message": None,
             },

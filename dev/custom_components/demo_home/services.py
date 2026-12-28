@@ -6,14 +6,13 @@ import socket
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import BUTTON_EVENTS, DOMAIN, MAX_KELVIN, MIN_KELVIN
 from . import past
+from .const import BUTTON_EVENTS, DOMAIN, MAX_KELVIN, MIN_KELVIN
 from .model import SETTABLE, Device, percent_to_brightness
 
 PERCENT = vol.All(vol.Coerce(int), vol.Range(0, 100))

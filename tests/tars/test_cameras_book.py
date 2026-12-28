@@ -188,8 +188,10 @@ def test_a_door_is_a_report_of_its_own_each_time_and_ends_when_shut() -> None:
     assert first["until"] is None
     second, new = note(log, T + 30, what="door", device="door1", place="Front door")
     assert new
+    # it must have been shut in between, although nobody has seen it
+    assert first["until"] == T + 30 and log.ajar() == [second]
     assert log.closed("door1", T + 40) is second and second["until"] == T + 40
-    assert log.closed("door1", T + 50) is first and first["until"] == T + 50
+    assert log.ajar() == []
     assert log.closed("door1", T + 60) is None and log.closed("door2", T + 60) is None
 
 
@@ -264,14 +266,55 @@ def test_once_at_five_minutes_it_stays_as_it_is() -> None:
     assert take["state"] == "there"
 
 
-def test_a_missing_one_is_tried_again_when_it_grows_a_deleted_one_never() -> None:
+def test_a_missing_one_is_tried_again_when_it_grows() -> None:
     log = book()
     report, _ = note(log, cameras=CAMERAS)
-    missing, deleted = report["takes"]
+    missing = report["takes"][0]
     log.nothing(report, missing, T + 25 + FINAL + 1)
-    deleted["state"] = "deleted"
     note(log, T + 30, cameras=CAMERAS)
-    assert missing["state"] == "waiting" and missing["tries"] == 0 and deleted["state"] == "deleted"
+    assert missing["state"] == "waiting" and missing["tries"] == 0
+
+
+def test_a_deleted_one_never_grows() -> None:
+    """Nothing would be recorded for it any more, so what moves now is a report of its own."""
+    log = book()
+    report, _ = note(log, cameras=CAMERAS)
+    log.delete([report["id"]], T + 20)
+    second, new = note(log, T + 30, cameras=CAMERAS)
+    assert new and second is not report and [take["state"] for take in second["takes"]] == ["waiting", "waiting"]
+    assert report["until"] == T and {take["state"] for take in report["takes"]} == {"deleted"}
+
+
+def test_what_is_deleted_is_litter_until_its_files_are_gone() -> None:
+    log = book()
+    report, _ = note(log, cameras=CAMERAS)
+    test, _ = note(log, T + 1, why="test")
+    keys = [take["key"] for each in (report, test) for take in each["takes"]]
+    assert log.litter() == [] and "litter" not in log.data()
+    log.delete([report["id"], test["id"]], T + 30)
+    assert log.litter() == [(report["id"], keys[0]), (report["id"], keys[1]), (test["id"], keys[2])]
+    # also after a restart in between, and nothing else is ever taken for it
+    saved = json.loads(json.dumps(log.data()))
+    saved["litter"] |= {"../../x": report["id"], "a" * 16: "../x", "b" * 16: None}
+    log = book(saved)
+    log.swept(keys[:2])
+    assert log.litter() == [(test["id"], keys[2])]
+    log.swept(keys)
+    assert log.litter() == [] and "litter" not in log.data()
+    assert Book({"reports": [], "litter": ["x"]}).litter() == []
+
+
+def test_doors_nobody_has_seen_shut() -> None:
+    log = book()
+    door, _ = note(log, what="door", device="door1")
+    window, _ = note(log, T + 1, what="window", device="window1")
+    note(log, T + 2)
+    # ticked off is not shut
+    log.done([door["id"]], True, "Alex", T + 5)
+    log = book(log.data())
+    assert [each["id"] for each in log.ajar()] == [door["id"], window["id"]]
+    assert log.closed("door1", T + 60)["until"] == T + 60
+    assert [each["id"] for each in log.ajar()] == [window["id"]]
 
 
 def test_photos_alone_don_t_grow() -> None:

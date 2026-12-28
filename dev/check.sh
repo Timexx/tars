@@ -48,16 +48,27 @@ tests() {
 }
 
 # every file belongs to exactly one part, and a new one to `layers` until it gets a better place
-apart="takeover test_day test_messages test_feature test_evening_plan test_hue test_guests"
+apart="takeover test_day test_messages test_feature test_evening_plan test_hue test_guests test_cameras_eye test_cameras_views"
 layers=$(ls tests/tars/test_*.py | grep -v $(printf ' -e %s' $apart))
 tests layers $layers &
 tests messages tests/tars/test_messages.py &
 tests hue tests/tars/test_hue.py &
 tests guests tests/tars/test_guests_*.py &
-quiet=$(ls tests/tars/test_feature_*.py tests/tars/test_evening_plan.py | grep -v -e wake -e climate -e guard -e simulation -e timer)
+quiet=$(ls tests/tars/test_feature_*.py tests/tars/test_evening_plan.py | grep -v -e wake -e climate -e guard -e simulation -e timer -e camera)
 tests features-1 $quiet &
 tests features-2 tests/tars/test_feature_wake.py tests/tars/test_feature_climate.py tests/tars/test_feature_timer.py &
 tests features-3 tests/tars/test_feature_guard.py tests/tars/test_feature_simulation.py &
+films="recorder or crash or sound or grows or deleted"
+tests cameras-1 tests/tars/test_feature_camera_film.py -k "$films" &
+tests cameras-2 tests/tars/test_feature_camera_film.py -k "not ($films)" &
+tests cameras-3 $(ls tests/tars/test_feature_camera*.py | grep -v film) &
+tests cameras-4 tests/tars/test_cameras_views.py &
+# a real stream takes as long as it takes, so these mostly wait
+slow="begins_with or not_there_yet"
+more_slow="somebody_else or two_recordings or longer"
+tests stream-1 tests/tars/test_cameras_eye.py -k "$slow" &
+tests stream-2 tests/tars/test_cameras_eye.py -k "$more_slow" &
+tests stream-3 tests/tars/test_cameras_eye.py -k "not ($slow or $more_slow)" &
 tests day tests/tars/test_day.py tests/release &
 tests reading tests/tars/test_takeover_read.py tests/tars/test_takeover_past.py tests/tars/test_takeover_decide.py tests/privacy &
 tests switching tests/tars/test_takeover_switch.py &

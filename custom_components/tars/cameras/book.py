@@ -34,6 +34,8 @@ SAME: Final = 5 * 60
 BEFORE: Final = 10
 AFTER: Final = 25
 LONGEST: Final = 5 * 60
+# what a camera films by itself in one go: the seconds before can be up to two segments of a stream more than asked for
+ONE_GO: Final = LONGEST - 20
 # how long somebody takes to come through a door or window
 CONTACT: Final = 35
 # what a recorder needs until the end of a recording can be asked for
@@ -161,9 +163,18 @@ class Book:
         self._by_id: dict[str, Json] = {}
         # the newest movement of each place, the only one that can grow
         self._latest: dict[tuple[str, str], Json] = {}
+        # doors and windows nobody has seen shut yet
+        self._ajar: dict[str, Json] = {}
+        # deleted, but their files may still be on the disk: key of the take -> its report
+        self._litter: dict[str, str] = {}
         # so many of the oldest reports are known to have files, and can't be dropped
         self._kept = 0
         raws = saved.get("reports") if isinstance(saved, dict) else None
+        litter = saved.get("litter") if isinstance(saved, dict) else None
+        for key, report in litter.items() if isinstance(litter, dict) else ():
+            strings = isinstance(key, str) and isinstance(report, str)
+            if strings and TAKE_KEY.fullmatch(key) and REPORT_ID.fullmatch(report):
+                self._litter[key] = report
         for raw in raws if isinstance(raws, list) else []:
             if (report := _read(raw)) is not None:
                 self._by_id.setdefault(report["id"], report)
@@ -175,7 +186,7 @@ class Book:
 
     def data(self) -> Json:
         """What is saved."""
-        return {"reports": list(self._reports)}
+        return {"reports": list(self._reports)} | ({"litter": dict(self._litter)} if self._litter else {})
 
     def get(self, report: str) -> Json | None:
         return self._by_id.get(report)
@@ -187,6 +198,10 @@ class Book:
     def open(self) -> list[Json]:
         """Not ticked off, the newest first."""
         return [report for report in reversed(self._reports) if report["done"] is None]
+
+    def ajar(self) -> list[Json]:
+        """Doors and windows nobody has seen shut yet, also those that have been ticked off."""
+        return list(self._ajar.values())
 
     @property
     def count(self) -> int:
@@ -234,15 +249,20 @@ class Book:
     ) -> tuple[Json, bool]:
         """A new report, or the movement at the same place goes on. True: a new one.
 
-        What has been ticked off never grows: new movement is a new report.
+        What has been ticked off never grows: new movement is a new report. The same goes for one whose recording has
+        been deleted, because nothing would be recorded for it any more.
         """
         if what not in WHATS or why not in WHYS:
             raise ValueError("Unknown kind of report")
         if what == "motion" and why in MERGING:
             report = self._latest.get(_spot(room, device))
-            if report and report["done"] is None and 0 <= now - report["until"] <= SAME:
+            deleted = report and any(take["state"] == "deleted" for take in report["takes"])
+            if report and report["done"] is None and not deleted and 0 <= now - report["until"] <= SAME:
                 self._longer(report, now, cameras)
                 return report, False
+        if what != "motion":
+            # it opens again, so it has been shut since, even if nobody has seen it
+            self.closed(device, now)
         stamp = datetime.fromtimestamp(now, self._zone).strftime("%Y%m%d-%H%M%S")
         while (new_id := f"{stamp}-{secrets.token_hex(3)}") in self._by_id:
             pass
@@ -271,16 +291,18 @@ class Book:
         return report, True
 
     def closed(self, device: str, now: float) -> Json | None:
-        """A door or window is shut again: its last open report gets its end."""
-        for report in reversed(self._reports):
-            if report["device"] == device and report["what"] != "motion" and report["until"] is None:
-                report["until"] = max(report["at"], now)
-                return report
-        return None
+        """A door or window is shut again: its last report gets its end."""
+        report = next((report for report in self._ajar.values() if report["device"] == device), None)
+        if report:
+            report["until"] = max(report["at"], now)
+            del self._ajar[report["id"]]
+        return report
 
     def _remember(self, report: Json) -> None:
         if report["what"] == "motion" and report["why"] in MERGING:
             self._latest[_spot(report["room"], report["device"])] = report
+        elif report["what"] != "motion" and report["until"] is None:
+            self._ajar[report["id"]] = report
 
     def _add_takes(self, report: Json, cameras: Iterable[tuple[str, str]]) -> None:
         """One take for each camera that has none yet."""
@@ -338,6 +360,7 @@ class Book:
     def _forget(self, index: int) -> None:
         report = self._reports.pop(index)
         del self._by_id[report["id"]]
+        self._ajar.pop(report["id"], None)
         # whoever is just fetching for it sees that it is not wanted any more
         for take in report["takes"]:
             take["state"] = "deleted"
@@ -356,6 +379,9 @@ class Book:
         photos = take["photos"]
         photos.extend([0] * (n + 1 - len(photos)))
         photos[n] = size
+        # it came after everybody had given up on a video
+        if take["state"] == "missing":
+            take["state"] = "there"
 
     def filmed(self, report: Json, take: Json, size: int, upto: float, source: str, more: bool) -> None:
         """A video that goes up to `upto` is on the shelf. `more`: a recorder is still to be asked.
@@ -436,7 +462,7 @@ class Book:
         return [report["id"] for report in changed]
 
     def delete(self, reports: list[str], now: float) -> list[tuple[Json, list[Json]]]:
-        """Note that photos and videos are gone and return them, so that the caller removes the files."""
+        """Note that photos and videos are gone. Their files are `litter` until the caller has removed them."""
         gone: list[tuple[Json, list[Json]]] = []
         for each in dict.fromkeys(reports):
             if not (report := self._by_id.get(each)):
@@ -444,6 +470,7 @@ class Book:
             takes = [take for take in report["takes"] if take["state"] != "deleted"]
             for take in takes:
                 take.update(state="deleted", photos=[], video=0, source=None, upto=None)
+                self.discard(report, take)
             if report["why"] == "test":
                 self._forget(self._index(report))
             elif not takes:
@@ -452,6 +479,21 @@ class Book:
         if gone:
             self._kept = 0
         return gone
+
+    def discard(self, report: Json, take: Json) -> None:
+        """Files of this take may be on the disk, and nobody may see them any more."""
+        self._litter[take["key"]] = report["id"]
+
+    def litter(self) -> list[tuple[str, str]]:
+        """Report and key of the takes whose files are still to be removed. It is saved, so that a restart or a disk
+        that refuses changes nothing: what somebody has deleted goes.
+        """
+        return [(report, key) for key, report in self._litter.items()]
+
+    def swept(self, keys: Iterable[str]) -> None:
+        """Their files are gone."""
+        for key in keys:
+            self._litter.pop(key, None)
 
     def _index(self, report: Json) -> int:
         index = bisect_left(self._reports, report["at"], key=_at)

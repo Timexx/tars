@@ -84,7 +84,7 @@ class Lamp:
         a, b = self.start, self.target
         points = b.points
         if a.points and len(a.points) == len(b.points):
-            points = tuple(_mix_xy(p, q, share) for p, q in zip(a.points, b.points))
+            points = tuple(_mix_xy(p, q, share) for p, q in zip(a.points, b.points, strict=True))
         mirek = b.mirek
         if a.mirek is not None and b.mirek is not None:
             mirek = round(_mix(a.mirek, b.mirek, share))

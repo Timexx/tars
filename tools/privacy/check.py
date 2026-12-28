@@ -29,8 +29,9 @@ import re
 import subprocess
 import sys
 import zipfile
+from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import Iterable, Iterator, NamedTuple
+from typing import NamedTuple
 
 BLOCKLIST = Path(os.environ.get("TARS_BLOCKLIST", "~/.config/tars-publish/blocklist.txt")).expanduser()
 BINARIES = "tools/privacy/binaries.txt"

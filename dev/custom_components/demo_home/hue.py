@@ -13,7 +13,6 @@ from types import MappingProxyType
 from urllib.parse import urlsplit
 
 import aiohttp
-
 from homeassistant.config_entries import SOURCE_USER, ConfigEntry
 from homeassistant.const import CONF_API_KEY, CONF_API_VERSION, CONF_HOST
 from homeassistant.core import HomeAssistant

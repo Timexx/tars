@@ -1,8 +1,8 @@
 """What people may ask about the cameras: tars/camera/…, see docs/cameras.md.
 
-Who may see it is asked in who.py for every single message. Everybody else gets the answer that Home Assistant gives for a
-command it does not know, and the subscription only ever says `null`, whether there are cameras or not. That also goes for
-a message that is wrong: what it may contain is only checked after who sends it.
+Who may see it is asked in who.py for every single message. Everybody else gets the answer that Home Assistant gives for
+a command it does not know, and the subscription only ever says `null`, whether there are cameras or not. That also goes
+for a message that is wrong: what it may contain is only checked after who sends it.
 
 Times come in as seconds since 1970 and go out as ISO in the zone of the home.
 """
@@ -172,8 +172,8 @@ def command(name: str, schema: dict[Any, Any], keeps: bool = False) -> Callable[
     """One for whoever may see the cameras, or with `keeps` for administrators only."""
 
     def decorate(work: Command) -> Any:
-        # Home Assistant checks a schema before anything of ours runs, and says what is wrong: a stranger would learn that
-        # the command exists. So it lets everything through, and `schema` is checked here, after who is asking.
+        # Home Assistant checks a schema before anything of ours runs, and says what is wrong: a stranger would learn
+        # that the command exists. So it lets everything through, and `schema` is checked here, after who is asking.
         checked = vol.Schema({vol.Required("id"): int, vol.Required("type"): str, **schema})
         anything = vol.All(vol.Schema({vol.Required("type"): f"{NAME}/{name}"}, extra=vol.ALLOW_EXTRA))
 
@@ -203,7 +203,10 @@ def command(name: str, schema: dict[Any, Any], keeps: bool = False) -> Callable[
 @websocket_api.websocket_command({vol.Required("type"): NAME})
 @callback
 def ws_subscribe(hass: HomeAssistant, connection: Connection, msg: Json) -> None:
-    """`Cameras` or null, at once and after every change. It stays while TARS is reloaded, and for who may see it later."""
+    """`Cameras` or null, at once and after every change.
+
+    It stays while TARS is reloaded, and for who may see it only later.
+    """
     told: Any = ()
     last = float("-inf")
     waiting: CALLBACK_TYPE | None = None

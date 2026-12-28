@@ -205,8 +205,8 @@ export class Eyes {
   private later(ms: number, act: () => void) { const timer = setTimeout(() => { this.timers.delete(timer); act(); }, ms); this.timers.add(timer); }
   private touch() { this.version++; this.played.changed(); }
 
-  /** Somebody moves, or a door opens, while nobody is at home. */
-  moves(device: string) {
+  /** Somebody moves, or a door opens, while nobody is at home. Returns the report. */
+  moves(device: string): string | undefined {
     const home = this.played.home(), d = home.devices.find((x) => x.id === device);
     if (!d || !home.away) return;
     const lens = this.lenses.find((l) => l.room === d.room);
@@ -214,12 +214,13 @@ export class Eyes {
     this.walking.set(lens.id, Date.now());
     this.later(1000, () => this.walk(lens));
     const newest = this.reports.find((r) => r.takes.some((t) => t.camera === lens.id));
-    if (newest && Date.now() - Date.parse(newest.at) < MINUTE) return;
+    if (newest && Date.now() - Date.parse(newest.at) < MINUTE) return newest.id;
     const contact = d.kind === "contact";
     const report = this.report(0, this.lenses.indexOf(lens), { state: "waiting", why: home.guard ? "watch" : "empty", ...(contact ? { what: d.id.includes("window") ? "window" : "door", place: d.name } : {}) });
     this.reports.unshift(report);
     this.later(3000, () => { report.takes = report.takes.map(() => this.take(lens, "there", this.count)); this.touch(); });
     this.touch();
+    return report.id;
   }
   /** While somebody walks, the single pictures change once a second. */
   private walk(lens: Lens) {

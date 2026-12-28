@@ -306,12 +306,12 @@ export class World extends EventTarget {
   }
   /** Something moved while nobody is there. */
   private sight(id: string) {
-    if (this.home.guard?.state === "watching" || !this.home.guard) this.eyes.moves(id);
+    const report = this.home.guard?.state === "watching" || !this.home.guard ? this.eyes.moves(id) : undefined;
     const g = this.home.guard, d = this.home.devices.find((x) => x.id === id), at = new Date().toISOString();
     if (!g || g.state !== "watching" || !d || !this.settings.options.guard.sensors.includes(id) || g.seen.length > 5) return;
     this.tell({ guard: { ...g, seen: [{ id: `seen_${id}_${at}`, device: id, name: d.name, room: d.room, at, until: at }, ...g.seen] } });
     const where = d.kind === "contact" ? d.name : (this.home.rooms.find((r) => r.id === d.room)?.name ?? d.name), time = new Date(at).toLocaleTimeString(this.lang === "de" ? "de-DE" : "en-GB", { hour: "2-digit", minute: "2-digit" });
-    this.guardSays({ id: "message_guard", level: "urgent", title: `${d.kind === "contact" ? this.de("Opened", "Geöffnet") : this.de("Movement", "Bewegung")}: ${where}`, message: this.de(`${time}.`, `${time} Uhr.`), at });
+    this.guardSays({ id: "message_guard", level: "urgent", title: `${d.kind === "contact" ? this.de("Opened", "Geöffnet") : this.de("Movement", "Bewegung")}: ${where}`, message: this.de(`${time}.`, `${time} Uhr.`), at, ...(report ? { report } : {}) });
   }
   private guardSays(m?: HomeMessage) { this.tell({ messages: [...(m ? [m] : []), ...this.home.messages.filter((x) => x.id !== "message_guard")] }); }
   /** What runs out by itself */

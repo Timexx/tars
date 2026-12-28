@@ -149,8 +149,9 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
             home["offer"] = "start_page"
     # messages belong to the home, not to one device: who may see nothing of it gets none
     if user.is_admin or devices or user.permissions.access_all_entities(POLICY_READ):
+        shown = ("id", "level", "title", "message", "at", *(("report",) if may_watch(hass, tars.store, user) else ()))
         home["messages"] = [
-            {key: item[key] for key in ("id", "level", "title", "message", "at")}
+            {key: item[key] for key in shown if key in item}
             for item in tars.messages.items
             if user.is_admin or not item.get("admins")
         ]
@@ -657,7 +658,8 @@ def ws_guard(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
     if not may_control(connection.user, [switch] if switch else []):
         raise Unauthorized
     guard = _feature(tars, Guard)
-    _answer(connection, msg, guard is not None and (guard.all_good(connection.user) if msg["do"] == "good" else guard.empty(connection.user)))
+    done = guard is not None and (guard.all_good if msg["do"] == "good" else guard.empty)(connection.user)
+    _answer(connection, msg, done)
 
 
 @websocket_api.websocket_command(

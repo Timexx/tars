@@ -164,7 +164,6 @@ def _patch_libraries() -> None:
 def patch_homeassistant() -> None:
     """Replace the two places where the core itself reaches for the network."""
     from aiohttp.abc import AbstractResolver
-
     from homeassistant.components.network import util as network_util
     from homeassistant.helpers import aiohttp_client
 

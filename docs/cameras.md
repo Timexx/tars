@@ -12,7 +12,8 @@ In the settings it is the feature `camera`, people call it **Cameras** / **Kamer
 - **Technology:** the cameras live, with what they saw last.
 - **One dialog**: live picture or recording on top (beside the list on a wide screen), then *Reports* and *Export*. For administrators a line says how much space is used, and leads
   to the settings: how long recordings are kept is chosen there and nowhere else.
-- **On the phone:** the message "Movement: hallway" carries the photo. A tap opens this recording.
+- **On the phone:** the message "Movement: hallway" carries the photo. A tap opens this recording, also if the photo was not there in time. In TARS the button of
+  this message does the same.
 - **For the police:** one zip with a report to print, photos, videos, a table and checksums.
 
 ## Rules
@@ -23,7 +24,8 @@ In the settings it is the feature `camera`, people call it **Cameras** / **Kamer
 3. **Who may see it** is decided on the server for every single request, see below. Everybody else does not even learn that there are cameras in TARS.
 4. **No sound** unless somebody has switched it on. TARS takes it out before a video is kept. If it can't, the video is deleted and photos stay. The settings always say so below the
    switch, and warn with the name of the camera once it has happened. The report says why it has no video (`lost`).
-5. **Not in the room of a guest.** While a visit lasts, its cameras neither film nor show a live picture in TARS, and its sensors start nothing.
+5. **Not in the room of a guest.** While a visit lasts, its cameras neither film nor show a live picture in TARS, and its sensors start nothing. A recording that runs when the
+   visit begins ends at once. What there is from before stays.
 6. **An empty battery helps nobody.** A camera with a battery or one that sends its picture through a cloud is only started when something happens.
 7. **Nothing of a maker is needed.** What only one brand can do is an extra. If it breaks with an update, TARS films by itself.
 8. **Pictures, names and addresses are never written to the log.**
@@ -41,20 +43,24 @@ Every sensor of `options.guard.sensors` can start it, with the rules of the guar
 | `test` | somebody tries it out in the settings |
 
 `empty` knows people only by their phone. A person who is `home`, `unknown` or `unavailable` may be there, and a home without any person never counts as empty. So one person without
-a phone is enough that it never begins: the settings name that person and say so.
+a phone is enough that it never begins: the settings name that person and say so. Somebody who can't be reached for a moment does not start the ten minutes anew.
 Both settings are on from the beginning. Where a person is counts only here: nothing else in TARS depends on it.
 
 `away` with nobody home films from the first minute, with the reason `empty`, until the guard watches.
 
-**The same place** within 5 minutes makes the report longer, unless it has been ticked off: then it is a new one. A door or window is a report of its own each time it opens,
-and ends when it is closed.
+**The same place** within 5 minutes makes the report longer, unless it has been ticked off or its recording deleted: then it is a new one. A door or window is a report of its own
+each time it opens, and ends when it is closed. A sensor that just stays on makes nothing longer, only new movement does.
+
+**Several places at the same time**, because somebody walks through the rooms: each is a report of its own, and those that belong to the same camera share one recording. It goes
+from the first to the last of them, so none is without its beginning.
 
 **Which camera** films is chosen for each: everything (`rooms` empty) or what moves in certain rooms. A report no camera belongs to is still a line in the list.
 
 ## What is recorded
 
 - **Photo:** at once, from the picture the camera has now.
-- **Video:** from 10 seconds before to 25 seconds after the last movement, five minutes at most.
+- **Video:** from 10 seconds before to 25 seconds after the last movement, five minutes at most. By itself Home Assistant hands out a stream in whole parts only, so the seconds
+  before are 10 to 18 then.
 
 | | Before | Later |
 |---|---|---|
@@ -69,7 +75,11 @@ For that TARS keeps the stream of the chosen cameras running while a reason hold
 encoded anew, the pictures are only passed on.
 
 A recorder is asked 20 seconds after the end, then after 1, 5 and 30 minutes, 2 and 6 hours, then every 6 hours for 3 days. "Nothing recorded at that time" is an answer:
-after 10 minutes it is final. One request at a time for each recorder.
+after 10 minutes it is final. So is a video whose sound can't be taken out: it would be the same every time. One request at a time for each recorder, also while an export is
+being made. If its integration is just starting or has no connection, TARS asks later.
+
+If movement goes on after a recording has ended, another one is put behind it, without the seconds that are there already. If the two don't go together, because a camera now sends
+another size, the first one stays.
 
 ## Where it is
 
@@ -80,6 +90,8 @@ after 10 minutes it is final. One request at a time for each recorder.
   that there is one, or in which months something was recorded. Each of the two is enough by itself.
 - **Space:** below 5 GB free (or a tenth of the disk, if that is less) no new videos are kept. Reports and photos are. An export that would go below it is refused.
 - **Deleting by itself:** never, or after 1, 3, 6 or 12 months. It runs once an hour, so there is time to take a change back.
+- **What is deleted goes.** From that moment nobody gets to see it. If the disk refuses, or Home Assistant stops in the middle, the book remembers which files are still to be
+  removed (`litter`), TARS says that something is wrong with the folder and tries again every hour.
 - **When TARS is removed** nothing hidden stays: photos and videos get their ending, the folder becomes `TARS recordings`, and a notification says so. From then on everybody who is
   signed in sees them in the media browser. Somebody may still need them. Without recordings it goes.
 
@@ -99,8 +111,9 @@ Administrators, and the people chosen in `options.camera.people`. A person is fo
   address away and count as a wrong password.
 - Addresses are signed for one sign-in and 12 hours. Signed out means 404 at once. No file extension, so that no proxy keeps a copy, `no-store` for videos and exports.
 - An id from a request is only looked up in the book. It never becomes part of a path.
-- At a time when a guest lived in the room of a camera, a recorder may have gone on filming. TARS remembers these times and never fetches or exports them.
-- Photos in messages only go to phones of people who may see them. Everybody else gets the same message without.
+- At a time when a guest lived in the room of a camera, a recorder may have gone on filming. TARS never fetches or exports that. It remembers these times for good, for every room
+  and every camera, without a name: also while the cameras are switched off, for a camera that is chosen only later, and for one that is in another room by then.
+- Photos in messages only go to phones of people who may see them. Everybody else gets the same message without. A phone that belongs to two people gets one only if both may see it.
 - A camera as a device (`kind: "camera"`) is only in the `tars/home` of people who may see it. What Home Assistant itself shows is up to Home Assistant.
 - An AI may not switch it on, release anybody or see a picture. It only learns that the feature exists.
 
@@ -136,7 +149,7 @@ features/camera.py     Camera: listens, decides, fetches, cleans up. The only on
 cameras/book.py        Book: the reports. Pure, without Home Assistant
 cameras/shelf.py       Shelf: the files and the space
 cameras/export.py      the zip. Pure
-cameras/eye.py         Eye: one camera live: photo, own recording, the seconds before. mute()
+cameras/eye.py         Eye: one camera live: photo, own recording, the seconds before. mute() and join()
 cameras/recorders.py   UniFi Protect, Reolink, Frigate behind one interface
 cameras/who.py         who may see it
 cameras/errors.py      why there is no picture
@@ -166,6 +179,7 @@ Take = {
     "photos": [int], "video": int,          # sizes in bytes, 0: none
     "source": None | "own" | "recorder",    # where the video is from
     "state": "waiting" | "there" | "missing" | "deleted",
+    "lost": None | "sound",                 # there was a video, and its sound could not be taken out
     "upto": float | None, "tries": int, "next": float,
 }
 ```
@@ -181,16 +195,22 @@ class Book:
     def take(self, report: str, camera: str) -> Json | None
     def note(self, what, place, room, device, entity, why, now, cameras: list[tuple[str, str]]) -> tuple[Json, bool]   # True: a new one
     def closed(self, device: str, now: float) -> Json | None
+    def ajar(self) -> list[Json]                     # doors and windows nobody has seen shut yet, also ticked off ones
     def span(self, report: Json) -> tuple[float, float]          # from when to when the video goes
     def photo(self, take, n: int, size: int) -> None
     def filmed(self, report, take, size: int, upto: float, source: str, more: bool) -> None   # more: a recorder is still to be asked
+    def lost(self, take) -> None                     # its sound could not be taken out
+    def losing(self) -> set[str]                     # cameras whose latest video was lost that way
     def due(self, now: float) -> list[tuple[Json, Json]]
     def missed(self, report, take, now) -> None      # later again, or given up after 3 days
     def nothing(self, report, take, now) -> None     # the recorder has nothing: final after 10 minutes
     def again(self, report: str, now) -> bool
     def open(self) -> list[Json]                     # not ticked off, the newest first
     def done(self, reports: list[str] | None, on: bool, by: str, now) -> list[str]           # the ones that changed
-    def delete(self, reports: list[str], now) -> list[tuple[Json, list[Json]]]               # whose files have to go
+    def delete(self, reports: list[str], now) -> list[tuple[Json, list[Json]]]               # their files are litter now
+    def discard(self, report, take) -> None          # litter: files that nobody may see any more
+    def litter(self) -> list[tuple[str, str]]        # report and key. Saved, until they are
+    def swept(self, keys) -> None                    # gone from the disk
     def older(self, now, months: int) -> list[str]
     def page(self, before: float | None, count: int, only_open=False, since: float | None = None) -> tuple[list[Json], bool]
     def between(self, since: float, until: float) -> list[Json]
@@ -221,11 +241,12 @@ class Eye:
     saves: bool                                       # battery or cloud: never keep it running
     async def photo(self) -> bytes
     def watch(self, on: bool) -> None                 # keep the last seconds
-    async def record(self, target: Path, seconds: float) -> None     # begins with the seconds before, ends by itself. Raises NotThere
+    async def record(self, target: Path, seconds: float, missed: float = 0) -> None     # begins with the seconds before, ends by itself. Raises NotThere
     def longer(self, seconds: float) -> bool          # the recording that runs ends this many seconds from now
-    async def stop(self) -> None
+    async def stop(self) -> None                      # what runs is ended and written. Afterwards nothing films any more
+def how_of(hass, entity_id: str) -> Literal["video", "photos"]
 def mute(path: Path) -> None                          # in the executor. Takes the sound out, or takes the file away and raises NotThere("sound")
-def join(parts: list[Path], target: Path) -> None     # in the executor
+def join(parts: list[Path], target: Path, last: float | None = None) -> None     # in the executor. last: only so many seconds of the last one
 
 # recorders.py
 class Recorder(Protocol):
@@ -234,7 +255,11 @@ class Recorder(Protocol):
     async def photo(self, at: float) -> bytes
     async def video(self, start: float, end: float, target: Path) -> None
 def recorder_of(hass, entity_id: str) -> Recorder | None     # None: there is none, or it can't be asked for videos
+def away(hass, entity_id: str) -> bool                       # its integration is just starting, or has no connection
 ```
+
+`features/camera.py` has an `Eye` for every chosen camera, and none for one in the room of a guest: without it nothing can film. A recording (`_Film`) belongs to the camera, not
+to the report, and every report that wants it gets its own copy, without taking the space twice where the disk can do that.
 
 Whatever a recorder raises becomes `NotThere("recorder")` or `Nothing`. An integration that looks different after an update is `NotThere("changed")`, never an exception further up.
 
@@ -259,7 +284,8 @@ Times are seconds since 1970 going in, ISO going out. The action `tars.record` t
 
 ### With the guard and the messages
 
-- The guard asks `Camera.async_photo_of(device, contact, since)` before it tells of movement: the report and the address of its photo, or `None` after 3 seconds or at once if there will be none.
+- The guard asks `Camera.async_photo_of(device, contact, since)` before it tells of movement: the report and the address of its photo. Without the photo after 3 seconds, or at once if
+  there will be none. `None` if no camera belongs to it. Whatever goes wrong there, the message goes out.
 - `messages.async_notify(..., photo=…)`: only the phones of who may see it get it. iPhone: `icon_url` and `attachment` with `lazy: true`, so that the round picture is seen on the closed message as well.
   Android: `image`. A tap opens `/tars/camera/<id>`.
 - When the last report is ticked off, the list of the guard is emptied and its message goes. "All good" and "Empty" tick off everything here. Neither calls the other twice.
@@ -278,3 +304,4 @@ while it can be seen, and it rests while the dialog is open in front of it. All 
 - Strangers: every address and every command, not signed in, as `visitor`, as a chosen person, after signing out, after the person has been taken off the list, with other methods, with invented ids.
   And the way around TARS: the media browser of Home Assistant, as somebody who knows the name of every file.
 - With sound in the stream: no file on the shelf and none in the export has any.
+- What goes wrong: a camera, a recorder or a disk that fails at any moment, a stop, a crash and a restart in the middle, a visit that begins during a recording.

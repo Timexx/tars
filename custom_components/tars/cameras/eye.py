@@ -22,6 +22,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import async_get_loaded_integration
 
+from .book import BEFORE as LOOKBACK  # the seconds before a video, as far as the stream was kept running
+from .book import LONGEST as LIMIT  # no video is longer than this, the seconds before included
+from .book import ONE_GO as LONGEST  # recording time
 from .errors import NotThere
 
 if TYPE_CHECKING:
@@ -29,9 +32,6 @@ if TYPE_CHECKING:
     from homeassistant.components.stream import Stream, StreamOutput
 
 PHOTO_SECONDS = 8
-LOOKBACK = 10  # the seconds before a video, as far as the stream was kept running
-LIMIT = 300  # no video is longer than this, the seconds before included
-LONGEST = LIMIT - 20  # recording time: the seconds before can be up to two segments more than asked for
 TAIL = 1.5  # Home Assistant hands out a stream in parts of about a second: without this the last one is missing
 WAKE = 10.0  # how often a watched stream is looked after. Home Assistant ends one nobody asked for in 30 seconds
 RETRY = (5.0, 10.0, 20.0, 40.0, 80.0, 160.0, 300.0)  # pauses before a stream is started again
@@ -46,6 +46,17 @@ class _Span:
     end: float
     limit: float
     over: bool = False
+
+
+def how_of(hass: HomeAssistant, entity_id: str) -> Literal["video", "photos"]:
+    """What a camera can do by itself."""
+    component = hass.data.get(DATA_COMPONENT)
+    if entity := component.get_entity(entity_id) if component else None:
+        features = entity.supported_features
+    else:  # the registry knows it as well while the camera is away
+        entry = er.async_get(hass).async_get(entity_id)
+        features = entry.supported_features if entry else 0
+    return "video" if features & CameraEntityFeature.STREAM else "photos"
 
 
 class Eye:
@@ -69,13 +80,7 @@ class Eye:
 
     @property
     def how(self) -> Literal["video", "photos"]:
-        """What it can do by itself."""
-        if entity := self._entity():
-            features = entity.supported_features
-        else:  # the registry knows it as well while the camera is away
-            entry = er.async_get(self.hass).async_get(self.entity_id)
-            features = entry.supported_features if entry else 0
-        return "video" if features & CameraEntityFeature.STREAM else "photos"
+        return how_of(self.hass, self.entity_id)
 
     @property
     def saves(self) -> bool:
@@ -208,11 +213,11 @@ class Eye:
 
     # ------------------------------------------------------------ recording
 
-    async def record(self, target: Path, seconds: float) -> None:
+    async def record(self, target: Path, seconds: float, missed: float = 0) -> None:
         """Film into `target`: the seconds before if the stream was running, then `seconds` from now. Ends by itself.
 
-        The sound of the camera is still in it, see mute(). While somebody else records the same stream, for example an
-        automation, this waits; the seconds before cover what was missed.
+        `missed`: so long ago it should have begun. The sound of the camera is still in it, see mute(). While somebody
+        else records the same stream, for example an automation, this waits; the seconds before cover what was missed.
         """
         if self._stopped or self.how != "video":
             raise NotThere("offline")
@@ -224,7 +229,7 @@ class Eye:
                 raise NotThere("offline")
             self._span = span
             try:
-                await self._record(Path(target), span, called)
+                await self._record(Path(target), span, called - missed)
             except (AttributeError, KeyError, TypeError, ImportError):
                 raise NotThere("changed") from None  # Home Assistant is different from what this was made for
             finally:
@@ -368,12 +373,16 @@ def mute(path: Path) -> None:
         raise
 
 
-def join(parts: list[Path], target: Path) -> None:
-    """Put videos of one camera one behind the other into one mp4 that can be seeked at once."""
+def join(parts: list[Path], target: Path, last: float | None = None) -> None:
+    """Put videos of one camera one behind the other into one mp4 that can be seeked at once.
+
+    `last`: only so many seconds of the last one, counted from its end, because the one before has the rest already. A
+    video can only begin with a whole picture, so it may be a little more.
+    """
     target = Path(target)
     part = target.with_name(target.name + ".part")
     try:
-        _remux([Path(each) for each in parts], part, sound=True)
+        _remux([Path(each) for each in parts], part, sound=True, last=last)
         os.replace(part, target)
     except NotThere:
         raise
@@ -391,7 +400,29 @@ def _open_mp4(path: Path) -> Iterator[Any]:
         yield output
 
 
-def _remux(parts: list[Path], target: Path, *, sound: bool) -> None:
+def _begin(path: Path, last: float) -> float:
+    """Where the last seconds of a video begin: at the whole picture before them. Minus infinity: all of it."""
+    import av
+
+    with av.open(str(path)) as source:
+        video = source.streams.video[0]
+        # when each picture begins and ends, and whether it is a whole one
+        found = [
+            (
+                float(each.pts * each.time_base),
+                float((each.pts + (each.duration or 0)) * each.time_base),
+                each.is_keyframe,
+            )
+            for each in source.demux(video)
+            if each.pts is not None
+        ]
+    if not found:
+        return -math.inf
+    wanted = max(end for _, end, _ in found) - last
+    return max((begin for begin, _, whole in found if whole and begin <= wanted), default=-math.inf)
+
+
+def _remux(parts: list[Path], target: Path, *, sound: bool, last: float | None = None) -> None:
     """Copy the packets of the parts into one mp4. The first part decides what is in it."""
     import av
 
@@ -401,8 +432,10 @@ def _remux(parts: list[Path], target: Path, *, sound: bool) -> None:
         streams: dict[str, Any] = {}
         shape: tuple[Any, ...] = ()
         end = 0.0  # seconds, where the next part begins
-        last: dict[str, float] = {}
-        for part in parts:
+        written: dict[str, float] = {}
+        begun: set[Path] = set()
+        for number, part in enumerate(parts, 1):
+            first = _begin(part, last) if last is not None and number == len(parts) else -math.inf
             with av.open(str(part)) as source:
                 video = source.streams.video[0]
                 wanted = [video] + list(source.streams.audio[:1] if sound else [])
@@ -415,24 +448,32 @@ def _remux(parts: list[Path], target: Path, *, sound: bool) -> None:
                         streams["video"].codec_context.codec_tag = "hvc1"  # Safari plays no other
                 elif found != shape:
                     raise NotThere("changed")
-                offset = end - (source.start_time or 0) / av.time_base
+                offset = end - (first if first > -math.inf else (source.start_time or 0) / av.time_base)
                 for packet in source.demux([stream for stream in wanted if stream.type in streams]):
                     if packet.dts is None:
                         continue
                     kind = packet.stream.type
+                    begin = float((packet.dts if packet.pts is None else packet.pts) * packet.time_base)
+                    if begin < first:
+                        continue
+                    if number > 1 and kind == "video" and part not in begun:
+                        # the first picture must not be lost: with some cameras it is to be read before it is shown
+                        begun.add(part)
+                        behind = written.get(kind, -math.inf) + 0.001
+                        offset = max(offset, behind - float(packet.dts * packet.time_base))
                     shift = round(offset / packet.time_base)
                     packet.dts += shift
                     if packet.pts is not None:
                         packet.pts += shift
                     moment = float(packet.dts * packet.time_base)
-                    if moment <= last.get(kind, -math.inf):
+                    if moment <= written.get(kind, -math.inf):
                         continue  # the writer of mp4 gives up on time that goes back
-                    last[kind] = moment
+                    written[kind] = moment
                     if packet.pts is not None:
                         end = max(end, float((packet.pts + (packet.duration or 0)) * packet.time_base))
                     packet.stream = streams[kind]
                     output.mux(packet)
-        if "video" not in last:
+        if "video" not in written:
             raise NotThere("changed")
 
 
