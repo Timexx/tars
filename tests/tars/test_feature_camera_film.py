@@ -10,8 +10,6 @@ from pathlib import Path
 
 import pytest
 from camera_home import Cameras, FakeEye, FakeRecorder, cameras, flat, people, watch  # noqa: F401, a fixture
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import CoreState
 from homeassistant.helpers.storage import Store
 from house import House
 
@@ -459,11 +457,13 @@ async def test_what_runs_when_it_stops_is_kept(house: House, cameras: Cameras, c
     await cameras.move()
     await clock.on(seconds=8)
     if how == "Home Assistant":
-        house.hass.set_state(CoreState.stopping)
-        house.hass.bus.async_fire_internal(EVENT_HOMEASSISTANT_STOP)
-        await cameras.until(lambda: not cameras.feature._filming)
-        await house.hass.async_block_till_done()
-        house.hass.set_state(CoreState.running)
+        # in the order of Home Assistant: what asked to be waited for, then nothing in the background goes on
+        for job in list(house.hass._shutdown_jobs):
+            if (work := house.hass.async_run_hass_job(job.job, *job.args)) is not None:
+                await work
+        for task in list(house.hass._background_tasks):
+            task.cancel()
+        assert not cameras.feature._filming
     await house.restart()
     await cameras.ready()
     assert videos(cameras) == {"Hallway": b"film 1 "} and cameras.take["state"] == "there"

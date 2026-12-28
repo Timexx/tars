@@ -61,6 +61,8 @@ INTEGRATIONS = {
     "counter", "timer", "schedule",
     # cameras: "stream" passes their live pictures on to the browser, as HLS
     "camera", "stream",
+    # the files of the media folder, for everybody who is signed in. Every real home has it, and TARS puts recordings there
+    "media_source",
     # entity platforms
     "binary_sensor", "climate", "cover", "device_tracker", "event", "light", "media_player", "notify",
     "sensor", "switch", "vacuum", "weather",

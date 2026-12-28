@@ -26,7 +26,7 @@ from test_demo_home import HOMES, REPO, RUN, Instance, free_port, wait_for
 DOMAINS = {
     "light": "light", "plug": "switch", "cover": "cover", "motion": "binary_sensor", "presence": "binary_sensor",
     "contact": "binary_sensor", "air": "sensor", "climate": "climate", "vacuum": "vacuum", "media": "media_player",
-    "button": "event",
+    "button": "event", "camera": "camera",
 }  # fmt: skip
 
 

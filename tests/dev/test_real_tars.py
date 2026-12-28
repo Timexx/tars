@@ -33,17 +33,20 @@ HOME_COMMAND = "tars/home"
 class TarsHome(Instance):
     """The flat, in English and without Hue. Can be stopped and started again with everything it knows."""
 
+    # what the folder of this instance ends in
+    name = "tars"
+
     def __init__(self, folder) -> None:
         self.lang, self.bridge_port = "en", None
         self.home = yaml.safe_load((REPO / "dev" / "homes" / "flat.yaml").read_text(encoding="utf-8"))
-        self.folder, self.logs, self.starts = HOMES / "flat-en-tars", folder, 0
+        self.folder, self.logs, self.starts = HOMES / f"flat-en-{self.name}", folder, 0
         self.port = free_port()
         self.start("--reset")
 
     def start(self, *extra: str) -> None:
         self.starts += 1
         self.output = self.logs / f"{self.starts}.out"
-        command = [sys.executable, str(RUN), "flat", "--lang", "en", "--port", str(self.port), "--instance", "tars"]
+        command = [sys.executable, str(RUN), "flat", "--lang", "en", "--port", str(self.port), "--instance", self.name]
         with self.output.open("w") as handle:
             self.process = subprocess.Popen([*command, *extra], cwd=REPO, stdout=handle, stderr=subprocess.STDOUT)
         self.wait_until_ready()

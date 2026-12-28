@@ -29,14 +29,13 @@ from homeassistant.auth import EVENT_USER_REMOVED, EVENT_USER_UPDATED
 from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
 from homeassistant.const import (
-    EVENT_HOMEASSISTANT_STOP,
     EVENT_STATE_CHANGED,
     STATE_OFF,
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HassJob, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.importlib import async_import_module
 from homeassistant.helpers.storage import Store
@@ -210,7 +209,7 @@ class Camera(Feature):
         if self._unsaved:
             await self._async_save()
 
-    async def _async_finish(self, _: Event[Any] | None = None) -> None:
+    async def _async_finish(self) -> None:
         """Every recording that runs ends now, and what there is of it goes into the book."""
         self._ending.set()
         if tasks := {*(self._background(eye.stop(), "stop") for eye in self._eyes.values()), *self._films}:
@@ -245,8 +244,9 @@ class Camera(Feature):
             # whoever is no longer an administrator stops seeing it at once
             bus.async_listen(EVENT_USER_UPDATED, rights),
             bus.async_listen(EVENT_USER_REMOVED, rights),
-            # Home Assistant waits for this one
-            bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_finish),
+            # Home Assistant waits for this one, and only then ends what runs in the background. When it says that it
+            # stops, the recordings would be gone already
+            self.hass.async_add_shutdown_job(HassJob(self._async_finish, "tars camera finish")),
             self._guard.async_listen(self.async_review),
             self.store.async_listen(self._saved_settings),
         ]
@@ -303,7 +303,7 @@ class Camera(Feature):
                 "resting": bool(room and self.tars.automatic.guest_room(room)),
             }
         self._let_go()
-        for camera in self._cameras.values() if self._live and not self.hass.is_stopping else ():
+        for camera in self._cameras.values() if self._live and not self._ending.is_set() else ():
             if camera["id"] not in self._eyes and not camera["resting"]:
                 self._eyes[camera["id"]] = self._live[0].Eye(self.hass, camera["entity"])
 

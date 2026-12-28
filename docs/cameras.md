@@ -81,6 +81,9 @@ being made. If its integration is just starting or has no connection, TARS asks 
 If movement goes on after a recording has ended, another one is put behind it, without the seconds that are there already. If the two don't go together, because a camera now sends
 another size, the first one stays.
 
+When Home Assistant stops, a recording ends there and what it has is kept. TARS asks to be waited for (`async_add_shutdown_job`): by the time Home Assistant says that it stops, it
+has already ended everything that runs in the background, recordings included.
+
 ## Where it is
 
 - **The book** (`tars.cameras` in `.storage`): the reports. In every backup. At most 20,000 lines, then the oldest ones without a recording go.
@@ -305,3 +308,4 @@ while it can be seen, and it rests while the dialog is open in front of it. All 
   And the way around TARS: the media browser of Home Assistant, as somebody who knows the name of every file.
 - With sound in the stream: no file on the shelf and none in the export has any.
 - What goes wrong: a camera, a recorder or a disk that fails at any moment, a stop, a crash and a restart in the middle, a visit that begins during a recording.
+- All of it once more in a real Home Assistant (`tests/dev/test_real_camera_night.py`): switched on, filmed, attacked, restarted in the middle of a recording, removed.
