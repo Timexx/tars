@@ -18,13 +18,14 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 
-from .const import DOMAIN
+from .const import DOMAIN, RECORDERS
 from .hue import OWN
 
 # the only domains that can be without a registry entry and still matter
 UNREGISTERED = (
-    "light", "switch", "cover", "climate", "vacuum", "media_player", "binary_sensor", "event", "person",
+    "light", "switch", "cover", "climate", "vacuum", "media_player", "binary_sensor", "event", "person", "camera",
 )  # fmt: skip
 # entities of these platforms are never devices: groups stand for others, phones are not part of the home
 NOT_DEVICES = frozenset({"group", "mobile_app", DOMAIN})
@@ -65,6 +66,8 @@ CHANNEL = re.compile(
     r"|l\d+|(?:left|right|center|centre|middle|links|rechts|mitte)(?: (?:relay|switch|relais|schalter))?",
     re.IGNORECASE,
 )
+# CameraEntityFeature.STREAM, without loading the camera component for it
+STREAM = 2
 # only weather stations and weather services measure these
 WEATHER = frozenset({"irradiance", "precipitation", "precipitation_intensity", "wind_direction", "wind_speed"})
 
@@ -83,7 +86,14 @@ def matters(data: Mapping[str, Any]) -> bool:
     old, new = data["old_state"], data["new_state"]
     if old is None or new is None:
         return True
+    # only for cameras: a media player changes what it can with everything it plays
+    if data["entity_id"].startswith("camera.") and _streams(old.attributes) != _streams(new.attributes):
+        return True
     return any(old.attributes.get(key) != new.attributes.get(key) for key in SHAPE)
+
+
+def _streams(attributes: Mapping[str, Any]) -> bool:
+    return bool((attributes.get("supported_features") or 0) & STREAM)
 
 
 @dataclass(slots=True)
@@ -126,6 +136,13 @@ class Item:
     @property
     def category(self) -> str | None:
         return self.entry.entity_category if self.entry else None
+
+    @property
+    def streams(self) -> bool:
+        """For cameras: whether it can send video. The registry knows it also while it can't be reached."""
+        if "supported_features" in self.attributes:
+            return _streams(self.attributes)
+        return bool(self.entry and self.entry.supported_features & STREAM)
 
     @property
     def members(self) -> list[str]:
@@ -510,6 +527,42 @@ class Reader:
                 continue
             self.add(main, "air", self.device_name(main), hue=main.platform == "hue")
 
+    # ------------------------------------------------------------------ cameras
+
+    def read_cameras(self) -> None:
+        """One for each thing: the first that can send a stream, see docs/cameras.md."""
+        cameras: dict[str, list[Item]] = {}
+        for item in self.items.values():
+            if item.domain == "camera" and item.usable and not self.is_picture(item):
+                cameras.setdefault(item.device_id or item.entity_id, []).append(item)
+        for items in cameras.values():
+            item = min(items, key=lambda item: (not item.streams, item.order))
+            by = RECORDERS.get(item.platform or "")
+            camera = {"how": "recorder" if by else "video" if item.streams else "photos", "saves": self.saves(item)}
+            name = self.device_name(item) if item.device_id else self.name_of(item)
+            self.add(item, "camera", name, camera=camera | ({"by": by} if by else {}))
+            # what else the thing measures belongs to its sensors, only the battery matters for the camera itself
+            roles = self.found[-1]["entities"]
+            self.found[-1]["entities"] = {role: roles[role] for role in ("main", "battery") if role in roles}
+
+    def is_picture(self, item: Item) -> bool:
+        """A camera entity that films nothing: the overview of Frigate, its pictures of what it found, a robot's map."""
+        if item.platform == "frigate" and item.entry:
+            return any(word in item.entry.unique_id for word in ("birdseye", "snapshots"))
+        return not item.streams and any(
+            other.domain in ("vacuum", "lawn_mower") for other in self.siblings.get(item.device_id or "", ())
+        )
+
+    def saves(self, item: Item) -> bool:
+        """Whether it has to be careful: it runs on a battery, or its pictures come through a cloud."""
+        if any(other.device_class == "battery" for other in self.siblings.get(item.device_id or "", ())):
+            return True
+        try:  # only what is loaded already: an integration with a camera is, and nothing here may wait
+            way = async_get_loaded_integration(self.hass, item.platform or "").iot_class
+        except IntegrationNotLoaded:
+            return False
+        return bool(way) and not way.startswith(("local", "calculated"))
+
     def people(self) -> list[dict[str, Any]]:
         people: list[dict[str, Any]] = []
         for item in self.items.values():
@@ -584,6 +637,7 @@ def async_inventory(hass: HomeAssistant) -> dict[str, Any]:
     reader.read_sensors()
     reader.read_buttons()
     reader.read_air()  # last: only what is nothing else yet
+    reader.read_cameras()  # after it: a camera that also measures the air stays both
     reader.found.sort(key=lambda device: reader.place(device.get("area"), device["name"], device["id"]))
 
     floors = list(reader.floors.async_list_floors())

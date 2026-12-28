@@ -320,7 +320,8 @@ def test_it_has_to_be_an_object(settings: dict[str, Any], inventory: dict[str, A
 
 
 @pytest.mark.parametrize(
-    "field", ["others", "huePaired", "backup", "start_page", "startPage", "people", "messages", "guests"]
+    "field",
+    ["others", "huePaired", "backup", "start_page", "startPage", "people", "messages", "guests", "camera", "cameras"],
 )
 def test_refuses_in_words(settings: dict[str, Any], inventory: dict[str, Any], field: str) -> None:
     found = wrong(settings, inventory, **{field: {}})
@@ -667,7 +668,7 @@ def test_every_option(settings: dict[str, Any], inventory: dict[str, Any]) -> No
     })  # fmt: skip
     assert result["features"] | {"choreo": False, "guests": False} == result["features"]
     assert not result["features"]["motion"] and result["features"]["sound"]
-    assert result["options"] | {"choreo": 0, "guests": 0} == {
+    assert result["options"] | {"choreo": 0, "guests": 0, "camera": 0} == {
         "motion": {"rooms": ["kitchen"], "minutes": 9, "without": ["kitchen_counter"], "dark": []},
         "evening": {"on": ["desk_lamp"], "off": ["desk_lamp", "arc_lamp"], "when": "evening"},
         "follow": {"lamps": []},
@@ -678,6 +679,7 @@ def test_every_option(settings: dict[str, Any], inventory: dict[str, Any]) -> No
         "guard": {"sensors": ["front_door"], "robot": False, "calm": 20},
         "choreo": 0,
         "guests": 0,
+        "camera": 0,
     }
 
 
@@ -998,3 +1000,53 @@ def test_the_beginning_of_an_id_is_enough(settings: dict[str, Any], inventory: d
 def test_other_ids_stay_as_they_are(inventory: dict[str, Any]) -> None:
     assert proposal.short_ids(inventory) == {}
     assert proposal.short_ids({"devices": []}) == {}
+
+
+# ------------------------------------------------------------------ cameras
+
+
+def filming(settings: dict[str, Any], **rooms: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The home with a camera in the kitchen for each name, which looks out for these rooms."""
+    for camera in rooms:
+        settings["devices"][camera] = {"room": "kitchen"}
+    settings["options"]["camera"]["cameras"] = [{"id": camera, "rooms": look} for camera, look in rooms.items()]
+    inventory = home(settings)
+    for device in inventory["devices"]:
+        if device["id"] in rooms:
+            device["kind"] = "camera"
+    return settings, inventory
+
+
+def test_nobody_films_because_an_ai_said_so(settings: dict[str, Any]) -> None:
+    settings, inventory = filming(settings, door_camera=[])
+    found = wrong(settings, inventory, features={"camera": {"on": True}})
+    assert found == ["features.camera.on: the person switches this on in TARS"]
+    for option in ("cameras", "watch", "empty", "sound", "people", "months"):
+        found = wrong(settings, inventory, features={"camera": {option: []}})
+        assert found == [f"features.camera.{option}: the person sets this up in TARS"]
+    assert present(settings, inventory)["features"]["camera"] == {"on": False}
+    assert made(settings, inventory, features={"camera": {"on": False}}) == settings
+    settings["features"]["camera"] = True
+    assert made(settings, inventory, features={"camera": {"on": True}}) == settings
+    assert not made(settings, inventory, features={"camera": {"on": False}})["features"]["camera"]
+
+
+def test_an_ai_never_hears_of_a_camera(settings: dict[str, Any]) -> None:
+    settings, inventory = filming(settings, door_camera=[])
+    settings["devices"]["door_camera"]["name"] = "Peephole"
+    now = present(settings, inventory)
+    assert "door_camera" not in json.dumps(now) and "Peephole" not in json.dumps(now)
+    assert apply(settings, inventory, now) == settings
+    for fields in ({"names": {"door_camera": "Mine"}}, {"hidden": ["door_camera"]}):
+        assert "there is no device" in wrong(settings, inventory, **fields)[0]
+    # it stays where it is while the rooms are sorted anew
+    result = made(settings, inventory, rooms=rooms_as_they_are(settings, inventory), hidden=[])
+    assert result["devices"]["door_camera"] == settings["devices"]["door_camera"]
+
+
+def test_a_room_that_goes_leaves_the_cameras(settings: dict[str, Any]) -> None:
+    """No rooms means everything, so a camera that loses its last one stops filming instead."""
+    settings, inventory = filming(settings, one=["study"], two=["study", "kitchen"], three=[])
+    rooms = [each for each in rooms_as_they_are(settings, inventory) if each["name"] != "Study"]
+    result = made(settings, inventory, rooms=rooms)
+    assert result["options"]["camera"]["cameras"] == [{"id": "two", "rooms": ["kitchen"]}, {"id": "three", "rooms": []}]

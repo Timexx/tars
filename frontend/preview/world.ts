@@ -119,7 +119,7 @@ export class World extends EventTarget {
     if (d.kind === "plug") return `switch.${id}`;
     if (d.kind === "motion" || d.kind === "presence" || d.kind === "contact") return `binary_sensor.${id}`;
     if (d.kind === "air") return `sensor.${id}_temperature`;
-    return `${{ light: "light", cover: "cover", climate: "climate", media: "media_player", vacuum: "vacuum", button: "event" }[d.kind]}.${id}`;
+    return `${{ light: "light", cover: "cover", climate: "climate", media: "media_player", vacuum: "vacuum", button: "event", camera: "camera" }[d.kind]}.${id}`;
   }
 
   private sensor(d: Device, suffix: string, value: number) {

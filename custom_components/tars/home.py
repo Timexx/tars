@@ -126,7 +126,8 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
 
     watch = hass.data.get(DATA)
     found = watch.inventory() if watch else async_inventory(hass)
-    devices = _devices(settings, found, user)
+    # the lead fills this in: cameras/who.py
+    devices = _devices(settings, found, user, watches=False)
     glow = tars.day.light
     home |= {
         "floors": [{"id": floor["id"], "name": floor["name"]} for floor in settings["floors"]],
@@ -160,14 +161,19 @@ def _is_lamp(device: Mapping[str, Any], placed: Mapping[str, Any]) -> bool:
     return device["kind"] == "light" or (device["kind"] == "plug" and bool(placed.get("lamp")))
 
 
-def _devices(settings: Settings, found: Json, user: User) -> list[Json]:
-    """The devices of the settings that are there, that are not hidden and that this person may see."""
+def _devices(settings: Settings, found: Json, user: User, *, watches: bool = False) -> list[Json]:
+    """The devices of the settings that are there, that are not hidden and that this person may see.
+
+    Cameras only for `watches`: who may see them is chosen in TARS, see docs/cameras.md.
+    """
     rooms = {room["id"] for room in settings["rooms"]}
     timed = settings["options"]["timer"]["devices"] if settings["features"]["timer"] else ()
     devices: list[Json] = []
     for device in found["devices"]:
         placed = settings["devices"].get(device["id"])
         if placed is None or placed.get("hidden") or not may(user, device["entities"]["main"]):
+            continue
+        if device["kind"] == "camera" and not watches:
             continue
         shown: Json = {
             "id": device["id"],

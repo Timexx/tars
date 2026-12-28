@@ -40,6 +40,7 @@ These never change, so your own automations keep working:
 | `scene.tars_…` | one for every light moment that is started with a tap. For dashboards, voice and other apps |
 | event `tars_switched` | told whenever TARS switches something by itself: `entity_id`, `on`, `reason`. The changes carry its context |
 | `tars.notify` | `level`: `danger`, `urgent`, `normal`, `quiet`; `message`, `title`, `people`, `tag` |
+| `tars.record` | `place`, `camera` (only if not all are meant): the cameras record now, see [cameras.md](cameras.md) |
 
 ## 1 Day phase
 

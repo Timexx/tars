@@ -304,7 +304,8 @@
   "guard": false,
   "choreo": false,
   "guests": false,
-  "sound": false
+  "sound": false,
+  "camera": false
  },
  "options": {
   "motion": {
@@ -501,6 +502,14 @@
    "shared": [],
    "open": {},
    "wifi": ""
+  },
+  "camera": {
+   "cameras": [],
+   "watch": true,
+   "empty": true,
+   "sound": false,
+   "people": [],
+   "months": 0
   }
  },
  "others": {},

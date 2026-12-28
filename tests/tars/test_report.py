@@ -158,3 +158,16 @@ async def test_home_assistant_offers_it_too(home: House) -> None:
     assert found == async_report(home.hass, home.tars)
     for word in words(found["devices"]):
         assert NUMBERED.fullmatch(word) or re.fullmatch(r"[a-z_]+", word), word
+
+
+async def test_cameras_are_only_counted(home: House) -> None:
+    registry = er.async_get(home.hass)
+    entry = registry.async_get_or_create("camera", "unifiprotect", SECRET, suggested_object_id=f"{SECRET}_camera")
+    home.hass.states.async_set(entry.entity_id, "idle", {"friendly_name": SECRET, "supported_features": 2})
+    home.settings["devices"][entry.id] = {"room": "living_room", "name": f"{SECRET} eye"}
+    await home.begin()
+    report = async_report(home.hass, home.tars)
+    assert report["cameras"] == {"count": 1, "how": {"recorder": 1}, "by": ["UniFi Protect"]}
+    assert report["features"]["camera"] == {"on": False}
+    assert not [device for device in report["devices"] if device["id"].startswith("camera")]
+    assert SECRET.lower() not in async_text(home.hass, home.tars).lower()

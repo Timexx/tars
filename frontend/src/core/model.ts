@@ -6,7 +6,7 @@ import { say } from "./texts";
 export type Lang = "en" | "de";
 
 export type Kind =
-  | "light" | "plug" | "cover" | "motion" | "presence" | "contact" | "air" | "climate" | "vacuum" | "media" | "button";
+  | "light" | "plug" | "cover" | "motion" | "presence" | "contact" | "air" | "climate" | "vacuum" | "media" | "button" | "camera";
 export type Can = "dim" | "temp" | "color" | "gradient";
 
 export interface Device {
@@ -18,8 +18,11 @@ export interface Device {
   hue?: boolean;
   /** measures its power use */
   power?: boolean;
-  /** the entities behind it. Only whether it can see how bright it is matters here. */
-  entities?: { lux?: string };
+  /** the entities behind it. Only whether it can see how bright it is matters here, and the picture of a camera. */
+  entities?: { main?: string; lux?: string };
+  /** for cameras: a recorder has older videos as well, TARS films by itself, or there are only photos. `by`: the
+   *  maker of the recorder. `saves`: battery or cloud, so it is only started when something happens. */
+  camera?: { how: "recorder" | "video" | "photos"; by?: string; saves: boolean };
 }
 export type GroupSource = "hue_room" | "hue_zone" | "light_group";
 /**
@@ -84,7 +87,7 @@ export type DayPlan = Record<Phase, number>;
 export interface Glow { level: number; kelvin: number }
 export type Curve = Record<Phase, Glow>;
 
-export const FEATURES = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound"] as const;
+export const FEATURES = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound", "camera"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** How a lamp looks when a step of a light moment is done, see docs/moments.md. `day`: as many percent of the brightness the
@@ -182,6 +185,9 @@ export interface Settings {
     choreo: { moments: Moment[] };
     /** `rooms` where they sleep · `shared`: rooms whose light a visit may be given · `open`: rooms without a door in between, by the room for guests */
     guests: { rooms: string[]; shared: string[]; open: Record<string, string[]>; wifi: string };
+    /** `cameras` that film, with `rooms`: only what moves there, empty: everything · `watch`: while the guard watches ·
+     *  `empty`: when nobody is at home · `people`: may see it besides administrators · `months`: 0 keeps everything */
+    camera: { cameras: { id: string; rooms: string[] }[]; watch: boolean; empty: boolean; sound: boolean; people: string[]; months: 0 | 1 | 3 | 6 | 12 };
   };
   /** what the person decided about things that already switch light. Without an entry they stay on. */
   others: Record<string, Decision>;
@@ -253,6 +259,20 @@ export function phaseAt(plan: DayPlan, minute: number, skip: Phase[] = []): Phas
   return used.filter((p) => minute >= plan[p]).at(-1) ?? used.at(-1) ?? "night";
 }
 
+/** Nobody films where people sleep or wash without saying so. Areas often have no icon, so the name counts as well. */
+const PRIVATE_ICONS = /bed|baby|shower|bath|toilet/;
+const PRIVATE_NAMES = /bed ?room|bath|shower|toilet|nursery|\bwc\b|\bbad\b|badezimmer|schlafzimmer|kinderzimmer|dusche/i;
+
+/** Which cameras film, as docs/cameras.md suggests it: one alone everything, several each their own room if a sensor is there. */
+export function filming(inv: Inventory, devices: Record<string, Placed>, rooms: Room[]): { id: string; rooms: string[] }[] {
+  const open = inv.devices.filter((d) => {
+    const room = rooms.find((r) => r.id === devices[d.id]?.room);
+    return d.kind === "camera" && !devices[d.id]?.hidden && !(room && (PRIVATE_ICONS.test(room.icon) || PRIVATE_NAMES.test(room.name)));
+  }).slice(0, 50);
+  const sensed = new Set(inv.devices.filter((d) => ["motion", "presence", "contact"].includes(d.kind)).map((d) => devices[d.id]?.room));
+  return open.map((d) => { const room = devices[d.id]?.room; return { id: d.id, rooms: open.length > 1 && room && sensed.has(room) ? [room] : [] }; });
+}
+
 /** The first proposal: everything that is already known, nothing invented. */
 export function suggest(inv: Inventory, language: Lang): Settings {
   const devices: Record<string, Placed> = {};
@@ -308,7 +328,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
     },
     features: {
       motion: moving.length > 0, evening: false, follow: false, wake: wakeLamps.length > 0, timer: inv.devices.some((d) => d.kind === "plug" && !devices[d.id].lamp),
-      climate: has("air").length > 0, simulation: false, guard: false, choreo: false, guests: false, sound: false,
+      climate: has("air").length > 0, simulation: false, guard: false, choreo: false, guests: false, sound: false, camera: false,
     },
     options: {
       motion: { rooms: moving, minutes: after.length ? Math.max(...after) : 3, without: [], dark: moving.filter((id) => WINDOWLESS.test(list.find((r) => r.id === id)?.icon ?? "")) },
@@ -322,6 +342,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       guard: { sensors: [...sensors, ...has("contact")].map((d) => d.id), robot: inv.devices.some((d) => d.kind === "vacuum"), calm: 10 },
       choreo: { moments: [] },
       guests: { rooms: [], shared: [], open: {}, wifi: "" },
+      camera: { cameras: filming(inv, devices, list), watch: true, empty: true, sound: false, people: [], months: 0 },
     },
     others: {},
     backup: true,
@@ -350,25 +371,30 @@ export function forget(s: Settings, ...gone: string[]) {
   guests.rooms = rest(guests.rooms); guests.shared = rest(guests.shared);
   guests.open = Object.fromEntries(Object.entries(guests.open).filter(([r]) => !gone.includes(r)).map(([r, others]) => [r, rest(others)]));
   if (wake.room && gone.includes(wake.room)) delete wake.room;
+  // no rooms means everything: a camera that loses its last one stops filming instead
+  s.options.camera.cameras = s.options.camera.cameras.flatMap((c) => { const left = rest(c.rooms); return left.length || !c.rooms.length ? [{ ...c, rooms: left }] : []; });
 }
 /** Takes a room away, or lets another one take in what is in it. */
 export function dropRoom(s: Settings, id: string, into?: string) {
   const room = s.rooms.find((r) => r.id === id), other = s.rooms.find((r) => r.id === into);
   if (!room) return;
   other?.groups.push(...room.groups);
+  // what a camera looks out for moves with the sensors
+  if (other) for (const c of s.options.camera.cameras) if (c.rooms.includes(id)) c.rooms = [...new Set(c.rooms.map((r) => (r === id ? other.id : r)))];
   s.rooms = s.rooms.filter((r) => r !== room);
   for (const d of Object.values(s.devices)) if (d.room === id) { if (other) d.room = other.id; else delete d.room; }
   forget(s, id);
 }
 
 /** Why a feature cannot be switched on yet, if so. */
-export function missing(f: Feature, inv: Inventory): "sensors" | "air" | "plug" | "phone" | "lamps" | undefined {
+export function missing(f: Feature, inv: Inventory): "sensors" | "air" | "plug" | "phone" | "lamps" | "camera" | undefined {
   const any = (...k: Kind[]) => inv.devices.some((d) => k.includes(d.kind));
   if (f === "motion" && !any("motion", "presence")) return "sensors";
   if (f === "guard" && !any("motion", "presence", "contact")) return "sensors";
   if (f === "climate" && !any("air", "climate")) return "air";
   if (f === "timer" && !any("plug", "media")) return "plug";
   if (f === "sound" && !inv.people.some((p) => p.phone === "ios")) return "phone";
+  if (f === "camera" && !any("camera")) return "camera";
   if (["evening", "follow", "wake", "simulation", "choreo"].includes(f) && !any("light")) return "lamps";
   return undefined;
 }

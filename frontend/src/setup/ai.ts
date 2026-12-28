@@ -28,7 +28,7 @@ export interface AiActions {
   decline(proposal: string): Promise<boolean>;
 }
 
-const ICONS: Record<string, IconName> = { motion: "motion", evening: "evening", follow: "day", wake: "waking", timer: "clock", climate: "air", simulation: "home", guard: "guard", choreo: "moment", guests: "group", sound: "bell" };
+const ICONS: Record<string, IconName> = { motion: "motion", evening: "evening", follow: "day", wake: "waking", timer: "clock", climate: "air", simulation: "home", guard: "guard", choreo: "moment", guests: "group", sound: "bell", camera: "camera" };
 
 export class TarsAi extends LitElement {
   static properties = { store: { attribute: false }, ai: { attribute: false }, inSettings: { type: Boolean }, _way: { state: true }, _text: { state: true }, _busy: { state: true }, _told: { state: true }, _copied: { state: true }, _wrong: { state: true }, _off: { state: true }, _done: { state: true } };

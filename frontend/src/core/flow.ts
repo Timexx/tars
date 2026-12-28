@@ -2,10 +2,10 @@ import { FEATURES, type Feature, type Settings } from "./model";
 import type { Place } from "./store";
 
 /** Features with something to ask. The others only need to be switched on. */
-export const ASKS = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests"] as const satisfies readonly Feature[];
+export const ASKS = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "camera"] as const satisfies readonly Feature[];
 export type Ask = (typeof ASKS)[number];
 export type PageId =
-  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "moments" | "others" | "overview" | "front" | "help" | "done";
+  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "moments" | "cameras" | "others" | "overview" | "front" | "help" | "done";
 
 export const CHAPTERS = ["start", "home", "rules", "features", "finish"] as const;
 export type Chapter = (typeof CHAPTERS)[number];
@@ -14,7 +14,7 @@ export function chapter(page: PageId): Chapter {
   if (page === "language" || page === "why" || page === "way" || page === "ai") return "start";
   if (page === "rooms" || page === "devices" || page === "hue") return "home";
   if (page === "house" || page === "messages") return "rules";
-  if (page === "features" || page === "moments" || page.startsWith("ask:")) return "features";
+  if (page === "features" || page === "moments" || page === "cameras" || page.startsWith("ask:")) return "features";
   return "finish";
 }
 
@@ -41,6 +41,7 @@ export const SECTIONS: { id: string; icon: string; pages: PageId[] }[] = [
   { id: "devices", icon: "bulb", pages: ["devices"] },
   { id: "house", icon: "clock", pages: ["house"] },
   { id: "moments", icon: "moment", pages: ["moments"] },
+  { id: "cameras", icon: "camera", pages: ["cameras"] },
   { id: "messages", icon: "bell", pages: ["messages"] },
   { id: "features", icon: "grid", pages: ["features"] },
   { id: "others", icon: "swap", pages: ["others"] },

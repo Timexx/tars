@@ -14,7 +14,7 @@ import { loadFont } from "./ui/font";
 import { icon } from "./ui/icons";
 import { style } from "./ui/style";
 
-interface Hass extends Bar { connection: Connection; language: string; user?: { is_admin: boolean } }
+interface Hass extends Bar { connection: Connection; language: string; user?: { is_admin: boolean }; states?: Record<string, { attributes: { entity_picture?: string } }> }
 
 export class TarsPanel extends LitElement {
   static properties = { hass: { attribute: false }, narrow: { type: Boolean }, route: { attribute: false }, _view: { state: true }, _news: { state: true }, _problem: { state: true } };
@@ -78,6 +78,13 @@ export class TarsPanel extends LitElement {
       play: (moment, on, from, phase) => this.asks({ type: "tars/moment/try", moment, on, from, ...(phase ? { phase } : {}) }),
       back: () => this.asks({ type: "tars/moment/back" }),
       look: (lamps) => this.hass!.connection.sendMessagePromise({ type: "tars/moment/look", lamps }),
+    },
+    // the address carries a key of Home Assistant that changes every few minutes, so it is read anew each time
+    picture: (entity) => this.hass?.states?.[entity]?.attributes.entity_picture,
+    older: async (months) => (await this.hass!.connection.sendMessagePromise<{ count: number }>({ type: "tars/camera/older", months })).count,
+    tryCameras: async () => {
+      if (!(await this.sync!.settled())) throw new Error("not saved");
+      await this.hass!.connection.sendMessagePromise({ type: "tars/camera/test" });
     },
     leave: () => this.leave(),
     open: (where) => navigate(where === "network" ? "/config/network" : "/config/integrations/integration/tars"),

@@ -15,6 +15,7 @@ and off. Whoever takes over from an automation ([takeover.md](takeover.md)) gets
 | `simulation` | Looks lived in | light at believable times while away |
 | `guard` | Watch over the house | says when something moves while away |
 | `choreo` | Light moments | lamps come on one group after the other, see [moments.md](moments.md) |
+| `camera` | Cameras | photos and videos of what happens while nobody is at home, see [cameras.md](cameras.md) |
 
 Always there, without a switch: **by hand** (what people switch stays) and **leaving** (the light goes off after the
 last one has left).

@@ -1034,3 +1034,22 @@ def test_a_report_that_gains_or_loses_a_value_is_looked_at_again() -> None:
 
     assert not looks(temperature=4.3, humidity=80)
     assert looks(temperature=4.3) and looks(humidity=80)
+
+
+# ---------------------------------------------------------------- cameras
+
+
+async def test_a_camera_is_only_told_to_those_who_may_watch(hass: HomeAssistant, world: World, admin: User) -> None:
+    camera = world.registry.entity("camera.porch", world.registry.device("Peephole"), supported_features=2)
+    world.settings["devices"][camera.id] = {"room": world.settings["rooms"][2]["id"]}
+    await world.save()
+    # who may is decided by cameras/who.py. Until it is asked, nobody hears of a camera
+    assert "camera.porch" not in json.dumps(world.of(admin))
+    found = async_inventory(hass)
+    kinds = [shown["kind"] for shown in home._devices(world.tars.store.settings, found, admin)]
+    assert kinds and "camera" not in kinds
+    shown = home._devices(world.tars.store.settings, found, admin, watches=True)
+    assert [each["name"] for each in shown if each["kind"] == "camera"] == ["Peephole"]
+    # the rights of Home Assistant hold on top of that
+    nobody = await only(hass, "light.reader")
+    assert not [each for each in home._devices(world.tars.store.settings, found, nobody, watches=True) if each["kind"] == "camera"]

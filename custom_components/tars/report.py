@@ -10,6 +10,7 @@ from __future__ import annotations
 import builtins
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
@@ -77,12 +78,18 @@ def _home(hass: HomeAssistant, tars: Tars) -> Json:
         inventory = async_inventory(hass)
         rooms = {room["id"]: f"room {number}" for number, room in enumerate(settings["rooms"], 1)}
         devices = _numbered(inventory["devices"])
+        cameras = [device["camera"] for device in inventory["devices"] if device["kind"] == "camera"]
         report |= {
             "language": settings["language"],
             "rooms": [
                 {"id": rooms[room["id"]], "kind": KIND_OF.get(room["icon"], "other")} for room in settings["rooms"]
             ],
-            "devices": [_device(hass, device, settings, devices, rooms) for device in inventory["devices"]],
+            "devices": [
+                _device(hass, device, settings, devices, rooms)
+                for device in inventory["devices"]
+                if device["kind"] != "camera"
+            ],
+            "cameras": _cameras(cameras),
             "held": sorted(rooms[room] for room in tars.hold.holds if room in rooms),
             "house": _house(settings["house"]),
             "features": _features(settings, devices, rooms),
@@ -151,6 +158,15 @@ def _origin(hass: HomeAssistant, entity_id: str) -> str:
         return entry.platform if async_get_loaded_integration(hass, entry.platform).is_built_in else "custom"
     except IntegrationNotLoaded:
         return "unknown"
+
+
+def _cameras(cameras: Collection[Mapping[str, Any]]) -> Json:
+    """How many and of which kind, never one by itself: where a camera hangs is nobody's business."""
+    return {
+        "count": len(cameras),
+        "how": dict(sorted(Counter(camera["how"] for camera in cameras).items())),
+        "by": sorted({camera["by"] for camera in cameras if "by" in camera}),
+    }
 
 
 def _house(house: Mapping[str, Any]) -> Json:

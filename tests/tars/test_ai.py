@@ -226,6 +226,15 @@ async def test_read(hass: HomeAssistant, house: House, opened: Tars, admin: str)
     assert "light." not in json.dumps(home["devices"])
 
 
+async def test_cameras_are_not_listed(hass: HomeAssistant, house: House, opened: Tars, admin: str) -> None:
+    er.async_get(hass).async_get_or_create("camera", "demo", "porch", suggested_object_id="peephole")
+    hass.states.async_set("camera.peephole", "idle", {"friendly_name": "Peephole"})
+    result = await call(hass, admin, "tars_read")
+    assert "Peephole" not in json.dumps(result.data)
+    assert not [device for device in result.data["devices"] if device["kind"] == "camera"]
+    assert result.data["features"]["camera"]["options"] == {}
+
+
 async def test_no_private_word_in_anything(hass: HomeAssistant, house: House, opened: Tars, admin: str) -> None:
     said = [(await instance(hass, admin)).api_prompt, json.dumps((await call(hass, admin, "tars_read")).data)]
     for proposal in (
