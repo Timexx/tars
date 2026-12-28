@@ -30,6 +30,7 @@ devices:
   - { id: bathroom_air, area: bathroom, kind: air, name: { en: Climate sensor, de: Klimasensor }, state: { temperature: 22.8, humidity: 68, battery: 14 } }
   - { id: hallway_ceiling, area: hallway, kind: light, can: dim, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
   - { id: hallway_motion, area: hallway, kind: motion, name: { en: Motion sensor, de: Bewegungsmelder }, state: { motion: false, lux: 12, battery: 64 } }
+  - { id: hallway_camera, area: hallway, kind: camera, stream: true, name: { en: Camera, de: Kamera } }
   # no room yet: the assistant has to offer them
   - { id: string_lights, kind: plug, name: { en: String lights, de: Lichterkette }, state: { "on": false } }
   - { id: desk_lamp, kind: light, can: dim, name: { en: Desk lamp, de: Schreibtischlampe }, state: { "on": false } }

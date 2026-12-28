@@ -72,6 +72,10 @@ devices:
   # terrace
   - { id: terrace_wall, area: terrace, via: hue, kind: light, can: color, name: { en: Wall light, de: Wandlampe }, state: { "on": false } }
   - { id: terrace_string_lights, area: terrace, kind: plug, name: { en: String lights, de: Lichterkette }, state: { "on": false } }
+  # cameras: with `stream` a live picture with sound, without it only photos
+  - { id: hallway_camera, area: hallway, kind: camera, stream: true, name: { en: Camera, de: Kamera } }
+  - { id: landing_camera, area: landing, kind: camera, name: { en: Camera, de: Kamera } }
+  - { id: terrace_camera, area: terrace, kind: camera, stream: true, name: { en: Camera, de: Kamera } }
   # no room yet
   - { id: new_bulb, via: hue, kind: light, can: color, name: { en: New bulb, de: Neue Lampe }, state: { "on": false } }
   - { id: wall_button, via: hue, kind: button, name: { en: Wall button, de: Wandschalter } }

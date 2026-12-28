@@ -59,6 +59,8 @@ INTEGRATIONS = {
     # helpers that can be created in the interface
     "input_boolean", "input_button", "input_datetime", "input_number", "input_select", "input_text",
     "counter", "timer", "schedule",
+    # cameras: "stream" passes their live pictures on to the browser, as HLS
+    "camera", "stream",
     # entity platforms
     "binary_sensor", "climate", "cover", "device_tracker", "event", "light", "media_player", "notify",
     "sensor", "switch", "vacuum", "weather",
@@ -210,7 +212,14 @@ def write_configuration(folder: Path, args: argparse.Namespace, home: dict, brid
             "currency": "EUR",
             "internal_url": url,
         },
-        "logger": {"default": "warning", "logs": {"custom_components.demo_home": "info"}},
+        "logger": {
+            "default": "warning",
+            "logs": {
+                "custom_components.demo_home": "info",
+                # without libturbojpeg the camera component says so as an error. It only makes scaled photos slower
+                "homeassistant.components.camera.img_util": "critical",
+            },
+        },
         "recorder": {"commit_interval": 1},
         "frontend": None,
         "config": None,
