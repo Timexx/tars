@@ -4,9 +4,11 @@ are the ones Home Assistant makes itself. The clock is the real one: the recorde
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sqlite3
+import threading
 import time
 import uuid
 from collections.abc import AsyncGenerator
@@ -448,12 +450,29 @@ async def test_broken_database_says_nothing_about_the_home(house: House, caplog:
     assert "evening" not in caplog.text
 
 
+def reading(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Says when the thread is done, which goes on for a moment after nobody waits for it any more. Home Assistant closes
+    the database before that when it stops, and then Python itself crashes now and then (python/cpython, issue 162288)."""
+    done, look = threading.Event(), past._in_session
+
+    def job(*args: Any) -> Any:
+        try:
+            return look(*args)
+        finally:
+            done.set()
+
+    monkeypatch.setattr(past, "_in_session", job)
+    return done
+
+
 async def test_takes_too_long(house: House, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     await house.start()
     monkeypatch.setattr(past, "TIMEOUT", 0)
+    read = reading(monkeypatch)
 
     assert await house.past() is None
     assert len(complaints(caplog)) == 1
+    await asyncio.to_thread(read.wait, 5)
 
 
 # ------------------------------------------------------------------ much of it

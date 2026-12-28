@@ -38,6 +38,8 @@ part() {
     echo "ok      $name: $(grep -E 'passed|clean' "$out/$name" | tail -1)"
   else
     echo "FAILED  $name"
+    # when Python itself crashes, it says at the very beginning which test that was
+    grep -A 300 "^Fatal Python error" "$out/$name" | grep -E "^Fatal|hread 0x|/(tests|custom_components|recorder)/" | head -40
     tail -40 "$out/$name"
     touch "$out/failed"
   fi
