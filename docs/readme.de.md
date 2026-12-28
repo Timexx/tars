@@ -39,9 +39,11 @@ Schlafsofa, der das Licht ausmachen möchte.
 | **Spät noch lesen** | Du hast die Lampe selbst angemacht, also bleibt sie an: eine Stunde, bis zur Nacht oder bis zum Morgen, wie ihr mögt. |
 | **Filmabend** | Ein Tipp, und die Lampen gehen eine Gruppe nach der anderen herunter. |
 | **Besuch über Nacht** | Code scannen, und das Handy hat das Licht des Zimmers. Ohne Konto, ohne App. |
-| **Ihr seid verreist** | Abends sieht es bewohnt aus, und dein Handy sagt dir, wenn sich etwas bewegt. |
+| **Ihr seid verreist** | Abends sieht es bewohnt aus, und dein Handy sagt dir, wenn sich etwas bewegt. Mit Kamera zeigt es dir auch, was. |
 
 Du suchst aus, was davon du möchtest. Alles lässt sich einzeln ausschalten.
+
+**[Alle Funktionen ansehen](functions.de.md)**
 
 ## Eine Seite, die alle verstehen
 
@@ -88,6 +90,15 @@ hilft, denn manchmal ist die Luft draußen feuchter.
   <img src="pictures/de/climate.webp" width="760" alt="Das Bad: Temperatur, Feuchte, die letzten 24 Stunden und der Rat, zehn Minuten zu lüften">
 </p>
 
+## Ihr seht, was sich bewegt hat
+
+Etwas bewegt sich, und niemand ist zu Hause? Habt ihr Kameras, ist in der Meldung auf dem Handy schon das Foto, und das
+Video kommt kurz darauf. Wer nachgesehen hat, hakt es ab, und auf allen Handys ist es erledigt.
+
+Das geht mit den Kameras in eurem Home Assistant, egal von welchem Hersteller. Videos sind stumm, außer ihr wollt Ton. Das
+Zimmer eines Gastes wird während des Besuchs nicht gefilmt. Ihr wählt, wer die Aufnahmen sehen darf und wie lange sie
+bleiben. Und solltet ihr sie einmal für die Polizei brauchen, packt TARS alles in eine Datei.
+
 ## Was ihr habt, bleibt
 
 Euer Zuhause funktioniert schon, und ihr habt Zeit hineingesteckt. Darum:
@@ -111,6 +122,8 @@ Euer Zuhause funktioniert schon, und ihr habt Zeit hineingesteckt. Darum:
 - Home Assistant ab 2026.12.2, mit Lampen, die dort schon funktionieren. Philips Hue ist willkommen, aber nicht nötig.
 - Für Licht bei Bewegung einen Bewegungsmelder, für die Luft einen Feuchtesensor.
 - Für Meldungen die App von Home Assistant auf dem Handy.
+- Für Aufnahmen eine Kamera in deinem Home Assistant. TARS filmt selbst. Nimmt auch UniFi Protect, Reolink oder Frigate
+  auf, holt es sich von dort das bessere Video. Reolink und Frigate sind bisher nur mit nachgebauten Geräten getestet.
 - Für Gäste eine Adresse deines Home Assistant, die von außen mit HTTPS erreichbar ist, oder Home Assistant Cloud.
 
 ## Installieren
@@ -137,7 +150,9 @@ Wenn du magst, [schlägt deine KI die Einstellungen vor](ai.md) (auf Englisch). 
 ## Euer Zuhause bleibt eures
 
 - TARS läuft in eurem Home Assistant. Es hat keine Cloud, kein Konto und verfolgt niemanden.
-- Meldungen nehmen den Weg, auf dem die App von Home Assistant sie schickt.
+- Aufnahmen bleiben auf der Festplatte eures Home Assistant. Deine KI kann sie nicht sehen und keine Kamera einschalten.
+- Meldungen nehmen den Weg, auf dem die App von Home Assistant sie schickt. Ein Foto darin lädt sie direkt aus eurem Home
+  Assistant.
 - Deine KI erfährt nur etwas, wenn du sie um Hilfe bittest: die Namen von Räumen und Geräten und wie TARS eingestellt
   ist. Wer zu Hause ist, wer eure Gäste sind und was in Meldungen steht, sagt TARS ihr nie. Verbindest du sie direkt,
   meldest du dich dafür bei Home Assistant an. Mach das nur in einer App, der du vertraust, denn mit deiner Anmeldung
@@ -149,10 +164,10 @@ Wenn du magst, [schlägt deine KI die Einstellungen vor](ai.md) (auf Englisch). 
 Licht, das nicht angeht, nervt, und der Gästezugang muss halten. Deshalb läuft jede Änderung durch all das, bevor sie bei
 euch ankommt:
 
-- **Mehr als 3.500 Unit- und Integrationstests:** Licht, Zeiten, Nachrichten, Gäste und die Nächte, in denen die Uhr
-  umgestellt wird.
+- **Mehr als 4.000 Unit- und Integrationstests:** Licht, Zeiten, Nachrichten, Gäste, Kameras und die Nächte, in denen
+  die Uhr umgestellt wird.
 - **Ein echtes Home Assistant mit erfundenen Wohnungen.** Dort wird TARS eingerichtet, gestartet, neu gestartet und
-  entfernt. Gäste kommen und gehen, und Fremde dürfen nichts finden.
+  entfernt. Gäste kommen und gehen, Kameras filmen, und Fremde dürfen nichts finden.
 - **Eine Suche nach Privatem.** Nichts kommt hinein, in dem ein Passwort, ein Schlüssel oder die Adresse eines echten
   Zuhauses steht.
 
@@ -192,7 +207,8 @@ Das Licht und die Seite zu Hause: ja. Meldungen aufs Handy und die Seite für G�
 <summary><b>Wie werde ich es wieder los?</b></summary>
 
 Lösche TARS zuerst unter <b>Einstellungen</b>, <b>Geräte &amp; Dienste</b>, dann entferne es im Marketplace. Eure
-Automationen werden wieder eingeschaltet.
+Automationen werden wieder eingeschaltet. Aufnahmen eurer Kameras werden nicht gelöscht: Sie liegen dann im Medienordner
+unter <b>TARS recordings</b>, für alle, die sich bei eurem Home Assistant anmelden.
 </details>
 
 ## Mitmachen

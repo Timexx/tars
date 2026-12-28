@@ -17,7 +17,7 @@ import math
 import os
 import secrets
 import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Coroutine, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -302,10 +302,25 @@ class Camera(Feature):
                 # nobody is filmed where they sleep: during a visit it does not exist
                 "resting": bool(room and self.tars.automatic.guest_room(room)),
             }
+        self._tell_apart()
         self._let_go()
         for camera in self._cameras.values() if self._live and not self._ending.is_set() else ():
             if camera["id"] not in self._eyes and not camera["resting"]:
                 self._eyes[camera["id"]] = self._live[0].Eye(self.hass, camera["entity"])
+
+    @callback
+    def _tell_apart(self) -> None:
+        """Many are just called "Camera". Those with the same name are called after their room, or else counted."""
+        cameras = list(self._cameras.values())
+        said = Counter(camera["name"] for camera in cameras)
+        for camera in cameras:
+            if said[camera["name"]] > 1 and camera["room"] and (room := self.things.room(camera["room"])):
+                camera["name"] = room["name"]
+        said, count = Counter(camera["name"] for camera in cameras), Counter[str]()
+        for camera in cameras:
+            if said[name := camera["name"]] > 1:
+                count[name] += 1
+                camera["name"] = f"{name} {count[name]}"
 
     @callback
     def _let_go(self) -> None:

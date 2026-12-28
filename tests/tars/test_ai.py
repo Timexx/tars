@@ -219,7 +219,8 @@ async def test_read(hass: HomeAssistant, house: House, opened: Tars, admin: str)
     ceiling = next(device for device in home["devices"] if house.ids["ceiling"].startswith(device["id"]))
     assert ceiling == {"id": house.ids["ceiling"][: len(short)], "name": "Ceiling", "kind": "light", "can": "color"}
     assert home["now"]["tars"] == 1 and home["now"]["features"]["guests"] == {"on": False}
-    assert set(home["features"]) == set(house.settings["features"])
+    # a sound of its own is not offered yet
+    assert set(home["features"]) == set(house.settings["features"]) - {"sound"}
     assert "turn_on" in home["features"]["evening"]["options"]
     assert "You can only propose" in home["guide"]
     # names of rooms and devices, never an entity or a state

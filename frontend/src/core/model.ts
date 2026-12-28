@@ -89,6 +89,8 @@ export type Curve = Record<Phase, Glow>;
 
 export const FEATURES = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "sound", "camera"] as const;
 export type Feature = (typeof FEATURES)[number];
+/** What people can choose. A sound of its own (`sound`) has its place in the settings, but does nothing yet: nobody is offered it. */
+export const OFFERED = FEATURES.filter((f) => f !== "sound");
 
 /** How a lamp looks when a step of a light moment is done, see docs/moments.md. `day`: as many percent of the brightness the
  *  light of the day has, in its warmth unless a colour is named. `bri`: exactly this bright. */

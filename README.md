@@ -41,9 +41,11 @@ wants to turn off the light.
 | **Reading late** | You switched on the lamp yourself, so it stays on: for an hour, until night or until morning, as you prefer. |
 | **Film night** | One tap, and the lamps go down one group after the other. |
 | **Somebody stays over** | They scan a code, and their phone has the light of their room. No account, no app. |
-| **You are away** | In the evening your home looks lived in, and your phone tells you if something moves. |
+| **You are away** | In the evening your home looks lived in, and your phone tells you if something moves. With a camera it shows you what. |
 
 You choose what of this you want. Each of these can be switched off on its own.
+
+**[See all functions](docs/functions.md)**
 
 ## One page that everybody understands
 
@@ -89,6 +91,15 @@ opening a window would help right now, because sometimes the air outside is damp
   <img src="docs/pictures/climate.webp" width="760" alt="The bathroom: temperature, humidity, the last 24 hours, and the advice to open a window for ten minutes">
 </p>
 
+## You see what moved
+
+Something moves while nobody is at home? If you have cameras, the message on your phone already carries the photo, and
+the video follows a moment later. Whoever has looked ticks it off, and it is done on every phone.
+
+It works with the cameras in your Home Assistant, whoever made them. Videos are silent unless you want sound. A guest's
+room is not filmed while they stay. You choose who may see the recordings and how long they are kept. And should you
+ever need them for the police, TARS puts everything into one file.
+
 ## What you have stays
 
 Your home works already, and you put time into it. So:
@@ -111,6 +122,8 @@ Your home works already, and you put time into it. So:
 - Home Assistant 2026.12.2 or newer, with lights that already work in it. Philips Hue is welcome, but not needed.
 - For light on motion a motion sensor, for the air a humidity sensor.
 - For messages the Home Assistant app on your phone.
+- For recordings a camera in your Home Assistant. TARS films by itself. If UniFi Protect, Reolink or Frigate records as
+  well, it takes the better video from there. Reolink and Frigate have only been tested with simulated devices so far.
 - For guests an address of your Home Assistant that can be reached from outside with HTTPS, or Home Assistant Cloud.
 
 <!-- ha-marketplace:exclude-start -->
@@ -138,7 +151,8 @@ you don't want, and say yes or no.
 ## Your home stays yours
 
 - TARS runs inside your Home Assistant. It has no cloud, no account and no tracking.
-- Messages go the way the Home Assistant app sends them.
+- Recordings stay on the disk of your Home Assistant. Your AI can't see them, and it can't switch a camera on.
+- Messages go the way the Home Assistant app sends them. A photo in them is loaded straight from your Home Assistant.
 - Your AI only learns something if you ask it for help: the names of rooms and devices, and how TARS is set up. TARS
   never tells it who is at home, who your guests are or what your messages say. If you connect it directly, it asks you
   to sign in to Home Assistant. Only do that in an app you trust, as with your sign-in it could do more than TARS allows.
@@ -149,9 +163,10 @@ you don't want, and say yes or no.
 Light that stays off is annoying, and guest access has to hold. So every change goes through all of this before it
 reaches you:
 
-- **More than 3,500 unit and integration tests:** light, times, messages, guests, and the nights when the clocks change.
+- **More than 4,000 unit and integration tests:** light, times, messages, guests, cameras, and the nights when the clocks
+  change.
 - **A real Home Assistant with invented homes.** TARS is set up, started, restarted and removed there. Guests come and
-  go, and strangers must find nothing.
+  go, cameras film, and strangers must find nothing.
 - **A search for private things.** Nothing goes in with a password, a key or the address of a real home.
 
 You can [watch it on GitHub](https://github.com/Timexx/tars/actions) and [run it yourself](dev/README.md).
@@ -189,7 +204,8 @@ The light and the page at home: yes. Messages to your phone and the page for gue
 <summary><b>How do I get rid of it?</b></summary>
 
 Delete TARS under <b>Settings</b>, <b>Devices &amp; services</b> first, then remove it in the Marketplace. Your
-automations are switched on again.
+automations are switched on again. Recordings of your cameras are not deleted: they are then in the media folder under
+<b>TARS recordings</b>, for everybody who signs in to your Home Assistant.
 </details>
 
 ## Take part

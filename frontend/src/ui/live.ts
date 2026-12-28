@@ -21,8 +21,9 @@ export const waysFor = (types: string[], can: { webrtc: boolean; hls: boolean })
   ...(can.hls && types.includes("hls") ? ["hls" as const] : []),
   "still",
 ];
-/** So long a way may take until something is to be seen. */
-export const PATIENCE = 6000;
+/** So long a way may take until something is to be seen. Home Assistant holds HLS back until the first piece of a
+ *  stream is there: seven seconds and more, if it has just been begun. */
+export const PATIENCE = { webrtc: 6000, hls: 15_000, still: 6000 };
 /** Longer after every time it did not work. */
 export const pause = (n: number) => Math.min(30_000, 1000 * 2 ** n);
 /** The same address with something new behind it, so that the browser asks again. */
@@ -132,7 +133,7 @@ export class TarsLive extends LitElement {
     return new Promise<boolean>((done) => {
       const picture = new Image();
       const end = (ok = false) => { clearTimeout(late); this.held.delete(stop); picture.onload = picture.onerror = null; if (ok && round === this.round) this._picture = url; done(ok); };
-      const stop = () => end(), late = setTimeout(stop, PATIENCE);
+      const stop = () => end(), late = setTimeout(stop, PATIENCE.still);
       this.held.add(stop);
       picture.onload = () => end(true); picture.onerror = stop;
       picture.src = url;
@@ -142,14 +143,15 @@ export class TarsLive extends LitElement {
     const url = this.ent?.attributes.entity_picture as string | undefined;
     return url ? stamped(url, Date.now()) : "";
   }
-  private async stills(round: number, every: number) {
+  /** `over`: it is only for the time until something better is there */
+  private async stills(round: number, every: number, over?: () => boolean) {
     let failed = 0;
     while (round === this.round) {
       const url = this.now(), ok = !!url && (await this.load(url, round));
-      if (round !== this.round) return;
+      if (round !== this.round || over?.()) return;
       if (ok) { failed = 0; this._phase = "still"; }
-      else if (++failed >= 3 || !url) this._phase = "gone";
-      if (!(await this.wait(failed ? pause(failed) : every, round))) return;
+      else if (++failed >= 3 || !url) { if (over) return; this._phase = "gone"; }
+      if (!(await this.wait(failed ? pause(failed) : every, round)) || over?.()) return;
     }
   }
 
@@ -164,19 +166,24 @@ export class TarsLive extends LitElement {
       const has = await this.ask!<{ frontend_stream_types?: string[] }>({ type: "camera/capabilities", entity_id: this.camera!.entity });
       ways = waysFor(has.frontend_stream_types ?? [], { webrtc: typeof RTCPeerConnection !== "undefined" && !!this.listen, hls: !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl") });
     } catch { /* single pictures it is */ }
-    let at = 0, again = 0;
+    let at = 0, again = 0, tried = 0;
     while (round === this.round) {
       const way = ways[at];
       if (way === "still") return this.stills(round, MOVING);
-      const ran = await this.play(way, round);
+      let ready = false;
+      // HLS takes a while: single pictures until then
+      if (way === "hls") void this.stills(round, MOVING, () => ready);
+      const ran = await this.play(way, round, () => (ready = true));
+      ready = true;
       if (round !== this.round) return;
-      // it never showed anything: the next way. It stopped while running: once more, after a while
-      if (!ran) at++;
+      // it never showed anything: the next way, HLS once more before that, because some browsers stumble over the first piece
+      // of a stream. It stopped while running: once more, after a while
+      if (!ran) { if (way !== "hls" || tried++) at++; }
       else { this._phase = this._picture ? "still" : "loading"; if (!(await this.wait(pause(again++), round))) return; }
     }
   }
   /** One try. Ends when nothing comes, or when what ran stops, and says whether it ever ran. */
-  private play(way: "webrtc" | "hls", round: number) {
+  private play(way: "webrtc" | "hls", round: number, begun: () => void) {
     return new Promise<boolean>((done) => {
       const video = document.createElement("video"), mine: (() => void)[] = [];
       video.muted = video.defaultMuted = video.autoplay = video.playsInline = true;
@@ -192,10 +199,10 @@ export class TarsLive extends LitElement {
       };
       /** for something that has to be let go, also if it arrives after the end */
       const keep = (free: () => void) => { if (over) free(); else mine.push(free); };
-      const late = setTimeout(() => { if (!shown) end(); }, PATIENCE);
+      const late = setTimeout(() => { if (!shown) end(); }, PATIENCE[way]);
       const watch = setInterval(() => { if (!shown) return; stuck = video.currentTime === last ? stuck + 1 : 0; last = video.currentTime; if (stuck >= 3) end(); }, 2000);
       this.held.add(end);
-      video.addEventListener("playing", () => { if (over || round !== this.round) return; shown = true; video.classList.add("on"); this._phase = "live"; });
+      video.addEventListener("playing", () => { if (over || round !== this.round) return; shown = true; begun(); video.classList.add("on"); this._phase = "live"; });
       video.addEventListener("error", end); video.addEventListener("ended", end);
       this.renderRoot.querySelector(".video")!.append(video);
       void (way === "webrtc" ? this.webrtc(video, keep, () => over, end) : this.hls(video, () => over)).catch(end);

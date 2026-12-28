@@ -465,3 +465,17 @@ async def test_a_video_whose_sound_stays_in_is_gone_and_people_hear_why(house: H
     await cameras.done(clock, 26)
     assert cameras.reports[0]["takes"][0]["video"]
     assert cameras.feature.losing == [] and take["lost"] == "sound"
+
+
+async def test_cameras_with_the_same_name_can_be_told_apart(house: House, cameras: Cameras) -> None:
+    """Many are just called "Camera", and in the dialog and in an export the room does not stand beside it."""
+    rooms = {"hall": "hallway", "kitchen": "kitchen", "oven": "kitchen", "door": "hallway"}
+    found = [house.camera(f"{key}_camera", room) for key, room in rooms.items()]
+    for each in found:
+        house.settings["devices"][each]["name"] = "Front door" if each == found[-1] else "Camera"
+    await house.begin("guard", "camera", camera={"cameras": [{"id": each, "rooms": []} for each in found]})
+    await cameras.ready()
+    said = [camera["name"] for camera in cameras.feature.view()]
+    assert said == ["Hallway", "Kitchen 1", "Kitchen 2", "Front door"]
+    cameras.feature.record("Front door")
+    assert [take["name"] for take in cameras.report["takes"]] == said

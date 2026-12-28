@@ -2,7 +2,7 @@
 // they only put a different frame around them.
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import {
-  FEATURES, LEVELS, CURVE, PHASES, adopt, canDecide, clock, cover, devicesIn, dropRoom, filming, homeless, isLamp, keep, leftOut, knownRooms, limits, missing, movePhase, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
+  OFFERED, LEVELS, CURVE, PHASES, adopt, canDecide, clock, cover, devicesIn, dropRoom, filming, homeless, isLamp, keep, leftOut, knownRooms, limits, missing, movePhase, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
   type DayPlan, type Device, type Found, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
 } from "../core/model";
 import type { Mode } from "../core/curve";
@@ -588,7 +588,7 @@ export class TarsPage extends LitElement {
 
   // ------------------------------------------------------------------ features
 
-  private switchFeature(f: (typeof FEATURES)[number]) {
+  private switchFeature(f: (typeof OFFERED)[number]) {
     this.store.change((s) => {
       s.features[f] = !s.features[f];
       if (f === "guests" && s.features[f]) s.house.modes.guests = true;
@@ -599,11 +599,11 @@ export class TarsPage extends LitElement {
   }
   private features() {
     const t = this.t;
-    return html`${this.head(t("features.title"), t("features.lead"))}<div class="many"><div class="pics">${FEATURES.map((f) => {
+    return html`${this.head(t("features.title"), t("features.lead"))}<div class="many"><div class="pics">${OFFERED.map((f) => {
       const lack = missing(f, this.inv), on = this.s.features[f] && !lack;
       return html`<button class="pic tap ${on ? "on" : ""}" role="switch" aria-checked=${on} ?disabled=${!!lack} @click=${() => this.switchFeature(f)}>
         <span class="im">${featureArt[f]()}</span><span class="tx"><b>${t(`feature.${f}`)}</b><small>${lack ? t(`missing.${lack}`) : t(`feature.${f}.sub`)}</small></span><span class="sw"></span></button>`; })}</div></div>
-      ${this.inSettings ? html`<section><h2 class="lab">${t("nav.change")}</h2><div class="stack">${FEATURES.filter((f) => this.s.features[f] && f !== "sound").map((f) => html`<button class="r" @click=${() => this.go({ page: f === "choreo" ? "moments" : f === "camera" ? "cameras" : `ask:${f as Ask}` })}><span class="t"><b>${t(`feature.${f}`)}</b></span>${icon("chevron")}</button>`)}</div></section>` : html`<p class="note">${t("features.always")}</p>`}`;
+      ${this.inSettings ? html`<section><h2 class="lab">${t("nav.change")}</h2><div class="stack">${OFFERED.filter((f) => this.s.features[f]).map((f) => html`<button class="r" @click=${() => this.go({ page: f === "choreo" ? "moments" : f === "camera" ? "cameras" : `ask:${f as Ask}` })}><span class="t"><b>${t(`feature.${f}`)}</b></span>${icon("chevron")}</button>`)}</div></section>` : html`<p class="note">${t("features.always")}</p>`}`;
   }
   private ask(f: Ask) {
     const t = this.t, s = this.s, o = s.options, title = this.head(t(`ask.${f}.title`), t(`ask.${f}.lead`)), pic = html`<div class="card shot only">${featureArt[f]()}</div>`;
@@ -758,7 +758,7 @@ export class TarsPage extends LitElement {
   // ------------------------------------------------------------------ end
 
   private overview() {
-    const t = this.t, s = this.s, placed = this.inv.devices.filter((d) => s.devices[d.id]?.room && !s.devices[d.id].hidden).length, rest = homeless(this.inv, s).length, on = FEATURES.filter((f) => s.features[f]);
+    const t = this.t, s = this.s, placed = this.inv.devices.filter((d) => s.devices[d.id]?.room && !s.devices[d.id].hidden).length, rest = homeless(this.inv, s).length, on = OFFERED.filter((f) => s.features[f]);
     const people = this.inv.people.filter((p) => s.messages.people[p.id]?.length).map((p) => p.name);
     const line = (page: PageId, i: IconName, title: string, sub?: string) => html`<button class="r" @click=${() => this.go({ page })}><span class="disc">${icon(i)}</span><span class="t"><b>${title}</b>${sub ? html`<small>${sub}</small>` : nothing}</span><span class="pill">${t("nav.change")}</span></button>`;
     const plan = s.house.plan.work, off = this.inv.found.filter((f) => f.verdict !== "other" && outcome(this.inv, s, f) === "replace").map((f) => t("others.quoted", f.name));

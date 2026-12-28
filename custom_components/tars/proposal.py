@@ -20,7 +20,7 @@ from typing import Any, Final
 
 import probatio as vol
 
-from .const import DAY_END, DAY_START, FEATURES, MODES, PHASES
+from .const import DAY_END, DAY_START, MODES, PHASES
 from .guests.access import BLANK
 from .settings import MAX_ITEMS, MAX_ROOMS, Settings, check
 
@@ -155,7 +155,6 @@ FEATURE_HELP: Final[dict[str, tuple[str, dict[str, Option]]]] = {
     ),
     "choreo": ("Lamps come on one group after the other. The person composes this in TARS.", {}),
     "guests": ("Guests control the light of their room with their phone. The person sets this up in TARS.", {}),
-    "sound": ("Messages of TARS have their own sound on iPhones.", {}),
     "camera": ("Photos and videos while nobody is at home. The person sets this up in TARS.", {}),
 }
 WANTED: Final = {
@@ -761,8 +760,8 @@ class _Draft:
         self.meant_rooms, self.meant_ids = _by_name(self.meant["rooms"]), _room_ids(self.meant)
         self.named = _named_rooms(self.before)
         self.fitting: dict[str, list[set[str]]] = {}
-        for feature, wanted in self.fields("features", given, FEATURES).items():
-            if feature in FEATURES:
+        for feature, wanted in self.fields("features", given, tuple(FEATURE_HELP)).items():
+            if feature in FEATURE_HELP:
                 self._feature(feature, wanted)
         climate = self.after["options"]["climate"]
         if climate["from"] >= climate["to"]:
@@ -1022,7 +1021,7 @@ def present(settings: Settings, inventory: dict[str, Any]) -> dict[str, Any]:
         },
         "modes": dict(house["modes"]),
         "quiet": {key: _clock(value) for key, value in settings["messages"]["quiet"].items()},
-        "features": {feature: _present_feature(settings, devices, feature) for feature in FEATURES},
+        "features": {feature: _present_feature(settings, devices, feature) for feature in FEATURE_HELP},
     }
 
 
@@ -1142,8 +1141,8 @@ def _day_words(before: Settings, after: Settings) -> list[str]:
 def _feature_words(before: Settings, after: Settings, proposed: dict[str, Any], names: dict[str, str]) -> list[str]:
     rooms = {room["id"]: room["name"] for room in (*before["rooms"], *after["rooms"])}
     found = []
-    for feature, on in after["features"].items():
-        if before["features"][feature] != on:
+    for feature in FEATURE_HELP:
+        if before["features"][feature] != (on := after["features"][feature]):
             found.append(f"{feature} switched {'on' if on else 'off'}")
         starts = on and not before["features"][feature]
         old, new = before["options"].get(feature, {}), after["options"].get(feature, {})

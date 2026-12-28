@@ -177,7 +177,7 @@ Interface: `core/camera.ts` (types), `home/camera.ts` (cards, live tile), `home/
     "takes": [Take],
 }
 Take = {
-    "camera": str, "name": str,             # id in the registry, and its name then
+    "camera": str, "name": str,             # id in the registry, and its name then. Several with the same name are called after their rooms
     "key": str,                             # 16 random characters of the file names
     "photos": [int], "video": int,          # sizes in bytes, 0: none
     "source": None | "own" | "recorder",    # where the video is from
@@ -296,7 +296,8 @@ Times are seconds since 1970 going in, ISO going out. The action `tars.record` t
 
 ### Live picture
 
-`<tars-live>` needs nothing but the connection: WebRTC (`camera/webrtc/offer`), else HLS where the browser plays it by itself, else single pictures. Muted always. Only one runs at a time, only
+`<tars-live>` needs nothing but the connection: WebRTC (`camera/webrtc/offer`), else HLS where the browser plays it by itself, else single pictures. HLS gets fifteen seconds and a second try,
+with a new picture every second until then: Home Assistant holds the first piece of a stream back until it is complete. Muted always. Only one runs at a time, only
 while it can be seen, and it rests while the dialog is open in front of it. All others show a still picture every 10 seconds.
 
 ## How it is tested

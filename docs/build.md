@@ -7,7 +7,7 @@ Your own automations can use what TARS knows. These names stay as they are:
 | Time of day, mode, what matters now | `sensor.tars_day_phase`, `sensor.tars_house_mode`, `sensor.tars_status` |
 | The light of this moment | `sensor.tars_light_level`, `sensor.tars_light_warmth` |
 | Modes your home uses | `switch.tars_holiday`, `switch.tars_away`, `switch.tars_guests`, `switch.tars_party` |
-| Actions | `tars.notify`, `tars.hold`, `tars.release`, `tars.play` |
+| Actions | `tars.notify`, `tars.hold`, `tars.release`, `tars.play`, `tars.record` |
 | Light moments that start with a tap | a scene `scene.tars_…` for each |
 | TARS has switched something | the event `tars_switched` |
 

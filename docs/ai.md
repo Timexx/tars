@@ -51,7 +51,7 @@ One JSON object, made to be written by an AI and read by a person. Names instead
 - `day`: only the times that change. The phases come in their order, times after midnight belong to the night before.
 - `features`: `on` and the options of docs/features.md, with rooms by name and devices by id. The two lists of `evening` are called `turn_on` and `turn_off`,
   because `on` switches the feature itself. A list replaces the present one, but keeps what the AI could not see, such as a hidden lamp. Its order says nothing.
-  `choreo`, `guests` and `sound` can only be switched on or off, for the first two as a wish: the person sets them up. `simulation`, `guard` and `wake` may
+  `choreo` and `guests` can only be switched on or off, as a wish: the person sets them up. `simulation`, `guard` and `wake` may
   be proposed like any other.
 - The ids of Home Assistant are 32 characters long. An AI gets, and may use, only as much of the beginning as it takes to tell the devices apart, at least 4.
 - Unknown fields, unknown devices and names that fit twice are **problems**, never guesses. All problems are told at once, each with where it is and what would be right, in

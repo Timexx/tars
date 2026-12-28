@@ -15,6 +15,7 @@ import pytest
 from pace import SLOWER
 
 from custom_components.tars import proposal
+from custom_components.tars.const import FEATURES
 from custom_components.tars.proposal import Refused, apply, clean, present, problems, read, ways, words
 from custom_components.tars.settings import check
 
@@ -332,7 +333,7 @@ def test_refuses_in_words(settings: dict[str, Any], inventory: dict[str, Any], f
     ("feature", "option"),
     [
         ("guests", "rooms"), ("guests", "shared"), ("guests", "open"), ("guests", "wifi"),
-        ("choreo", "moments"), ("sound", "file"),
+        ("choreo", "moments"),
     ],
 )  # fmt: skip
 def test_only_a_wish_for_what_the_person_sets_up(
@@ -664,10 +665,9 @@ def test_every_option(settings: dict[str, Any], inventory: dict[str, Any]) -> No
         "climate": {"rooms": ["Study"], "from": 35, "to": 65},
         "simulation": {"on": True, "lamps": ["desk_lamp"]},
         "guard": {"on": True, "sensors": ["front_door"], "robot": False, "calm": 20},
-        "sound": {"on": True},
     })  # fmt: skip
     assert result["features"] | {"choreo": False, "guests": False} == result["features"]
-    assert not result["features"]["motion"] and result["features"]["sound"]
+    assert not result["features"]["motion"] and result["features"]["guard"]
     assert result["options"] | {"choreo": 0, "guests": 0, "camera": 0} == {
         "motion": {"rooms": ["kitchen"], "minutes": 9, "without": ["kitchen_counter"], "dark": []},
         "evening": {"on": ["desk_lamp"], "off": ["desk_lamp", "arc_lamp"], "when": "evening"},
@@ -1050,3 +1050,10 @@ def test_a_room_that_goes_leaves_the_cameras(settings: dict[str, Any]) -> None:
     rooms = [each for each in rooms_as_they_are(settings, inventory) if each["name"] != "Study"]
     result = made(settings, inventory, rooms=rooms)
     assert result["options"]["camera"]["cameras"] == [{"id": "two", "rooms": ["kitchen"]}, {"id": "three", "rooms": []}]
+
+
+def test_nothing_is_offered_that_does_nothing(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
+    """A sound of its own has its place in the settings, but no feature behind it yet."""
+    [problem] = wrong(settings, inventory, features={"sound": {"on": True}})
+    assert problem.startswith("features.sound: ")
+    assert set(proposal.FEATURE_HELP) == set(FEATURES) - {"sound"}
