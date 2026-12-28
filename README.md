@@ -100,6 +100,10 @@ It works with the cameras in your Home Assistant, whoever made them. Videos are 
 room is not filmed while they stay. You choose who may see the recordings and how long they are kept. And should you
 ever need them for the police, TARS puts everything into one file.
 
+<p align="center">
+  <img src="docs/pictures/cameras.webp" width="760" alt="A report of the camera in the hallway: the recording, buttons to tick it off, export or delete it, and the list of all reports">
+</p>
+
 ## What you have stays
 
 Your home works already, and you put time into it. So:

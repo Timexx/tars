@@ -99,6 +99,10 @@ Das geht mit den Kameras in eurem Home Assistant, egal von welchem Hersteller. V
 Zimmer eines Gastes wird während des Besuchs nicht gefilmt. Ihr wählt, wer die Aufnahmen sehen darf und wie lange sie
 bleiben. Und solltet ihr sie einmal für die Polizei brauchen, packt TARS alles in eine Datei.
 
+<p align="center">
+  <img src="pictures/de/cameras.webp" width="760" alt="Eine Meldung der Kamera im Flur: die Aufnahme, Knöpfe zum Abhaken, Exportieren und Löschen, und die Liste aller Meldungen">
+</p>
+
 ## Was ihr habt, bleibt
 
 Euer Zuhause funktioniert schon, und ihr habt Zeit hineingesteckt. Darum:

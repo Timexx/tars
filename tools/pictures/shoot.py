@@ -698,21 +698,54 @@ async def code_picture(chrome: Chrome, home: Home, code, guest, clock: str):
     return await compose(chrome, (width, top + high + 166), CALM, body)
 
 
-async def shared_picture(chrome: Chrome, wide, guest, words: dict):
-    """The one for shared links: the claim, and behind it the large page and the phone of a guest."""
-    style = """
-      body { background: radial-gradient(90% 120% at 0 0, #8a5220, transparent 70%), radial-gradient(80% 90% at 0 100%, #7a3a16, transparent 70%), #1c1b19; }
-      img { position: absolute; }
-      .wide { left: 560px; top: 92px; width: 980px; border-radius: 22px; box-shadow: 0 0 0 1px #ffffff1f, 0 6px 18px #0000004d; }
-      .guest { right: 54px; bottom: -78px; width: 262px; border-radius: 38px; box-shadow: 0 0 0 7px #0f0e0d, 0 0 0 8px #ffffff33, 0 8px 22px #00000080; }
-      header { position: absolute; left: 64px; top: 0; height: 100%; width: 480px; display: flex; flex-direction: column; justify-content: center; gap: 22px; color: #f6f1ea; }
-      header b { font-weight: 500; font-size: 26px; letter-spacing: .16em; } h1 { font-weight: 500; font-size: 56px; line-height: 1.08; letter-spacing: -.03em; }
-      header p { font-size: 26px; color: #f6f1eab8; }"""
-    body = (
-        f"<header><b>TARS</b><h1>{words['claim']}</h1><p>{words['for']}</p></header>"
-        f'<img class="wide" src="{data_url(wide)}"><img class="guest" src="{data_url(guest)}">'
-    )
-    return await compose(chrome, (1280, 640), style, body)
+async def shared_picture(chrome: Chrome, home: Home, wide, guest, clock: str):
+    """The one for shared links, often seen as small as a stamp: the claim, the home, and beside it what a guest has of it."""
+    width, height, edge, small = 1280, 640, 56, 236
+    second = small + 2 * 50
+    first = width - second
+    large = first - 3 * edge - 322
+    high = round((large - 14) * wide.height / wide.width) + 14
+    # up to the edge: a JPG has no corners one can see through, and whoever shows it rounds them
+    style = CALM + """
+      .field { border-radius: 0; }
+      header { position: absolute; color: #f6f1ea; } header b { display: block; font-weight: 500; font-size: 22px; letter-spacing: .18em; }
+      h1 { margin-top: 20px; font-weight: 500; font-size: 47px; line-height: 1.1; letter-spacing: -.03em; text-wrap: balance; } h1 br { display: none; }
+      header p { margin-top: 20px; font-size: 23px; color: #f6f1eaa6; }"""
+    body = f"""<div class="field" style="left:0;top:0;width:{first}px;height:{height}px">
+        <header style="left:{edge}px;top:50%;width:322px;transform:translateY(-50%)"><b>TARS</b><h1>{home.words["claim"].replace("<br>", " ")}</h1><p>{home.words["for"]}</p></header>
+        <div class="at" style="left:{first - edge - large}px;top:{(height - high) // 2}px">{tablet(wide, large)}</div></div>
+      <div class="field sand" style="left:{first}px;top:0;width:{second}px;height:{height}px">
+        <div class="at" style="left:{(second - small) // 2}px;top:{(height - round(small * TALL)) // 2}px">{phone(guest, small, clock)}</div></div>"""
+    return await compose(chrome, (width, height), style, body)
+
+
+async def somebody_comes(home: Home) -> str:
+    """Everybody is away, TARS watches, and somebody walks through the hallway. Returns the report."""
+    now = await home.ask("tars/get")
+    settings = now["settings"]
+    rooms = ("hallway", "terrace")
+    settings["devices"] |= {home.real[f"{room}_camera"]: {"room": room} for room in rooms}
+    settings["features"]["camera"] = True
+    settings["options"]["camera"]["cameras"] = [
+        {"id": home.real["hallway_camera"], "rooms": ["hallway"]},
+        {"id": home.real["terrace_camera"], "rooms": ["terrace"]},
+    ]
+    settings["options"]["guard"] |= {"sensors": [home.real["hallway_motion"]], "calm": 1}
+    await home.ask("tars/save", settings=settings, revision=now["revision"])
+    await home.call("switch.turn_on", {"entity_id": "switch.tars_away"})
+    # a minute of calm until it watches, and a little more for the seconds before
+    for _ in range(15):
+        await asyncio.sleep(5)
+        await home.ask("get_config")  # or Home Assistant takes this connection for dead
+    await home.call("demo_home.set", {"device": "hallway_motion", "motion": True})
+    await asyncio.sleep(9)
+    await home.call("demo_home.set", {"device": "hallway_motion", "motion": False})
+    for _ in range(60):
+        [report] = (await home.ask("tars/camera/list", count=1))["reports"]
+        if report["takes"][0]["state"] == "there" and "video" in report["takes"][0]:
+            return report["id"]
+        await asyncio.sleep(1)
+    raise RuntimeError("no recording came")
 
 
 async def page_picture(chrome: Chrome, home: Home, size: tuple[int, int], before=None):
@@ -809,8 +842,9 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
                 save(await code_picture(chrome, home, code, guest, home.clock()), out, "guest-code")
             if wanted("share"):
                 # GitHub takes it only by hand, in the settings of the project, and only as JPG or PNG
-                wide = await page_picture(chrome, home, WIDE)
-                image = await shared_picture(chrome, wide, await guest_picture(chrome, home), home.words)
+                wide = await page_picture(chrome, home, TABLET)
+                clock = home.clock()
+                image = await shared_picture(chrome, home, wide, await guest_picture(chrome, home, whole=False), clock)
                 image.convert("RGB").resize((1280, 640)).save(out / "share.jpg", quality=88, optimize=True)
                 print(f"{out.name}/share.jpg  1280x640")
             if wanted("overview-phone"):
@@ -841,6 +875,20 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
                     await tab.close()
             if wanted("guest-phone"):
                 await guest_picture(chrome, home, out, "guest-phone")
+            if wanted("cameras"):
+                # the last one: with cameras every other page would look different
+                report = await somebody_comes(home)
+
+                async def in_the_middle(tab: Tab) -> None:
+                    await tab.wait("window.__all('video')[0]?.readyState >= 3")
+                    await tab.js("(() => { const v = window.__all('video')[0]; v.pause(); v.controls = false; v.currentTime = v.duration - 19.6; })()")
+                    await asyncio.sleep(1.5)
+                    # how much space there is on this computer is nobody's business
+                    await tab.js("window.__all('small').forEach((s) => { if (/GB/.test(s.textContent)) s.textContent = s.textContent.replace(/[\\d.,]+(?=\\sGB)/, '61'); })")
+                    # the dialog alone: it lies over the bar of Home Assistant as well
+                    tab.element = ".sheet"
+
+                await panel_picture(chrome, home, out, "cameras", f"/tars/camera/{report}", (1100, 560), "tars-app", in_the_middle)
     finally:
         home.stop()
     print(f"{lang} done in {time.monotonic() - began:.0f} s")
