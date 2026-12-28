@@ -10,11 +10,11 @@
 </p>
 <!-- ha-marketplace:exclude-end -->
 
-<p align="center"><b>Your home, for everyone in it.</b></p>
+<p align="center"><b>A smart home that is ready to live in.</b></p>
 
 <p align="center">
-  One calm page for light, air, your day and your guests, on top of Home Assistant.<br>
-  It finds your rooms, suggests the rest, and leaves alone what you switch by hand.
+  One beautiful page for everybody at home, and the automations behind it come along. TARS runs in Home Assistant.<br>
+  You see what is happening at home right now, and what comes next.
 </p>
 
 <p align="center">
@@ -29,15 +29,26 @@
 <p align="center">English · <a href="docs/readme.de.md">Deutsch</a></p>
 <!-- ha-marketplace:exclude-end -->
 
-Many smart homes have one person who knows how everything works. Everybody else asks that person, or feels for the
-switch in the dark.
+## Why TARS exists
 
-TARS is for the others too: for whoever is cooking, for whoever comes home late, and for the friend on the sofa bed who
-wants to turn off the light.
+You come home with your hands full, and the light in the hallway should go on. Home Assistant can do that, like almost
+everything. But setting it up is complicated and takes a lot of time: the automation, the exception for the night, the
+page where everybody controls the light. Then comes the next room.
+
+I had this problem, and so did my friends. So I built a solution that is ready: install TARS, answer a few questions,
+and your smart home is running.
+
+| | |
+|---|---|
+| **Ready soon** | TARS finds your rooms and devices and suggests the rest. You change what doesn't fit, and start. |
+| **Automations included** | Light, waking up, guests, cameras, air: you switch on what you want instead of building it. |
+| **Beautiful and easy to understand** | One page with clear words and large buttons. There is no dashboard to put together. |
+| **You see what is happening** | Where the light is on, who is staying over, and what needs somebody. |
+| **You see what comes next** | At 21:30 the light gets calmer, at 22:45 the night begins, at 06:15 the light wakes you. |
 
 *All pictures show an invented home.*
 
-## What it is like to live with
+## What comes with it
 
 | | |
 |---|---|
@@ -49,11 +60,14 @@ wants to turn off the light.
 | **Somebody stays over** | They scan a code, and their phone has the light of their room. No account, no app. |
 | **You are away** | In the evening your home looks lived in, and your phone tells you if something moves. With a camera it shows you what. |
 
-You choose what of this you want. Each of these can be switched off on its own.
+You build none of this. You choose what you want, and each of these can be switched off on its own.
 
 **[See all functions](docs/functions.md)**
 
-## One page that everybody understands
+## Your home, for everyone in it
+
+Many smart homes have one person who knows how everything works. Everybody else asks that person, or feels for the
+switch in the dark. TARS is for the others too: for whoever is cooking, and for the friend on the sofa bed.
 
 What is on, what needs somebody, and what comes next today. A lamp is called lamp, a time is a time, and every button is
 large enough for a thumb. In English and German, on the phone, on a tablet and on a large screen.

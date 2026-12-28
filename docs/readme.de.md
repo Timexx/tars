@@ -8,11 +8,11 @@
   <a href="../LICENSE"><img src="https://img.shields.io/badge/Lizenz-Apache_2.0-6e7781?labelColor=2f363d" alt="Lizenz: Apache 2.0"></a>
 </p>
 
-<p align="center"><b>Euer Zuhause, für alle, die da sind.</b></p>
+<p align="center"><b>Ein Smart Home, das schon fertig ist.</b></p>
 
 <p align="center">
-  Eine ruhige Seite für Licht, Luft, euren Tag und eure Gäste. Sie läuft in Home Assistant.<br>
-  TARS findet eure Räume, schlägt den Rest vor und lässt in Ruhe, was ihr von Hand schaltet.
+  Eine schöne Seite für alle im Haus, und die Automationen dahinter sind schon dabei. TARS läuft in Home Assistant.<br>
+  Ihr seht, was zu Hause gerade passiert und was als Nächstes kommt.
 </p>
 
 <p align="center">
@@ -25,15 +25,26 @@
 
 <p align="center"><a href="../README.md">English</a> · Deutsch</p>
 
-In vielen Smart Homes gibt es eine Person, die weiß, wie alles geht. Alle anderen fragen sie oder tasten im Dunkeln nach
-dem Schalter.
+## Warum es TARS gibt
 
-TARS ist auch für die anderen da: für alle, die gerade kochen, die spät heimkommen, und für den Besuch auf dem
-Schlafsofa, der das Licht ausmachen möchte.
+Du kommst mit vollen Händen heim, und im Flur soll das Licht angehen. Home Assistant kann das, wie fast alles. Aber das
+Einrichten ist kompliziert und kostet viel Zeit: die Automation, die Ausnahme für die Nacht, die Seite, auf der alle das
+Licht bedienen. Dann kommt der nächste Raum.
+
+Mir ging es so, und meinen Freunden auch. Deshalb habe ich eine fertige Lösung gebaut: TARS installieren, ein paar Fragen
+beantworten, und euer Smart Home läuft.
+
+| | |
+|---|---|
+| **Schnell fertig** | TARS findet eure Räume und Geräte und schlägt den Rest vor. Du änderst, was nicht passt, und startest. |
+| **Automationen sind dabei** | Licht, Wecken, Gäste, Kameras, Luft: Du schaltest ein, was du möchtest, statt es zu bauen. |
+| **Schön und leicht zu verstehen** | Eine Seite mit klaren Worten und großen Knöpfen. Du musst kein Dashboard zusammenstellen. |
+| **Ihr seht, was gerade passiert** | Wo Licht an ist, wer zu Besuch ist und was jemanden braucht. |
+| **Ihr seht, was als Nächstes kommt** | Um 21:30 wird das Licht ruhiger, um 22:45 beginnt die Nacht, um 06:15 weckt dich das Licht. |
 
 *Alle Bilder zeigen eine erfundene Wohnung.*
 
-## So lebt es sich damit
+## Das ist schon dabei
 
 | | |
 |---|---|
@@ -45,11 +56,14 @@ Schlafsofa, der das Licht ausmachen möchte.
 | **Besuch über Nacht** | Code scannen, und das Handy hat das Licht des Zimmers. Ohne Konto, ohne App. |
 | **Ihr seid verreist** | Abends sieht es bewohnt aus, und dein Handy sagt dir, wenn sich etwas bewegt. Mit Kamera zeigt es dir auch, was. |
 
-Du suchst aus, was davon du möchtest. Alles lässt sich einzeln ausschalten.
+Nichts davon musst du bauen. Du suchst aus, was du möchtest, und alles lässt sich einzeln ausschalten.
 
 **[Alle Funktionen ansehen](functions.de.md)**
 
-## Eine Seite, die alle verstehen
+## Euer Zuhause, für alle, die da sind
+
+In vielen Smart Homes gibt es eine Person, die weiß, wie alles geht. Alle anderen fragen sie oder tasten im Dunkeln nach
+dem Schalter. TARS ist auch für die anderen da: für alle, die gerade kochen, und für den Besuch auf dem Schlafsofa.
 
 Was ist an, was braucht jemanden, und was kommt heute noch. Eine Lampe heißt Lampe, eine Uhrzeit ist eine Uhrzeit, und
 jeder Knopf ist groß genug für den Daumen. Auf Deutsch und Englisch, am Handy, am Tablet und am großen Bildschirm.
