@@ -33,6 +33,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parents[2]
 RUN = REPO / "dev" / "run.py"
@@ -59,12 +60,18 @@ WORDS = {
     "en": {
         "browser": "en-GB", "corner": "Sofa corner", "bathroom": "Bathroom",
         "arriving": "Arriving", "film": "Film night", "low": "Below", "mid": "In the middle", "high": "Above",
-        "claim": "Your home,<br>for everyone in it.", "for": "for Home Assistant",
+        "claim": "Your home,<br>for everyone in it.", "for": "for Home Assistant", "connect": "Connect a phone",
+        "home": ("Your home", "Everything on one page"), "guest": ("Guest access", "Only their own room"),
+        "code": ("You show the code", "Name the guest, choose the room, done"),
+        "scan": ("Your guest scans it", "No app, no account"),
     },
     "de": {
         "browser": "de-DE", "corner": "Sofaecke", "bathroom": "Bad",
         "arriving": "Ankommen", "film": "Filmabend", "low": "Unten", "mid": "In der Mitte", "high": "Oben",
-        "claim": "Euer Zuhause,<br>für alle, die da sind.", "for": "für Home Assistant",
+        "claim": "Euer Zuhause,<br>für alle, die da sind.", "for": "für Home Assistant", "connect": "Handy verbinden",
+        "home": ("Euer Zuhause", "Alles auf einer Seite"), "guest": ("Gästezugang", "Nur das eigene Zimmer"),
+        "code": ("Ihr zeigt den Code", "Gast eintragen, Zimmer wählen, fertig"),
+        "scan": ("Euer Gast scannt ihn", "Ohne App, ohne Konto"),
     },
 }  # fmt: skip
 IPHONE = (
@@ -72,6 +79,8 @@ IPHONE = (
     "Version/26.0 Mobile/15E148 Safari/604.1"
 )
 WIDE, PHONE, FILM = (1280, 780), (390, 844), (760, 1500)
+# the page on the tablet and on the phones of the pictures that show devices: without the bar at the top of a phone
+TABLET, HELD = (1024, 768), (390, 794)
 
 
 def free_port() -> int:
@@ -127,6 +136,10 @@ class Home:
         except subprocess.TimeoutExpired:
             self.process.kill()
             self.process.wait()
+
+    def clock(self) -> str:
+        """What time it is there."""
+        return datetime.now(ZoneInfo(self.zone)).strftime("%H:%M")
 
     async def __aenter__(self) -> Home:
         self.session = self.aiohttp.ClientSession(headers={"Authorization": f"Bearer {self.login['token']}"})
@@ -582,36 +595,134 @@ async def film(tab: Tab, name: str, out: Path) -> None:
     print(f"{out.name}/{name}.webp  {size[0]}x{size[1]}  {len(frames)} frames  {data.tell() // 1000} kB")
 
 
-async def together(chrome: Chrome, wide, phone, size: tuple[int, int], words: dict[str, str] | None = None):
-    """The large page and the phone of a guest in one picture. With `words` it is the one for shared links."""
-    tab = await chrome.tab()
-    tab.element = ""
+def data_url(image) -> str:
+    held = io.BytesIO()
+    image.save(held, "PNG")
+    return f"data:image/png;base64,{base64.b64encode(held.getvalue()).decode()}"
 
-    def data(image) -> str:
-        held = io.BytesIO()
-        image.save(held, "PNG")
-        return f"data:image/png;base64,{base64.b64encode(held.getvalue()).decode()}"
 
+async def compose(chrome: Chrome, size: tuple[int, int], style: str, body: str):
+    """Several pictures and a few words as one picture. Where nothing is, one can see through it."""
     font = base64.b64encode(FONT.read_bytes()).decode()
-    said = f"<header><b>TARS</b><h1>{words['claim']}</h1><p>{words['for']}</p></header>" if words else ""
     page = f"""<style>
       @font-face {{ font-family: G; src: url(data:font/woff2;base64,{font}); font-weight: 100 900; }}
-      * {{ margin: 0; box-sizing: border-box; }} body {{ width: {size[0]}px; height: {size[1]}px; overflow: hidden; position: relative; font-family: G; }}
-      img {{ position: absolute; display: block; }}
-      .wide {{ left: 26px; top: 14px; width: 1150px; border-radius: 22px; box-shadow: 0 0 0 1px #ffffff1f, 0 6px 18px #0000004d; }}
-      .phone {{ right: 30px; bottom: 32px; width: 290px; border-radius: 38px; box-shadow: 0 0 0 7px #0f0e0d, 0 0 0 8px #ffffff33, 0 8px 22px #00000080; }}
-      .share {{ background: radial-gradient(90% 120% at 0 0, #8a5220, transparent 70%), radial-gradient(80% 90% at 0 100%, #7a3a16, transparent 70%), #1c1b19; }}
-      .share .wide {{ left: 560px; top: 92px; width: 980px; }} .share .phone {{ right: 54px; bottom: -78px; width: 262px; }}
-      header {{ position: absolute; left: 64px; top: 0; height: 100%; width: 480px; display: flex; flex-direction: column; justify-content: center; gap: 22px; color: #f6f1ea; }}
-      header b {{ font-weight: 500; font-size: 26px; letter-spacing: .16em; }} h1 {{ font-weight: 500; font-size: 56px; line-height: 1.08; letter-spacing: -.03em; }}
-      header p {{ font-size: 26px; color: #f6f1eab8; }}
-    </style><body class="{'share' if words else ''}">{said}<img class="wide" src="{data(wide)}"><img class="phone" src="{data(phone)}"></body>"""
+      * {{ margin: 0; box-sizing: border-box; }} img {{ display: block; }}
+      body {{ width: {size[0]}px; height: {size[1]}px; overflow: hidden; position: relative; font-family: G; }}
+      {style}
+    </style><body>{body}</body>"""
+    tab = await chrome.tab()
+    tab.element = ""
     try:
         await tab.size(*size, False)
         await tab.send("Emulation.setDefaultBackgroundColorOverride", color={"r": 0, "g": 0, "b": 0, "a": 0})
         await tab.js(f"document.documentElement.innerHTML = {json.dumps(page)}, true")
         await tab.js("Promise.all([document.fonts.load('500 20px G'), ...[...document.images].map((i) => i.decode())]).then(() => true)")
         return await shot(tab)
+    finally:
+        await tab.close()
+
+
+# Pictures with devices: one ground, one grid, nothing covers anything, nothing is cut off, one line of words for each.
+CALM = """
+  .field { position: absolute; border-radius: 32px; background: radial-gradient(120% 110% at 0 100%, #4a3018 0, #2a2018 38%, #1d1b18 70%); }
+  .field.sand { background: #e9dcc8; }
+  .at { position: absolute; }
+  .words b { display: block; font-weight: 500; font-size: 28px; letter-spacing: -.015em; color: #f6f1ea; }
+  .words span { display: block; margin-top: 6px; font-size: 21px; color: #f6f1ea99; }
+  .sand .words b { color: #241a10; } .sand .words span { color: #241a10a6; }
+  .tablet, .phone { background: #0b0a0a; box-shadow: 0 0 0 1.5px #5b554d, 0 30px 60px -20px #000000b0; }
+  .tablet { border-radius: 20px; padding: 7px; } .tablet img { border-radius: 14px; width: 100%; }
+  .phone { width: 406px; height: 860px; border-radius: 62px; padding: 8px; transform-origin: 0 0; }
+  .glass { position: relative; width: 390px; height: 844px; border-radius: 54px; overflow: hidden; background: #1b1a18; }
+  .glass img { position: absolute; left: 0; top: 50px; width: 390px; }
+  .bar { position: absolute; inset: 0 0 auto; height: 50px; padding: 6px 30px 0 44px; display: flex; justify-content: space-between;
+    align-items: center; color: #f6f1ea; font-size: 16px; font-weight: 600; }
+  .lens { position: absolute; left: 139px; top: 12px; width: 112px; height: 32px; border-radius: 16px; background: #000; }
+  .grip { position: absolute; left: 128px; bottom: 8px; width: 134px; height: 5px; border-radius: 3px; background: #f6f1eacc; }
+"""
+SIGNS = """<svg viewBox="0 0 66 14" width="66" height="14" fill="#f6f1ea"><rect y="8" width="3" height="5" rx="1"/>
+  <rect x="5" y="6" width="3" height="7" rx="1"/><rect x="10" y="3.5" width="3" height="9.5" rx="1"/><rect x="15" y="1" width="3" height="12" rx="1"/>
+  <path d="M31.5 2.2c2.7 0 5.2 1 7 2.8l-1.4 1.5a8 8 0 0 0-11.2 0L24.5 5c1.8-1.8 4.3-2.8 7-2.8m0 4c1.6 0 3.1.6 4.2 1.7l-1.5 1.5a3.9 3.9 0 0 0-5.4 0L27.3 7.9a6 6 0 0 1 4.2-1.7m0 4 1.7 1.1-1.7 1.9-1.7-1.9z"/>
+  <rect x="43.5" y="1.5" width="19" height="11" rx="3.2" fill="none" stroke="#f6f1ea" stroke-opacity=".5"/><rect x="45" y="3" width="14" height="8" rx="1.9"/>
+  <rect x="63.7" y="5" width="1.5" height="4" rx=".7" opacity=".5"/></svg>"""
+# how high a phone is for its width
+TALL = 860 / 406
+
+
+def tablet(image, width: int) -> str:
+    return f'<div class="tablet" style="width:{width}px"><img src="{data_url(image)}"></div>'
+
+
+def phone(image, width: int, clock: str) -> str:
+    return (
+        f'<div class="phone" style="transform:scale({width / 406})"><div class="glass"><div class="bar">{clock}{SIGNS}</div>'
+        f'<div class="lens"></div><img src="{data_url(image)}"><div class="grip"></div></div></div>'
+    )
+
+
+def words_of(said: tuple[str, str]) -> str:
+    return f'<div class="words"><b>{said[0]}</b><span>{said[1]}</span></div>'
+
+
+async def title_picture(chrome: Chrome, home: Home, wide, guest, clock: str):
+    """Two fields: the whole home for those who live there, and beside it, in another light, what a guest has of it."""
+    width, edge, gap, top = 1600, 56, 24, 168
+
+    def height(w: int) -> int:
+        return round((w - 14) * wide.height / wide.width) + 14
+
+    # both devices are equally high, and the field of the guest has a little more air at the sides
+    large = next(w for w in range(1200, 700, -1) if w + height(w) / TALL + 4 * edge + gap + 60 <= width)
+    small, first = round(height(large) / TALL), large + 2 * edge
+    second = width - gap - first
+    whole = top + height(large) + edge
+    left = (second - small) // 2
+    body = f"""<div class="field" style="left:0;top:0;width:{first}px;height:{whole}px">
+        <div class="at" style="left:{edge}px;top:48px">{words_of(home.words["home"])}</div>
+        <div class="at" style="left:{edge}px;top:{top}px">{tablet(wide, large)}</div></div>
+      <div class="field sand" style="left:{first + gap}px;top:0;width:{second}px;height:{whole}px">
+        <div class="at" style="left:{left}px;top:48px">{words_of(home.words["guest"])}</div>
+        <div class="at" style="left:{left}px;top:{top}px">{phone(guest, small, clock)}</div></div>"""
+    return await compose(chrome, (width, whole), CALM, body)
+
+
+async def code_picture(chrome: Chrome, home: Home, code, guest, clock: str):
+    """How a guest gets in: the code on one phone, their room on the other."""
+    width, small, top = 1200, 330, 80
+    high = round(small * TALL)
+    body = f'<div class="field" style="inset:0"></div>' + "".join(
+        f'<div class="at" style="left:{x}px;top:{top}px">{phone(image, small, clock)}</div>'
+        f'<div class="at" style="left:{x - 40}px;width:{small + 80}px;top:{top + high + 30}px;text-align:center">{words_of(home.words[said])}</div>'
+        for x, image, said in ((190, code, "code"), (680, guest, "scan"))
+    )
+    return await compose(chrome, (width, top + high + 166), CALM, body)
+
+
+async def shared_picture(chrome: Chrome, wide, guest, words: dict):
+    """The one for shared links: the claim, and behind it the large page and the phone of a guest."""
+    style = """
+      body { background: radial-gradient(90% 120% at 0 0, #8a5220, transparent 70%), radial-gradient(80% 90% at 0 100%, #7a3a16, transparent 70%), #1c1b19; }
+      img { position: absolute; }
+      .wide { left: 560px; top: 92px; width: 980px; border-radius: 22px; box-shadow: 0 0 0 1px #ffffff1f, 0 6px 18px #0000004d; }
+      .guest { right: 54px; bottom: -78px; width: 262px; border-radius: 38px; box-shadow: 0 0 0 7px #0f0e0d, 0 0 0 8px #ffffff33, 0 8px 22px #00000080; }
+      header { position: absolute; left: 64px; top: 0; height: 100%; width: 480px; display: flex; flex-direction: column; justify-content: center; gap: 22px; color: #f6f1ea; }
+      header b { font-weight: 500; font-size: 26px; letter-spacing: .16em; } h1 { font-weight: 500; font-size: 56px; line-height: 1.08; letter-spacing: -.03em; }
+      header p { font-size: 26px; color: #f6f1eab8; }"""
+    body = (
+        f"<header><b>TARS</b><h1>{words['claim']}</h1><p>{words['for']}</p></header>"
+        f'<img class="wide" src="{data_url(wide)}"><img class="guest" src="{data_url(guest)}">'
+    )
+    return await compose(chrome, (1280, 640), style, body)
+
+
+async def page_picture(chrome: Chrome, home: Home, size: tuple[int, int], before=None):
+    """The home as it looks in this size, to be put into another picture."""
+    tab = await open_panel(chrome, home, "/tars", size, "tars-app")
+    try:
+        if before:
+            await before(tab)
+        await tab.settle()
+        return (await shot(tab, await around(tab, tab.element))).convert("RGB")
     finally:
         await tab.close()
 
@@ -626,7 +737,8 @@ async def panel_picture(chrome, home, out, name, path, size, element="tars-app",
         await tab.close()
 
 
-async def guest_picture(chrome: Chrome, home: Home, out: Path | None = None, name: str = ""):
+async def guest_picture(chrome: Chrome, home: Home, out: Path | None = None, name: str = "", whole: bool = True):
+    """The page of a guest. `whole` False: only as far as the scenes, so that nothing is cut in the middle."""
     tab = await chrome.tab()
     tab.guest, tab.element = home.guest, ""
     try:
@@ -640,7 +752,11 @@ async def guest_picture(chrome: Chrome, home: Home, out: Path | None = None, nam
         await tab.settle(3)
         if out:
             await take(tab, name, out)
-        return (await shot(tab)).convert("RGB")
+        image = (await shot(tab)).convert("RGB")
+        if not whole:
+            end = await tab.js("window.__all('.scenes')[0].getBoundingClientRect().bottom + 6")
+            image = image.crop((0, 0, image.width, min(image.height, round(end * image.width / PHONE[0]))))
+        return image
     finally:
         await tab.close()
 
@@ -672,20 +788,31 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
             await home.ask("tars/place", page="rooms")
 
             await stage(home)
-            if wanted("hero") or wanted("share"):
-                tab = await open_panel(chrome, home, "/tars", WIDE, "tars-app")
-                try:
-                    wide = await shot(tab, await around(tab, tab.element))
-                finally:
-                    await tab.close()
-                phone = await guest_picture(chrome, home)
-                if wanted("hero"):
-                    save(await together(chrome, wide, phone, (1280, 800)), out, "hero")
-                if wanted("share"):
-                    # GitHub takes it only by hand, in the settings of the project, and only as JPG or PNG
-                    image = await together(chrome, wide, phone, (1280, 640), home.words)
-                    image.convert("RGB").resize((1280, 640)).save(out / "share.jpg", quality=88, optimize=True)
-                    print(f"{out.name}/share.jpg  1280x640")
+            if wanted("hero"):
+                wide = await page_picture(chrome, home, TABLET)
+                # at once: the tablet shows the time as well, and both have to say the same
+                clock = home.clock()
+                guest = await guest_picture(chrome, home, whole=False)
+                save(await title_picture(chrome, home, wide, guest, clock), out, "hero")
+            if wanted("guest-code"):
+
+                async def show_code(tab: Tab) -> None:
+                    await tab.tap("button", "Kim")
+                    # the sheet comes up from below: a tap while it moves would miss
+                    await tab.wait("window.__all('tars-sheet').length > 0")
+                    await tab.settle()
+                    await tab.tap("button", home.words["connect"])
+                    await tab.wait("window.__all('tars-sheet svg path').some((p) => (p.getAttribute('d') ?? '').length > 2000)")
+
+                code = await page_picture(chrome, home, HELD, show_code)
+                guest = await guest_picture(chrome, home, whole=False)
+                save(await code_picture(chrome, home, code, guest, home.clock()), out, "guest-code")
+            if wanted("share"):
+                # GitHub takes it only by hand, in the settings of the project, and only as JPG or PNG
+                wide = await page_picture(chrome, home, WIDE)
+                image = await shared_picture(chrome, wide, await guest_picture(chrome, home), home.words)
+                image.convert("RGB").resize((1280, 640)).save(out / "share.jpg", quality=88, optimize=True)
+                print(f"{out.name}/share.jpg  1280x640")
             if wanted("overview-phone"):
                 await panel_picture(chrome, home, out, "overview-phone", "/tars", (390, 842))
             if wanted("room-phone"):

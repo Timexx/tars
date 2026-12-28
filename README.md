@@ -8,12 +8,16 @@
 </p>
 
 <p align="center">
-  <img src="docs/pictures/hero.webp" width="900" alt="TARS in the evening: the overview of a home with light on in five rooms, and in front of it the phone of a guest with the light of their room">
+  <img src="docs/pictures/hero.webp" width="900" alt="Two views of TARS in the evening. Your home: everything on one page, with light on in five rooms. Guest access: the phone of a guest, with the light of their own room only">
 </p>
 
 <!-- ha-marketplace:exclude-start -->
 <p align="center">
   <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=Timexx&repository=tars&category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open TARS in the Marketplace of your Home Assistant"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Timexx/tars/actions/workflows/checks.yml"><img src="https://github.com/Timexx/tars/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks: whether all tests pass right now"></a>
 </p>
 
 <p align="center">English · <a href="docs/readme.de.md">Deutsch</a></p>
@@ -71,6 +75,10 @@ their room: bright, cosy, for reading, for the night. They choose when it goes o
 
 They see their room and the rooms you add, nothing else. After one to six days it ends by itself. The next time, one
 tap on their name is enough. This is called secure guest access, and [here is what protects it](docs/guests.md).
+
+<p align="center">
+  <img src="docs/pictures/guest-code.webp" width="640" alt="How a guest gets in: you show a code on your phone, your guest scans it and has the light of their room, without an app or an account">
+</p>
 
 ## Air that speaks up
 
@@ -135,6 +143,18 @@ you don't want, and say yes or no.
   never tells it who is at home, who your guests are or what your messages say. If you connect it directly, it asks you
   to sign in to Home Assistant. Only do that in an app you trust, as with your sign-in it could do more than TARS allows.
 - Strangers find no guest page. While a guest is connecting there is one page, and it names nobody.
+
+## Tested with every change
+
+Light that stays off is annoying, and guest access has to hold. So every change goes through all of this before it
+reaches you:
+
+- **More than 3,500 unit and integration tests:** light, times, messages, guests, and the nights when the clocks change.
+- **A real Home Assistant with invented homes.** TARS is set up, started, restarted and removed there. Guests come and
+  go, and strangers must find nothing.
+- **A search for private things.** Nothing goes in with a password, a key or the address of a real home.
+
+You can [watch it on GitHub](https://github.com/Timexx/tars/actions) and [run it yourself](dev/README.md).
 
 ## Questions
 

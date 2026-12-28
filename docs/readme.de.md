@@ -8,11 +8,15 @@
 </p>
 
 <p align="center">
-  <img src="pictures/de/hero.webp" width="900" alt="TARS am Abend: die Übersicht einer Wohnung mit Licht in fünf Räumen, davor das Handy eines Gastes mit dem Licht im Gästezimmer">
+  <img src="pictures/de/hero.webp" width="900" alt="Zwei Ansichten von TARS am Abend. Euer Zuhause: alles auf einer Seite, mit Licht in fünf Räumen. Gästezugang: das Handy eines Gastes, nur mit dem Licht im eigenen Zimmer">
 </p>
 
 <p align="center">
   <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=Timexx&repository=tars&category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="TARS im Marketplace von Home Assistant öffnen"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Timexx/tars/actions/workflows/checks.yml"><img src="https://github.com/Timexx/tars/actions/workflows/checks.yml/badge.svg?branch=main" alt="Prüfungen: ob gerade alle Tests bestehen"></a>
 </p>
 
 <p align="center"><a href="../README.md">English</a> · Deutsch</p>
@@ -70,6 +74,10 @@ Licht im Gästezimmer: hell, gemütlich, zum Lesen, für die Nacht. Der Gast bes
 Gäste sehen ihr Zimmer und die Räume, die du dazugibst, sonst nichts. Nach ein bis sechs Tagen endet das von selbst. Beim
 nächsten Mal reicht ein Tipp auf den Namen. Das heißt gesicherter Gästezugang, und
 [hier steht, was ihn schützt](guests.md) (auf Englisch).
+
+<p align="center">
+  <img src="pictures/de/guest-code.webp" width="640" alt="So kommt ein Gast hinein: Ihr zeigt einen Code auf eurem Handy, euer Gast scannt ihn und hat das Licht im eigenen Zimmer, ohne App und ohne Konto">
+</p>
 
 ## Luft, die sich meldet
 
@@ -135,6 +143,21 @@ Wenn du magst, [schlägt deine KI die Einstellungen vor](ai.md) (auf Englisch). 
   meldest du dich dafür bei Home Assistant an. Mach das nur in einer App, der du vertraust, denn mit deiner Anmeldung
   könnte sie mehr tun, als TARS erlaubt.
 - Fremde finden keine Gäste-Seite. Während sich ein Gast verbindet, gibt es eine Seite, und sie nennt keinen Namen.
+
+## Bei jeder Änderung geprüft
+
+Licht, das nicht angeht, nervt, und der Gästezugang muss halten. Deshalb läuft jede Änderung durch all das, bevor sie bei
+euch ankommt:
+
+- **Mehr als 3.500 Unit- und Integrationstests:** Licht, Zeiten, Nachrichten, Gäste und die Nächte, in denen die Uhr
+  umgestellt wird.
+- **Ein echtes Home Assistant mit erfundenen Wohnungen.** Dort wird TARS eingerichtet, gestartet, neu gestartet und
+  entfernt. Gäste kommen und gehen, und Fremde dürfen nichts finden.
+- **Eine Suche nach Privatem.** Nichts kommt hinein, in dem ein Passwort, ein Schlüssel oder die Adresse eines echten
+  Zuhauses steht.
+
+Du kannst [auf GitHub zusehen](https://github.com/Timexx/tars/actions) und
+[alles selbst laufen lassen](../dev/README.md) (auf Englisch).
 
 ## Fragen
 
