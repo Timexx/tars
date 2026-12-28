@@ -4,11 +4,13 @@ import { HOME } from "./texts-home";
 import { MOMENTS } from "./texts-moments";
 import { GUESTS } from "./texts-guests";
 import { SELF } from "./texts-self";
+import { CAMERA } from "./texts-camera";
+import { CAMERA_SETUP } from "./texts-camera-setup";
 
 // Every text of the interface, [English, German]. The pair makes a missing translation a type error.
 // {0}, {1} are filled in by t(). German speaks to one person as "du" and to the household as "ihr".
 const T = {
-  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS, ...GUESTS,
+  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS, ...GUESTS, ...CAMERA, ...CAMERA_SETUP,
   // frame
   "chapter.start": ["Start", "Start"],
   "chapter.home": ["Rooms and devices", "Räume und Geräte"],

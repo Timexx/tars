@@ -28,6 +28,10 @@ mcp==2.3.0
 aiohttp_sse==2.2.0
 anyio==4.16.0
 
+# the libraries of two recorders, to notice when an update changes what TARS asks them for, see docs/cameras.md
+uiprotect==25.8.1
+reolink-aio==0.23.4
+
 # Tests
 pytest>=9,<10
 pytest-asyncio==1.4.0

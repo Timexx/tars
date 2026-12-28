@@ -9,6 +9,7 @@ import {
   mdiFlashOutline, mdiFolderNetworkOutline, mdiViewDashboardOutline, mdiMenu, mdiCursorDefault, mdiAlarm, mdiCoffeeOutline, mdiPlay, mdiSofaOutline, mdiWeatherSunny, mdiWeatherSunsetUp, mdiBedOutline, mdiSwapHorizontal, mdiSmokeDetectorOutline, mdiWeatherPartlyCloudy, mdiPineTree, mdiAccountArrowRightOutline,
   mdiPower, mdiPalette, mdiPalmTree, mdiAirplane, mdiAccountGroupOutline, mdiPartyPopper, mdiPause, mdiBookOpenPageVariantOutline, mdiMovieOpenOutline, mdiTuneVariant, mdiHandBackRightOutline,
   mdiArrowDown, mdiArrowUp, mdiHomeImportOutline, mdiSkipNext, mdiSkipPrevious, mdiStop, mdiAutoFix, mdiImageOutline, mdiImageOffOutline, mdiCallSplit, mdiCheckboxBlankCircleOutline, mdiCheckCircle, mdiQrcode, mdiWifi, mdiCellphone, mdiCalendarOutline, mdiLogoutVariant, mdiWindowOpenVariant, mdiWaterOutline,
+  mdiCctv, mdiCheckAll, mdiDoorOpen, mdiDoorClosed, mdiDownload, mdiVolumeOff, mdiVolumeHigh, mdiHarddisk,
 } from "@mdi/js";
 
 const P = {
@@ -25,6 +26,7 @@ const P = {
   power: mdiPower, palette: mdiPalette, holiday: mdiPalmTree, away: mdiAirplane, guests: mdiAccountGroupOutline, party: mdiPartyPopper, pause: mdiPause,
   read: mdiBookOpenPageVariantOutline, film: mdiMovieOpenOutline, tune: mdiTuneVariant, hand: mdiHandBackRightOutline,
   stop: mdiStop, previousTrack: mdiSkipPrevious, nextTrack: mdiSkipNext, up: mdiArrowUp, down: mdiArrowDown, dock: mdiHomeImportOutline, dinner: mdiSilverwareForkKnife, moment: mdiAutoFix, picture: mdiImageOutline, noPicture: mdiImageOffOutline, split: mdiCallSplit, unpicked: mdiCheckboxBlankCircleOutline, picked: mdiCheckCircle, code: mdiQrcode, wifi: mdiWifi, phone: mdiCellphone, calendar: mdiCalendarOutline, leave: mdiLogoutVariant,
+  camera: mdiCctv, checkAll: mdiCheckAll, doorOpen: mdiDoorOpen, doorClosed: mdiDoorClosed, download: mdiDownload, mute: mdiVolumeOff, sound: mdiVolumeHigh, disk: mdiHarddisk,
 };
 export type IconName = keyof typeof P;
 
