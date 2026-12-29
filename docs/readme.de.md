@@ -34,27 +34,27 @@ Licht bedienen. Dann kommt der nächste Raum.
 Mir ging es so, und meinen Freunden auch. Deshalb habe ich eine fertige Lösung gebaut: TARS installieren, ein paar Fragen
 beantworten, und euer Smart Home läuft.
 
-| | |
-|---|---|
-| **Schnell fertig** | TARS findet eure Räume und Geräte und schlägt den Rest vor. Du änderst, was nicht passt, und startest. |
-| **Automationen sind dabei** | Licht, Wecken, Gäste, Kameras, Luft: Du schaltest ein, was du möchtest, statt es zu bauen. |
-| **Schön und leicht zu verstehen** | Eine Seite mit klaren Worten und großen Knöpfen. Du musst kein Dashboard zusammenstellen. |
-| **Ihr seht, was gerade passiert** | Wo Licht an ist, wer zu Besuch ist und was jemanden braucht. |
-| **Ihr seht, was als Nächstes kommt** | Um 21:30 wird das Licht ruhiger, um 22:45 beginnt die Nacht, um 06:15 weckt dich das Licht. |
+<table>
+  <tr><td><b>Schnell fertig</b></td><td>TARS findet eure Räume und Geräte und schlägt den Rest vor. Du änderst, was nicht passt, und startest.</td></tr>
+  <tr><td><b>Automationen sind dabei</b></td><td>Licht, Wecken, Gäste, Kameras, Luft: Du schaltest ein, was du möchtest, statt es zu bauen.</td></tr>
+  <tr><td><b>Schön und leicht zu verstehen</b></td><td>Eine Seite mit klaren Worten und großen Knöpfen. Du musst kein Dashboard zusammenstellen.</td></tr>
+  <tr><td><b>Ihr seht, was gerade passiert</b></td><td>Wo Licht an ist, wer zu Besuch ist und was jemanden braucht.</td></tr>
+  <tr><td><b>Ihr seht, was als Nächstes kommt</b></td><td>Um 21:30 wird das Licht ruhiger, um 22:45 beginnt die Nacht, um 06:15 weckt dich das Licht.</td></tr>
+</table>
 
 *Alle Bilder zeigen eine erfundene Wohnung.*
 
 ## Das ist schon dabei
 
-| | |
-|---|---|
-| **Besuch über Nacht** | Code scannen, und das Handy hat das Licht des Zimmers. Ohne Konto, ohne App. |
-| **Aufstehen** | Das Licht im Schlafzimmer wird 20 Minuten lang langsam heller, bis es Zeit ist. Morgen ausschlafen? Ein Tipp reicht. |
-| **Hände voll** | Im Flur geht das Licht an, wenn du hereinkommst, und wieder aus, wenn niemand da ist. |
-| **Durch den Tag** | Die Lampen werden im Lauf des Tages wärmer und ruhiger. Niemand muss daran denken. |
-| **Spät noch lesen** | Du hast die Lampe selbst angemacht, also bleibt sie an: eine Stunde, bis zur Nacht oder bis zum Morgen, wie ihr mögt. |
-| **Filmabend** | Ein Tipp, und die Lampen gehen eine Gruppe nach der anderen herunter. |
-| **Ihr seid verreist** | Abends sieht es bewohnt aus, und dein Handy sagt dir, wenn sich etwas bewegt. Mit Kamera zeigt es dir auch, was. |
+<table>
+  <tr><td><b>Besuch über Nacht</b></td><td>Code scannen, und das Handy hat das Licht des Zimmers. Ohne Konto, ohne App.</td></tr>
+  <tr><td><b>Aufstehen</b></td><td>Das Licht im Schlafzimmer wird 20 Minuten lang langsam heller, bis es Zeit ist. Morgen ausschlafen? Ein Tipp reicht.</td></tr>
+  <tr><td><b>Hände voll</b></td><td>Im Flur geht das Licht an, wenn du hereinkommst, und wieder aus, wenn niemand da ist.</td></tr>
+  <tr><td><b>Durch den Tag</b></td><td>Die Lampen werden im Lauf des Tages wärmer und ruhiger. Niemand muss daran denken.</td></tr>
+  <tr><td><b>Spät noch lesen</b></td><td>Du hast die Lampe selbst angemacht, also bleibt sie an: eine Stunde, bis zur Nacht oder bis zum Morgen, wie ihr mögt.</td></tr>
+  <tr><td><b>Filmabend</b></td><td>Ein Tipp, und die Lampen gehen eine Gruppe nach der anderen herunter.</td></tr>
+  <tr><td><b>Ihr seid verreist</b></td><td>Abends sieht es bewohnt aus, und dein Handy sagt dir, wenn sich etwas bewegt. Mit Kamera zeigt es dir auch, was.</td></tr>
+</table>
 
 Nichts davon musst du bauen. Du suchst aus, was du möchtest, und alles lässt sich einzeln ausschalten.
 

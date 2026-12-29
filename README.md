@@ -38,27 +38,27 @@ page where everybody controls the light. Then comes the next room.
 I had this problem, and so did my friends. So I built a ready-made solution: install TARS, answer a few questions, and
 your smart home is running.
 
-| | |
-|---|---|
-| **Quick to set up** | TARS finds your rooms and devices and suggests the rest. You change what doesn't fit, and start. |
-| **Automations included** | Light, waking up, guests, cameras, air: you switch on what you want instead of building it. |
-| **Beautiful and easy to understand** | One page with clear words and large buttons. There is no dashboard to put together. |
-| **You see what is happening** | Where the light is on, who is staying over, and what needs somebody. |
-| **You see what comes next** | At 21:30 the light gets calmer, at 22:45 the night begins, at 06:15 the light wakes you. |
+<table>
+  <tr><td><b>Quick to set up</b></td><td>TARS finds your rooms and devices and suggests the rest. You change what doesn't fit, and start.</td></tr>
+  <tr><td><b>Automations included</b></td><td>Light, waking up, guests, cameras, air: you switch on what you want instead of building it.</td></tr>
+  <tr><td><b>Beautiful and easy to understand</b></td><td>One page with clear words and large buttons. There is no dashboard to put together.</td></tr>
+  <tr><td><b>You see what is happening</b></td><td>Where the light is on, who is staying over, and what needs somebody.</td></tr>
+  <tr><td><b>You see what comes next</b></td><td>At 21:30 the light gets calmer, at 22:45 the night begins, at 06:15 the light wakes you.</td></tr>
+</table>
 
 *All pictures show an invented home.*
 
 ## What comes with it
 
-| | |
-|---|---|
-| **Somebody stays over** | They scan a code, and their phone has the light of their room. No account, no app. |
-| **Getting up** | The light in the bedroom gets brighter for 20 minutes, slowly, until it is time. Sleeping in tomorrow takes one tap. |
-| **Hands full** | The hallway lights up when you come in, and goes dark again when nobody is there. |
-| **Through the day** | Lamps get warmer and calmer as the day goes on. Nobody has to think of it. |
-| **Reading late** | You switched on the lamp yourself, so it stays on: for an hour, until night or until morning, as you prefer. |
-| **Film night** | One tap, and the lamps go down one group after the other. |
-| **You are away** | In the evening your home looks lived in, and your phone tells you if something moves. With a camera it shows you what. |
+<table>
+  <tr><td><b>Somebody stays over</b></td><td>They scan a code, and their phone has the light of their room. No account, no app.</td></tr>
+  <tr><td><b>Getting up</b></td><td>The light in the bedroom gets brighter for 20 minutes, slowly, until it is time. Sleeping in tomorrow takes one tap.</td></tr>
+  <tr><td><b>Hands full</b></td><td>The hallway lights up when you come in, and goes dark again when nobody is there.</td></tr>
+  <tr><td><b>Through the day</b></td><td>Lamps get warmer and calmer as the day goes on. Nobody has to think of it.</td></tr>
+  <tr><td><b>Reading late</b></td><td>You switched on the lamp yourself, so it stays on: for an hour, until night or until morning, as you prefer.</td></tr>
+  <tr><td><b>Film night</b></td><td>One tap, and the lamps go down one group after the other.</td></tr>
+  <tr><td><b>You are away</b></td><td>In the evening your home looks lived in, and your phone tells you if something moves. With a camera it shows you what.</td></tr>
+</table>
 
 You build none of this. You choose what you want, and each of these can be switched off on its own.
 
