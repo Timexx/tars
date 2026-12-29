@@ -73,9 +73,7 @@ What is on, what needs somebody, and what comes next today. A lamp is called lam
 large enough for a thumb. In English and German, on the phone, on a tablet and on a large screen.
 
 <p align="center">
-  <img src="docs/pictures/overview-phone.webp" width="30%" alt="The overview on a phone: a guest, the light in each room, and what comes next today">
-  <img src="docs/pictures/room-phone.webp" width="30%" alt="The living room on a phone: light moments, scenes, lamps and the light of the whole room">
-  <img src="docs/pictures/guest-phone.webp" width="30%" alt="The page of a guest: brightness, four scenes, and when the light goes off">
+  <img src="docs/pictures/phones.webp" width="900" alt="Three phones in the evening. Overview: a guest, the light in each room, and what comes next today. One room: light moments, scenes, lamps and the light of the whole living room. Guest access: brightness and four scenes for their own room only">
 </p>
 
 Everybody who signs in to your Home Assistant can use it. Only administrators can change how it works.
@@ -106,7 +104,7 @@ You don't have to do anything for it.
 | **You are away** | A hut stands in the landscape, and there is light in it whenever there is light at your home. |
 
 <p align="center">
-  <img src="docs/pictures/covers-live.webp" width="760" alt="Rooms get light one after the other, and on the string lights the bulb of each room begins to glow in the same colour. Then all lights go off">
+  <img src="docs/pictures/covers-live.webp" width="900" alt="Rooms get light one after the other, and on the string lights the bulb of each room begins to glow in the same colour. Then all lights go off">
 </p>
 
 An administrator chooses the picture in the settings under **Cover picture**, and everybody at home sees it. If you
@@ -119,7 +117,7 @@ together on a picture of your room and watch it there first. Then it starts with
 room goes on.
 
 <p align="center">
-  <img src="docs/pictures/film.webp" width="760" alt="A light moment plays: the lamps above go down first, then those in the middle, and at the end the strips turn red and blue">
+  <img src="docs/pictures/film.webp" width="900" alt="The page where you put a light moment together, on a tablet. It plays: the lamps above go down first, then those in the middle, and at the end the strips turn red and blue">
 </p>
 
 ## Guests feel at home
@@ -131,7 +129,7 @@ They see their room and the rooms you add, nothing else. After one to six days i
 tap on their name is enough. This is called secure guest access, and [here is what protects it](docs/guests.md).
 
 <p align="center">
-  <img src="docs/pictures/guest-code.webp" width="640" alt="How a guest gets in: you show a code on your phone, your guest scans it and has the light of their room, without an app or an account">
+  <img src="docs/pictures/guest-code.webp" width="900" alt="How a guest gets in: you show a code on your phone, your guest scans it and has the light of their room, without an app or an account">
 </p>
 
 ## Air that speaks up
@@ -140,7 +138,7 @@ TARS tells you when a room has been too damp or too dry for a long time, not aft
 opening a window would help right now, because sometimes the air outside is damper.
 
 <p align="center">
-  <img src="docs/pictures/climate.webp" width="760" alt="The bathroom: temperature, humidity, the last 24 hours, and the advice to open a window for ten minutes">
+  <img src="docs/pictures/climate.webp" width="900" alt="On the tablet the climate of every room, with the advice to open a window in the bathroom. On the phone the bathroom: temperature, humidity, the last 24 hours, and that ten minutes are enough">
 </p>
 
 ## You see what moved
@@ -153,7 +151,7 @@ room is not filmed while they stay. You choose who may see the recordings and ho
 ever need them for the police, TARS puts everything into one file.
 
 <p align="center">
-  <img src="docs/pictures/cameras.webp" width="760" alt="A report of the camera in the hallway: the recording, buttons to tick it off, export or delete it, and the list of all reports">
+  <img src="docs/pictures/cameras.webp" width="900" alt="A report of the camera in the hallway, on the tablet and on the phone: the recording, buttons to tick it off, export or delete it, and the list of all reports">
 </p>
 
 ## What you have stays
@@ -198,7 +196,7 @@ TARS looks around first and suggests rooms, devices and your day. You correct wh
 There is nothing to program. You can stop at any point and go on later, also on another device.
 
 <p align="center">
-  <img src="docs/pictures/setup-rooms.webp" width="760" alt="The setup shows the rooms TARS has found, by floor">
+  <img src="docs/pictures/setup-rooms.webp" width="900" alt="The setup on a tablet shows the rooms TARS has found, by floor">
 </p>
 
 If you like, [your AI can suggest the settings](docs/ai.md). It can only propose: you see every change, leave out what

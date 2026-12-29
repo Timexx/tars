@@ -3,7 +3,7 @@
 
     python3 tools/pictures/shoot.py              all pictures, English into docs/pictures/, German into docs/pictures/de/
     python3 tools/pictures/shoot.py --lang de    only the German ones
-    python3 tools/pictures/shoot.py --only room  only those whose name contains "room"
+    python3 tools/pictures/shoot.py --only room  only those whose name contains "room", several with a comma
     python3 tools/pictures/shoot.py --record     after looking at them: note them for the privacy check
 
 It starts a test Home Assistant of its own (dev/run.py, instance "pictures"), sets TARS up as the tests do, stages an
@@ -65,6 +65,12 @@ WORDS = {
         "home": ("Your home", "Everything on one page"), "guest": ("Guest access", "Only their own room"),
         "code": ("You show the code", "Name the guest, choose the room, done"),
         "scan": ("Your guest scans it", "No app, no account"),
+        "overview": ("Overview", "What is on and what comes next"), "room": ("One room", "Every lamp, every scene"),
+        "air": ("Climate", "Every room at a glance"), "damp": ("Bathroom", "Ten minutes of fresh air are enough"),
+        "report": ("Somebody was in the hallway", "The report, with its video"),
+        "ticked": ("The same on the phone", "Look at it, tick it off"),
+        "found": ("Your rooms are already there", "You only change what doesn't fit"),
+        "evening": ("First above, then below", "Each group of lamps goes down in its own time"),
         "covers": {
             "mountains": ("Mountains", "Freedom"), "sea": ("Sea", "Feeling safe"), "forest": ("Forest", "Cosy"),
             "dunes": ("Dunes", "Wanderlust"), "aurora": ("Northern lights", "Wonder"), "door": ("Open door", "Coming home"),
@@ -83,6 +89,12 @@ WORDS = {
         "home": ("Euer Zuhause", "Alles auf einer Seite"), "guest": ("Gästezugang", "Nur das eigene Zimmer"),
         "code": ("Ihr zeigt den Code", "Gast eintragen, Zimmer wählen, fertig"),
         "scan": ("Euer Gast scannt ihn", "Ohne App, ohne Konto"),
+        "overview": ("Übersicht", "Was an ist und was noch kommt"), "room": ("Ein Raum", "Jede Lampe, jede Szene"),
+        "air": ("Klima", "Jeder Raum auf einen Blick"), "damp": ("Bad", "Zehn Minuten lüften reichen"),
+        "report": ("Im Flur war jemand", "Die Meldung, mit Video"),
+        "ticked": ("Am Handy genauso", "Nachsehen und abhaken"),
+        "found": ("Eure Räume sind schon da", "Ihr ändert nur, was nicht passt"),
+        "evening": ("Erst oben, dann unten", "Jede Gruppe von Lampen geht zu ihrer Zeit herunter"),
         "covers": {
             "mountains": ("Berge", "Freiheit"), "sea": ("Meer", "Geborgenheit"), "forest": ("Wald", "Gemütlich"),
             "dunes": ("Dünen", "Fernweh"), "aurora": ("Nordlicht", "Staunen"), "door": ("Offene Tür", "Heimkommen"),
@@ -99,9 +111,9 @@ IPHONE = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
     "Version/26.0 Mobile/15E148 Safari/604.1"
 )
-WIDE, PHONE, FILM = (1280, 780), (390, 844), (760, 1500)
-# the page on the tablet and on the phones of the pictures that show devices: without the bar at the top of a phone
-TABLET, HELD = (1024, 768), (390, 794)
+WIDE, PHONE, FILM = (1280, 780), (390, 844), (1024, 680)
+# the page on the tablet and on the phones: without the bar at the top of a phone, and a large one, so that no row is cut
+TABLET, HELD = (1024, 768), (430, 876)
 
 
 def free_port() -> int:
@@ -573,49 +585,6 @@ def save(image, out: Path, name: str) -> None:
     print(f"{out.name}/{name}.webp  {sized.width}x{sized.height}  {data.tell() // 1000} kB")
 
 
-async def take(tab: Tab, name: str, out: Path) -> None:
-    await tab.settle()
-    save((await shot(tab, await around(tab, tab.element) if tab.element else None)).convert("RGB"), out, name)
-
-
-async def film(tab: Tab, name: str, out: Path) -> None:
-    """A light moment from its beginning to its end: the picture of the room, and below it the timeline of the editor."""
-    from PIL import Image
-
-    await tab.settle()
-    parts = [await around(tab, "tars-moment-pic"), await around(tab, "tars-moment-line")]
-    top, line = parts
-    whole = {"x": min(top["x"], line["x"]), "y": top["y"], "width": max(top["width"], line["width"])}
-    whole["height"] = line["y"] + line["height"] - top["y"]
-    end = await tab.js("window.__all('tars-moment-pic')[0].length")
-    frames, beat, gap = [], 1000 // FRAMES, 14
-    size = (900, round((top["height"] + gap + line["height"]) * 900 / whole["width"]))
-    for at in range(0, int(end) + beat, beat):
-        await tab.js(f"(async () => {{ const e = window.__all('tars-moment')[0]; e.seek({at}); await e.updateComplete;"
-                     "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()")  # fmt: skip
-        page = (await shot(tab, whole)).convert("RGB")
-        scale = page.width / whole["width"]
-        frame = Image.new("RGB", (page.width, round((top["height"] + gap + line["height"]) * scale)), "#1b1a18")
-        # on this narrow page the fields for the chosen lamps stand in between
-        frame.paste(page.crop((0, 0, page.width, round(top["height"] * scale))), (0, 0))
-        below = page.crop((0, round((line["y"] - top["y"]) * scale), page.width, page.height))
-        frame.paste(below, (0, round((top["height"] + gap) * scale)))
-        frames.append(frame.resize(size, Image.LANCZOS))
-    # a moment to look at the room before it begins and after it has ended
-    times = [1500] + [beat] * (len(frames) - 2) + [3000]
-    for quality in (78, 70, 62, 54):
-        data = io.BytesIO()
-        # every frame whole: soft light shows the edges of patches
-        frames[0].save(data, "WEBP", save_all=True, append_images=frames[1:], duration=times, loop=0, quality=quality,
-                       method=4, kmin=0, kmax=1)  # fmt: skip
-        if data.tell() < LARGEST_FILM:
-            break
-    else:
-        raise RuntimeError(f"{name} stays larger than {LARGEST_FILM} bytes")
-    (out / f"{name}.webp").write_bytes(data.getvalue())
-    print(f"{out.name}/{name}.webp  {size[0]}x{size[1]}  {len(frames)} frames  {data.tell() // 1000} kB")
-
-
 def data_url(image) -> str:
     held = io.BytesIO()
     image.save(held, "PNG")
@@ -643,9 +612,12 @@ async def compose(chrome: Chrome, size: tuple[int, int], style: str, body: str):
         await tab.close()
 
 
-# Pictures with devices: one ground, one grid, nothing covers anything, nothing is cut off, one line of words for each.
+# All pictures of the README belong together. Each is 1600 wide here and 900 there, so that corners, words and distances have
+# the same size in every one of them. One ground, one grid, nothing covers anything, nothing is cut off, one line of words for
+# each. Corners and gaps are clear, so that it looks the same on a light and on a dark page: no shadow leaves its field. A page is always shown on its device, with the words above it. Sand is the light of the guest, and only of the guest.
+WIDTH, EDGE, GAP, WORDS_AT, TOP = 1600, 56, 24, 48, 168
 CALM = """
-  .field { position: absolute; border-radius: 32px; background: radial-gradient(120% 110% at 0 100%, #4a3018 0, #2a2018 38%, #1d1b18 70%); }
+  .field { position: absolute; overflow: hidden; border-radius: 32px; background: radial-gradient(120% 110% at 0 100%, #4a3018 0, #2a2018 38%, #1d1b18 70%); }
   .field.sand { background: #e9dcc8; }
   .at { position: absolute; }
   .words b { display: block; font-weight: 500; font-size: 28px; letter-spacing: -.015em; color: #f6f1ea; }
@@ -655,7 +627,7 @@ CALM = """
   .tablet { border-radius: 20px; padding: 7px; } .tablet img { border-radius: 14px; width: 100%; }
   .phone { width: 406px; height: 860px; border-radius: 62px; padding: 8px; transform-origin: 0 0; }
   .glass { position: relative; width: 390px; height: 844px; border-radius: 54px; overflow: hidden; background: #1b1a18; }
-  .glass img { position: absolute; left: 0; top: 50px; width: 390px; }
+  .glass img { position: absolute; left: 0; top: 50px; width: 390px; } .glass img.above { top: 0; height: 51px; }
   .bar { position: absolute; inset: 0 0 auto; height: 50px; padding: 6px 30px 0 44px; display: flex; justify-content: space-between;
     align-items: center; color: #f6f1ea; font-size: 16px; font-weight: 600; }
   .lens { position: absolute; left: 139px; top: 12px; width: 112px; height: 32px; border-radius: 16px; background: #000; }
@@ -675,9 +647,13 @@ def tablet(image, width: int) -> str:
 
 
 def phone(image, width: int, clock: str) -> str:
+    from PIL import Image
+
+    # behind the clock the light of the page goes on, or there would be an edge. So few pixels, that no grain becomes a stripe
+    above = image.crop((0, 0, image.width, 8)).resize((26, 1), Image.BOX)
     return (
-        f'<div class="phone" style="transform:scale({width / 406})"><div class="glass"><div class="bar">{clock}{SIGNS}</div>'
-        f'<div class="lens"></div><img src="{data_url(image)}"><div class="grip"></div></div></div>'
+        f'<div class="phone" style="transform:scale({width / 406})"><div class="glass"><img class="above" src="{data_url(above)}">'
+        f'<div class="bar">{clock}{SIGNS}</div><div class="lens"></div><img src="{data_url(image)}"><div class="grip"></div></div></div>'
     )
 
 
@@ -685,38 +661,139 @@ def words_of(said: tuple[str, str]) -> str:
     return f'<div class="words"><b>{said[0]}</b><span>{said[1]}</span></div>'
 
 
+def tall(image, width: int) -> int:
+    """How high a tablet of this width is with this page on it."""
+    return round((width - 14) * image.height / image.width) + 14
+
+
+def standing(left: int, said: tuple[str, str], device: str) -> str:
+    """A device, and its words above it."""
+    return (
+        f'<div class="at" style="left:{left}px;top:{WORDS_AT}px">{words_of(said)}</div>'
+        f'<div class="at" style="left:{left}px;top:{TOP}px">{device}</div>'
+    )
+
+
+def field(left: int, width: int, height: int, inside: str, light: str = "") -> str:
+    return f'<div class="field {light}" style="left:{left}px;top:0;width:{width}px;height:{height}px">{inside}</div>'
+
+
 async def title_picture(chrome: Chrome, home: Home, wide, guest, clock: str):
     """Two fields: the whole home for those who live there, and beside it, in another light, what a guest has of it."""
-    width, edge, gap, top = 1600, 56, 24, 168
-
-    def height(w: int) -> int:
-        return round((w - 14) * wide.height / wide.width) + 14
-
     # both devices are equally high, and the field of the guest has a little more air at the sides
-    large = next(w for w in range(1200, 700, -1) if w + height(w) / TALL + 4 * edge + gap + 60 <= width)
-    small, first = round(height(large) / TALL), large + 2 * edge
-    second = width - gap - first
-    whole = top + height(large) + edge
-    left = (second - small) // 2
-    body = f"""<div class="field" style="left:0;top:0;width:{first}px;height:{whole}px">
-        <div class="at" style="left:{edge}px;top:48px">{words_of(home.words["home"])}</div>
-        <div class="at" style="left:{edge}px;top:{top}px">{tablet(wide, large)}</div></div>
-      <div class="field sand" style="left:{first + gap}px;top:0;width:{second}px;height:{whole}px">
-        <div class="at" style="left:{left}px;top:48px">{words_of(home.words["guest"])}</div>
-        <div class="at" style="left:{left}px;top:{top}px">{phone(guest, small, clock)}</div></div>"""
-    return await compose(chrome, (width, whole), CALM, body)
+    large = next(w for w in range(1200, 700, -1) if w + tall(wide, w) / TALL + 4 * EDGE + GAP + 60 <= WIDTH)
+    small, first = round(tall(wide, large) / TALL), large + 2 * EDGE
+    second = WIDTH - GAP - first
+    whole = TOP + tall(wide, large) + EDGE
+    body = field(0, first, whole, standing(EDGE, home.words["home"], tablet(wide, large))) + field(
+        first + GAP, second, whole, standing((second - small) // 2, home.words["guest"], phone(guest, small, clock)), "sand"
+    )
+    return await compose(chrome, (WIDTH, whole), CALM, body)
+
+
+async def phones_picture(chrome: Chrome, home: Home, overview, room, guest, clock: str):
+    """Three phones: two of those who live there, and in their own light the one of a guest."""
+    small = (WIDTH - GAP - 5 * EDGE) // 3
+    first, second, whole = 2 * small + 3 * EDGE, small + 2 * EDGE, TOP + round(small * TALL) + EDGE
+    body = field(
+        0, first, whole,
+        standing(EDGE, home.words["overview"], phone(overview, small, clock))
+        + standing(2 * EDGE + small, home.words["room"], phone(room, small, clock)),
+    ) + field(first + GAP, second, whole, standing(EDGE, home.words["guest"], phone(guest, small, clock)), "sand")  # fmt: skip
+    return await compose(chrome, (WIDTH, whole), CALM, body)
 
 
 async def code_picture(chrome: Chrome, home: Home, code, guest, clock: str):
-    """How a guest gets in: the code on one phone, their room on the other."""
-    width, small, top = 1200, 330, 80
-    high = round(small * TALL)
-    body = '<div class="field" style="inset:0"></div>' + "".join(
-        f'<div class="at" style="left:{x}px;top:{top}px">{phone(image, small, clock)}</div>'
-        f'<div class="at" style="left:{x - 40}px;width:{small + 80}px;top:{top + high + 30}px;text-align:center">{words_of(home.words[said])}</div>'
-        for x, image, said in ((190, code, "code"), (680, guest, "scan"))
+    """How a guest gets in: the code on one phone, and in the light of the guest their room on the other."""
+    small, half = 360, (WIDTH - GAP) // 2
+    left, whole = (half - small) // 2, TOP + round(small * TALL) + EDGE
+    body = field(0, half, whole, standing(left, home.words["code"], phone(code, small, clock))) + field(
+        half + GAP, half, whole, standing(left, home.words["scan"], phone(guest, small, clock)), "sand"
     )
-    return await compose(chrome, (width, top + high + 166), CALM, body)
+    return await compose(chrome, (WIDTH, whole), CALM, body)
+
+
+async def tablet_picture(chrome: Chrome, said: tuple[str, str], page):
+    """One page on a tablet."""
+    large = WIDTH - 2 * EDGE
+    whole = TOP + tall(page, large) + EDGE
+    return await compose(chrome, (WIDTH, whole), CALM, field(0, WIDTH, whole, standing(EDGE, said, tablet(page, large))))
+
+
+async def pair_picture(chrome: Chrome, wide, said: tuple[str, str], held, beside: tuple[str, str], clock: str):
+    """A page on a tablet, and one of it on a phone that is equally high."""
+    large = next(w for w in range(1300, 700, -1) if w + tall(wide, w) / TALL + 3 * EDGE <= WIDTH)
+    small, whole = round(tall(wide, large) / TALL), TOP + tall(wide, large) + EDGE
+    body = standing(EDGE, said, tablet(wide, large)) + standing(WIDTH - EDGE - small, beside, phone(held, small, clock))
+    return await compose(chrome, (WIDTH, whole), CALM, field(0, WIDTH, whole, body))
+
+
+class Film:
+    """A picture that moves: the tablet stays, and only the page on it changes."""
+
+    WIDE = 1280
+
+    def __init__(self, ground, page: tuple[int, int]) -> None:
+        from PIL import Image, ImageDraw
+
+        self.inner = (WIDTH - 2 * EDGE - 14, round((WIDTH - 2 * EDGE - 14) * page[1] / page[0]))
+        self.ground = ground.resize((WIDTH, ground.height * WIDTH // ground.width), Image.LANCZOS)
+        mask = Image.new("L", (self.inner[0] * 4, self.inner[1] * 4), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, mask.width - 1, mask.height - 1), 14 * 4, fill=255)
+        self.mask = mask.resize(self.inner, Image.LANCZOS)
+        self.frames: list = []
+
+    @classmethod
+    async def on(cls, chrome: Chrome, said: tuple[str, str], page: tuple[int, int]) -> Film:
+        from PIL import Image
+
+        return cls(await tablet_picture(chrome, said, Image.new("RGB", page, "#1b1a18")), page)
+
+    def add(self, page) -> None:
+        from PIL import Image
+
+        whole = self.ground.copy()
+        whole.paste(page.convert("RGB").resize(self.inner, Image.LANCZOS), (EDGE + 7, TOP + 7), self.mask)
+        self.frames.append(whole.resize((self.WIDE, round(whole.height * self.WIDE / whole.width)), Image.LANCZOS))
+
+    def save(self, out: Path, name: str, times: list[int]) -> None:
+        """`times`: how long each frame stays, in thousandths of a second."""
+        first, *others = self.frames
+        # below 72 one sees patches in soft light, because only what has changed is kept of a frame
+        for quality in (88, 84, 80, 76, 72):
+            data = io.BytesIO()
+            first.save(data, "WEBP", save_all=True, append_images=others, duration=times, loop=0, quality=quality, method=4)
+            if data.tell() < LARGEST_FILM:
+                break
+        else:
+            raise RuntimeError(f"{name} stays larger than {LARGEST_FILM} bytes")
+        (out / f"{name}.webp").write_bytes(data.getvalue())
+        print(f"{out.name}/{name}.webp  {first.width}x{first.height}  {len(times)} frames in {sum(times) / 1000:.1f} s  "
+              f"quality {quality}  {data.tell() // 1000} kB")  # fmt: skip
+
+
+async def moment_film(chrome: Chrome, home: Home, out: Path) -> None:
+    """A light moment from its beginning to its end, on the page where people put it together."""
+    film = await Film.on(chrome, home.words["evening"], FILM)
+    tab = await open_panel(chrome, home, "/tars-settings", FILM, "tars-panel")
+    try:
+        await tab.wait("window.__all('tars-settings').length > 0")
+        await tab.js(
+            "window.__all('tars-settings')[0].dispatchEvent("
+            "new CustomEvent('show', {detail: {page: 'moments', moment: 'film'}}))"
+        )
+        await tab.wait("window.__all('tars-moment-line').length > 0")
+        await tab.settle()
+        clip = await around(tab, tab.element)
+        end, beat = await tab.js("window.__all('tars-moment-pic')[0].length"), 1000 // FRAMES
+        for at in range(0, int(end) + beat, beat):
+            await tab.js(f"(async () => {{ const e = window.__all('tars-moment')[0]; e.seek({at}); await e.updateComplete;"
+                         "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()")  # fmt: skip
+            film.add(await shot(tab, clip))
+    finally:
+        await tab.close()
+    # a moment to look at the room before it begins and after it has ended
+    film.save(out, "film", [1500] + [beat] * (len(film.frames) - 2) + [3000])
 
 
 async def shared_picture(chrome: Chrome, home: Home, wide, guest, clock: str):
@@ -886,8 +963,6 @@ async def evening_lamps(home: Home) -> None:
 
 async def live_film(chrome: Chrome, home: Home, out: Path) -> None:
     """Room after room gets light, and the picture shows it at once. Filmed as it happens, not put together."""
-    from PIL import Image, ImageDraw
-
     await look(home, "lights")
     await features(home, motion=False, follow=False, evening=False, simulation=False)
     await turn_sky(home, 20, -12)
@@ -896,18 +971,7 @@ async def live_film(chrome: Chrome, home: Home, out: Path) -> None:
     await asyncio.sleep(3)
     await home.call("tars.release")
     await asyncio.sleep(1)
-    width, edge, top = 1200, 48, 146
-    large = width - 2 * edge
-    inner = (large - 14, round((large - 14) * WIDE[1] / WIDE[0]))
-    whole = top + inner[1] + 14 + edge
-    nothing = Image.new("RGB", WIDE, "#1b1a18")
-    body = f"""<div class="field" style="inset:0"></div><div class="at" style="left:{edge}px;top:40px">{words_of(home.words["live"])}</div>
-      <div class="at" style="left:{edge}px;top:{top}px">{tablet(nothing, large)}</div>"""
-    ground = await compose(chrome, (width, whole), CALM, body)
-    ground = ground.resize((width, whole), Image.LANCZOS)
-    mask = Image.new("L", (inner[0] * 4, inner[1] * 4), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, inner[0] * 4 - 1, inner[1] * 4 - 1), 56, fill=255)
-    mask = mask.resize(inner, Image.LANCZOS)
+    film = await Film.on(chrome, home.words["live"], WIDE)
     tab = await open_panel(chrome, home, "/tars", WIDE, "tars-app")
     try:
         await tab.settle(4)
@@ -937,22 +1001,9 @@ async def live_film(chrome: Chrome, home: Home, out: Path) -> None:
         await told
     finally:
         await tab.close()
-    size = (960, round(whole * 960 / width))
-    done = []
     for frame in frames:
-        page = ground.copy()
-        page.paste(frame.convert("RGB").resize(inner, Image.LANCZOS), (edge + 7, top + 7), mask)
-        done.append(page.resize(size, Image.LANCZOS))
-    lasts = [round((b - a) * 1000) for a, b in zip(times, times[1:], strict=False)] + [600]
-    for quality in (80, 72, 64, 56, 48):
-        data = io.BytesIO()
-        done[0].save(data, "WEBP", save_all=True, append_images=done[1:], duration=lasts, loop=0, quality=quality, method=4, kmin=0, kmax=1)
-        if data.tell() < LARGEST_FILM:
-            break
-    else:
-        raise RuntimeError(f"covers-live stays larger than {LARGEST_FILM} bytes")
-    (out / "covers-live.webp").write_bytes(data.getvalue())
-    print(f"{out.name}/covers-live.webp  {size[0]}x{size[1]}  {len(done)} frames in {sum(lasts) / 1000:.1f} s  quality {quality}  {data.tell() // 1000} kB")
+        film.add(frame)
+    film.save(out, "covers-live", [round((b - a) * 1000) for a, b in zip(times, times[1:], strict=False)] + [600])
 
 
 async def somebody_comes(home: Home) -> str:
@@ -984,9 +1035,9 @@ async def somebody_comes(home: Home) -> str:
     raise RuntimeError("no recording came")
 
 
-async def page_picture(chrome: Chrome, home: Home, size: tuple[int, int], before=None):
-    """The home as it looks in this size, to be put into another picture."""
-    tab = await open_panel(chrome, home, "/tars", size, "tars-app")
+async def page_picture(chrome: Chrome, home: Home, size: tuple[int, int], before=None, path: str = "/tars", element: str = "tars-app"):
+    """A page as it looks in this size, to be put into a picture."""
+    tab = await open_panel(chrome, home, path, size, element)
     try:
         if before:
             await before(tab)
@@ -996,18 +1047,8 @@ async def page_picture(chrome: Chrome, home: Home, size: tuple[int, int], before
         await tab.close()
 
 
-async def panel_picture(chrome, home, out, name, path, size, element="tars-app", before=None) -> None:
-    tab = await open_panel(chrome, home, path, size, element)
-    try:
-        if before:
-            await before(tab)
-        await take(tab, name, out)
-    finally:
-        await tab.close()
-
-
-async def guest_picture(chrome: Chrome, home: Home, out: Path | None = None, name: str = "", whole: bool = True):
-    """The page of a guest. `whole` False: only as far as the scenes, so that nothing is cut in the middle."""
+async def guest_picture(chrome: Chrome, home: Home):
+    """The page of a guest, as far as the scenes, so that nothing is cut in the middle."""
     tab = await chrome.tab()
     tab.guest, tab.element = home.guest, ""
     try:
@@ -1019,13 +1060,9 @@ async def guest_picture(chrome: Chrome, home: Home, out: Path | None = None, nam
         await tab.send("Page.navigate", url=f"https://{HOST}/guest")
         await tab.wait("window.__all('tars-guest').length > 0")
         await tab.settle(3)
-        if out:
-            await take(tab, name, out)
         image = (await shot(tab)).convert("RGB")
-        if not whole:
-            end = await tab.js("window.__all('.scenes')[0].getBoundingClientRect().bottom + 6")
-            image = image.crop((0, 0, image.width, min(image.height, round(end * image.width / PHONE[0]))))
-        return image
+        end = await tab.js("window.__all('.scenes')[0].getBoundingClientRect().bottom + 6")
+        return image.crop((0, 0, image.width, min(image.height, round(end * image.width / PHONE[0]))))
     finally:
         await tab.close()
 
@@ -1034,7 +1071,7 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     def wanted(name: str) -> bool:
-        return only in name
+        return any(part in name for part in only.split(","))
 
     began = time.monotonic()
     home = Home(output, lang)
@@ -1050,7 +1087,8 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
                     # first TARS takes a moment to look around
                     await tab.wait("window.__all('.look').length === 0")
 
-                await panel_picture(chrome, home, out, "setup-rooms", "/tars-settings", WIDE, "tars-panel", looked)
+                page = await page_picture(chrome, home, WIDE, looked, "/tars-settings", "tars-panel")
+                save(await tablet_picture(chrome, home.words["found"], page), out, "setup-rooms")
 
             await home.ask("tars/start")
             await home.ask("tars/start_page", on=False)
@@ -1061,7 +1099,7 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
                 wide = await page_picture(chrome, home, TABLET)
                 # at once: the tablet shows the time as well, and both have to say the same
                 clock = home.clock()
-                guest = await guest_picture(chrome, home, whole=False)
+                guest = await guest_picture(chrome, home)
                 save(await title_picture(chrome, home, wide, guest, clock), out, "hero")
             if wanted("guest-code"):
 
@@ -1074,19 +1112,20 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
                     await tab.wait("window.__all('tars-sheet svg path').some((p) => (p.getAttribute('d') ?? '').length > 2000)")
 
                 code = await page_picture(chrome, home, HELD, show_code)
-                guest = await guest_picture(chrome, home, whole=False)
+                guest = await guest_picture(chrome, home)
                 save(await code_picture(chrome, home, code, guest, home.clock()), out, "guest-code")
             if wanted("share"):
                 # GitHub takes it only by hand, in the settings of the project, and only as JPG or PNG
                 wide = await page_picture(chrome, home, TABLET)
                 clock = home.clock()
-                image = await shared_picture(chrome, home, wide, await guest_picture(chrome, home, whole=False), clock)
+                image = await shared_picture(chrome, home, wide, await guest_picture(chrome, home), clock)
                 image.convert("RGB").resize((1280, 640)).save(out / "share.jpg", quality=88, optimize=True)
                 print(f"{out.name}/share.jpg  1280x640")
-            if wanted("overview-phone"):
-                await panel_picture(chrome, home, out, "overview-phone", "/tars", (390, 842))
-            if wanted("room-phone"):
-                await panel_picture(chrome, home, out, "room-phone", "/tars/room/living_room", (390, 842))
+            if wanted("phones"):
+                overview = await page_picture(chrome, home, HELD)
+                room = await page_picture(chrome, home, HELD, path="/tars/room/living_room")
+                guest = await guest_picture(chrome, home)
+                save(await phones_picture(chrome, home, overview, room, guest, home.clock()), out, "phones")
             if wanted("climate"):
 
                 async def open_bathroom(tab: Tab) -> None:
@@ -1094,23 +1133,12 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
                     await tab.wait("window.__all('tars-sheet').length > 0")
                     await asyncio.sleep(1.5)
 
-                await panel_picture(chrome, home, out, "climate", "/tars/climate", (1280, 830), "tars-app", open_bathroom)
+                wide = await page_picture(chrome, home, TABLET, path="/tars/climate")
+                clock = home.clock()
+                held = await page_picture(chrome, home, HELD, open_bathroom, "/tars/climate")
+                save(await pair_picture(chrome, wide, home.words["air"], held, home.words["damp"], clock), out, "climate")
             if wanted("film"):
-                tab = await open_panel(chrome, home, "/tars-settings", WIDE, "tars-panel")
-                try:
-                    await tab.wait("window.__all('tars-settings').length > 0")
-                    await tab.js(
-                        "window.__all('tars-settings')[0].dispatchEvent("
-                        "new CustomEvent('show', {detail: {page: 'moments', moment: 'film'}}))"
-                    )
-                    await tab.wait("window.__all('tars-moment-line').length > 0")
-                    # narrow enough to be read beside a text
-                    await tab.size(*FILM, False)
-                    await film(tab, "film", out)
-                finally:
-                    await tab.close()
-            if wanted("guest-phone"):
-                await guest_picture(chrome, home, out, "guest-phone")
+                await moment_film(chrome, home, out)
             if wanted("covers"):
                 save(await covers_picture(chrome, home), out, "covers")
             if wanted("covers-moments"):
@@ -1132,10 +1160,17 @@ async def shoot(output: Path, out: Path, only: str, lang: str) -> None:
                     await asyncio.sleep(1.5)
                     # how much space there is on this computer is nobody's business
                     await tab.js("window.__all('small').forEach((s) => { if (/GB/.test(s.textContent)) s.textContent = s.textContent.replace(/[\\d.,]+(?=\\sGB)/, '61'); })")
-                    # the dialog alone: it lies over the bar of Home Assistant as well
+
+                async def alone(tab: Tab) -> None:
+                    await in_the_middle(tab)
+                    # on a tablet the dialog lies over the bar of Home Assistant as well
                     tab.element = ".sheet"
 
-                await panel_picture(chrome, home, out, "cameras", f"/tars/camera/{report}", (1100, 560), "tars-app", in_the_middle)
+                path = f"/tars/camera/{report}"
+                wide = await page_picture(chrome, home, TABLET, alone, path)
+                clock = home.clock()
+                held = await page_picture(chrome, home, HELD, in_the_middle, path)
+                save(await pair_picture(chrome, wide, home.words["report"], held, home.words["ticked"], clock), out, "cameras")
     finally:
         home.stop()
     print(f"{lang} done in {time.monotonic() - began:.0f} s")
@@ -1161,7 +1196,7 @@ def note(folder: Path, files: list[Path]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Make the pictures of the README.")
-    parser.add_argument("--only", default="", help="only pictures whose name contains this")
+    parser.add_argument("--only", default="", help="only pictures whose name contains this, or one of these: phones,climate")
     parser.add_argument("--lang", choices=sorted(WORDS), help="only this language, default: both")
     parser.add_argument("--out", type=Path, default=PICTURES, help="default: docs/pictures")
     parser.add_argument("--record", action="store_true", help="note the pictures for the privacy check, after looking")

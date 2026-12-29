@@ -69,9 +69,7 @@ Was ist an, was braucht jemanden, und was kommt heute noch. Eine Lampe heißt La
 jeder Knopf ist groß genug für den Daumen. Auf Deutsch und Englisch, am Handy, am Tablet und am großen Bildschirm.
 
 <p align="center">
-  <img src="pictures/de/overview-phone.webp" width="30%" alt="Die Übersicht am Handy: ein Gast, das Licht in jedem Raum und was heute noch kommt">
-  <img src="pictures/de/room-phone.webp" width="30%" alt="Das Wohnzimmer am Handy: Lichtmomente, Szenen, Lampen und das Licht des ganzen Raums">
-  <img src="pictures/de/guest-phone.webp" width="30%" alt="Die Seite eines Gastes: Helligkeit, vier Szenen und wann das Licht ausgeht">
+  <img src="pictures/de/phones.webp" width="900" alt="Drei Handys am Abend. Übersicht: ein Gast, das Licht in jedem Raum und was heute noch kommt. Ein Raum: Lichtmomente, Szenen, Lampen und das Licht des ganzen Wohnzimmers. Gästezugang: Helligkeit und vier Szenen, nur für das eigene Zimmer">
 </p>
 
 Alle, die sich bei eurem Home Assistant anmelden, können sie benutzen. Ändern, wie TARS arbeitet, können nur Admins.
@@ -102,7 +100,7 @@ müsst ihr nichts tun.
 | **Ihr seid verreist** | In der Landschaft steht eine Hütte, und darin ist Licht, sobald bei euch Licht an ist. |
 
 <p align="center">
-  <img src="pictures/de/covers-live.webp" width="760" alt="Ein Raum nach dem anderen bekommt Licht, und auf der Lichterkette leuchtet jeweils die Birne des Raums in derselben Farbe. Dann gehen alle Lichter aus">
+  <img src="pictures/de/covers-live.webp" width="900" alt="Ein Raum nach dem anderen bekommt Licht, und auf der Lichterkette leuchtet jeweils die Birne des Raums in derselben Farbe. Dann gehen alle Lichter aus">
 </p>
 
 Admins wählen das Bild in den Einstellungen unter **Titelbild**, und alle im Haus sehen es. Mögt ihr es schlicht, bleibt
@@ -115,7 +113,7 @@ auf einem Bild deines Raums zusammen und siehst ihn dir dort zuerst an. Dann sta
 im Raum das Licht angeht.
 
 <p align="center">
-  <img src="pictures/de/film.webp" width="760" alt="Ein Lichtmoment läuft: Erst gehen die Lampen oben herunter, dann die in der Mitte, am Ende werden die Lichtstreifen rot und blau">
+  <img src="pictures/de/film.webp" width="900" alt="Die Seite, auf der du einen Lichtmoment zusammenstellst, auf einem Tablet. Er läuft: Erst gehen die Lampen oben herunter, dann die in der Mitte, am Ende werden die Lichtstreifen rot und blau">
 </p>
 
 ## Gäste fühlen sich zu Hause
@@ -128,7 +126,7 @@ nächsten Mal reicht ein Tipp auf den Namen. Das heißt gesicherter Gästezugang
 [hier steht, was ihn schützt](guests.md) (auf Englisch).
 
 <p align="center">
-  <img src="pictures/de/guest-code.webp" width="640" alt="So kommt ein Gast hinein: Ihr zeigt einen Code auf eurem Handy, euer Gast scannt ihn und hat das Licht im eigenen Zimmer, ohne App und ohne Konto">
+  <img src="pictures/de/guest-code.webp" width="900" alt="So kommt ein Gast hinein: Ihr zeigt einen Code auf eurem Handy, euer Gast scannt ihn und hat das Licht im eigenen Zimmer, ohne App und ohne Konto">
 </p>
 
 ## Luft, die sich meldet
@@ -137,7 +135,7 @@ TARS sagt dir, wenn ein Raum lange zu feucht oder zu trocken ist, nicht nach jed
 hilft, denn manchmal ist die Luft draußen feuchter.
 
 <p align="center">
-  <img src="pictures/de/climate.webp" width="760" alt="Das Bad: Temperatur, Feuchte, die letzten 24 Stunden und der Rat, zehn Minuten zu lüften">
+  <img src="pictures/de/climate.webp" width="900" alt="Auf dem Tablet das Klima in jedem Raum, mit dem Rat, im Bad zu lüften. Auf dem Handy das Bad: Temperatur, Feuchte, die letzten 24 Stunden und dass zehn Minuten reichen">
 </p>
 
 ## Ihr seht, was sich bewegt hat
@@ -150,7 +148,7 @@ Zimmer eines Gastes wird während des Besuchs nicht gefilmt. Ihr wählt, wer die
 bleiben. Und solltet ihr sie einmal für die Polizei brauchen, packt TARS alles in eine Datei.
 
 <p align="center">
-  <img src="pictures/de/cameras.webp" width="760" alt="Eine Meldung der Kamera im Flur: die Aufnahme, Knöpfe zum Abhaken, Exportieren und Löschen, und die Liste aller Meldungen">
+  <img src="pictures/de/cameras.webp" width="900" alt="Eine Meldung der Kamera im Flur, auf dem Tablet und am Handy: die Aufnahme, Knöpfe zum Abhaken, Exportieren und Löschen, und die Liste aller Meldungen">
 </p>
 
 ## Was ihr habt, bleibt
@@ -195,7 +193,7 @@ anderen. Zu programmieren gibt es nichts. Du kannst jederzeit aufhören und spä
 Gerät.
 
 <p align="center">
-  <img src="pictures/de/setup-rooms.webp" width="760" alt="Die Einrichtung zeigt die Räume, die TARS gefunden hat, nach Etagen">
+  <img src="pictures/de/setup-rooms.webp" width="900" alt="Die Einrichtung auf einem Tablet zeigt die Räume, die TARS gefunden hat, nach Etagen">
 </p>
 
 Wenn du magst, [schlägt deine KI die Einstellungen vor](ai.md) (auf Englisch). Sie kann nur vorschlagen: Du siehst jede
