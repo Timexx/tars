@@ -4,7 +4,7 @@
 <p align="center">
   <a href="https://github.com/Timexx/tars/actions/workflows/checks.yml"><img src="https://github.com/Timexx/tars/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks: whether all tests pass right now"></a>
   <a href="https://github.com/Timexx/tars/actions/workflows/validate.yml"><img src="https://github.com/Timexx/tars/actions/workflows/validate.yml/badge.svg?branch=main" alt="Validate: whether Home Assistant accepts TARS as an integration"></a>
-  <a href="https://github.com/Timexx/tars/releases"><img src="https://img.shields.io/badge/Version-1.1.1-c2702d?labelColor=2f363d" alt="Version 1.1.1"></a>
+  <a href="https://github.com/Timexx/tars/releases"><img src="https://img.shields.io/badge/Version-1.2.0-c2702d?labelColor=2f363d" alt="Version 1.2.0"></a>
   <a href="#what-you-need"><img src="https://img.shields.io/badge/Home_Assistant-2026.12.2%2B-18a0d8?labelColor=2f363d&logo=homeassistant&logoColor=white" alt="Needs Home Assistant 2026.12.2 or newer"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Licence-Apache_2.0-6e7781?labelColor=2f363d" alt="Licence: Apache 2.0"></a>
 </p>
