@@ -14,10 +14,12 @@ export function tone(kelvin: number): string {
 interface Dot { level: number; kelvin: number }
 
 export class TarsCurve extends LitElement {
-  static properties = { plan: { attribute: false }, skip: { attribute: false }, curve: { attribute: false }, mode: { type: String }, label: { type: String }, _dots: { state: true }, _wide: { state: true } };
+  static properties = { plan: { attribute: false }, skip: { attribute: false }, curve: { attribute: false }, sunset: { type: Number }, mode: { type: String }, label: { type: String }, _dots: { state: true }, _wide: { state: true } };
   plan!: DayPlan;
   skip: Phase[] = [];
   curve!: Curve;
+  /** the light goes by it as well */
+  sunset?: number;
   mode: Mode = "normal";
   label = "";
   private _dots: Dot[] = [];
@@ -28,10 +30,10 @@ export class TarsCurve extends LitElement {
   connectedCallback() { super.connectedCallback(); this.sizes.observe(this); }
   disconnectedCallback() { super.disconnectedCallback(); cancelAnimationFrame(this.frame); this.sizes.disconnect(); }
   willUpdate(c: PropertyValues) {
-    if (!["plan", "skip", "curve", "mode"].some((k) => c.has(k))) return;
-    const to = Array.from({ length: N + 1 }, (_, i): Dot => lightAt(this.plan, this.skip, this.curve, minuteAt(i / N), this.mode) ?? { level: 0, kelvin: 2000 });
+    if (!["plan", "skip", "curve", "mode", "sunset"].some((k) => c.has(k))) return;
+    const to = Array.from({ length: N + 1 }, (_, i): Dot => lightAt(this.plan, this.skip, this.curve, minuteAt(i / N), this.mode, this.sunset) ?? { level: 0, kelvin: 2000 });
     cancelAnimationFrame(this.frame);
-    if (!this._dots.length || !c.has("mode") || matchMedia("(prefers-reduced-motion: reduce)").matches) { this._dots = to; return; }
+    if (!this._dots.length || !(c.has("mode") || c.has("sunset")) || matchMedia("(prefers-reduced-motion: reduce)").matches) { this._dots = to; return; }
     const from = this._dots, begin = performance.now();
     const step = (t: number) => {
       const k = Math.min(1, (t - begin) / 520), e = 1 - (1 - k) ** 3;

@@ -137,7 +137,7 @@ def test_all_controllers_are_filled(tls):
     async def main():
         async with connected(tls) as (api, _, state):
             hue = [d for d in HOME["devices"] if d.get("via") == "hue"]
-            lamps = [d for d in hue if d["kind"] == "light"]
+            lamps = [d for d in hue if d["kind"] in ("light", "plug")]  # Hue shows a socket as a light
             assert len(api.lights.items) == len(lamps)
             assert len(api.devices.items) == len(hue) + 1
             assert len(api.groups.room.items) == sum(g["source"] == "hue_room" for g in HOME["groups"])

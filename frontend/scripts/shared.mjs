@@ -17,6 +17,9 @@ const skips = [[], ["waking"], ["early", "night"], ["early", "waking", "active",
 for (const plan of plans) for (const skip of skips) for (const mode of ["normal", "holiday", "guests", "party", "away"])
   for (const minute of mode === "away" ? [600] : [180, 200, 212, 233, 262, 281, 333, 397, 405, 424, 471, 530, 547, 566, 720, 1085, 1111, 1139, 1297, 1383, 1431, 1534, 1619])
     cases.push({ plan, skip, mode, minute, light: lightAt(plan, skip, CURVE, minute, mode) ?? null });
+// it gets dark before the evening begins, while it begins, and long after
+for (const plan of plans.slice(0, 2)) for (const sunset of [960, 1095, 1290]) for (const mode of ["normal", "guests", "party"]) for (const minute of [185, 420, 899, 931, 960, 1020, 1085, 1100, 1139, 1261, 1297, 1383])
+  cases.push({ plan, skip: [], mode, minute, sunset, light: lightAt(plan, [], CURVE, minute, mode, sunset) ?? null });
 writeFileSync(new URL("../../tests/shared/curve.json", import.meta.url), `${JSON.stringify({ curve: CURVE }).slice(0, -1)},"cases":[\n${cases.map((c) => JSON.stringify(c)).join(",\n")}\n]}\n`);
 const { inventory } = await vite.ssrLoadModule("/preview/homes.ts");
 for (const [home, lang] of [["house", "en"], ["flat", "de"]]) writeFileSync(new URL(`../../tests/shared/settings${home === "house" ? "" : `_${home}`}.json`, import.meta.url), `${JSON.stringify(suggest(inventory(home, lang), lang), null, 1)}\n`);

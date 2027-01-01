@@ -5,6 +5,7 @@ import type { States } from "../core/live";
 import type { Lang } from "../core/model";
 import type { Say } from "../core/texts";
 import type { Visits } from "../guest/types";
+import type { Engine } from "../extras/engine";
 import type { Listen } from "../ui/live";
 
 /** Everything a part of the page needs. A new one arrives whenever something changed, so parts only draw. */
@@ -19,6 +20,8 @@ export interface Ctx {
   go(path: string, from?: Element): void;
   /** opens the sheet of a device */
   show(device: string): void;
+  /** opens what is different today: when light wakes somebody, or the light of the evening */
+  today(what: "wake" | "evening"): void;
   /** opens the air of a room, or of outside with "" */
   air(room: string): void;
   /** says what just happened, with a way back if there is one */
@@ -35,6 +38,10 @@ export interface Ctx {
   cameras?: Cameras | null;
   /** listens to what Home Assistant sends after a question, for the live picture */
   listen?: Listen;
+  /** what people have built themselves. Missing where they are left out */
+  extras?: Engine;
+  /** who is looking */
+  user?: { name: string; admin: boolean };
   /** opens the dialog with the live picture of this camera */
   look?: (camera: string) => void;
 }

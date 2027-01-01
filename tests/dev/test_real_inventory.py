@@ -120,7 +120,9 @@ def test_the_same_devices_as_the_preview(home):
 def test_every_main_entity_fits_its_kind(home):
     states = home.states()
     for device in home.inventory()["devices"]:
-        assert device["entities"]["main"].startswith(DOMAINS[device["kind"]] + "."), device
+        # Hue shows its sockets as lights
+        domain = "light" if device["kind"] == "plug" and device.get("hue") else DOMAINS[device["kind"]]
+        assert device["entities"]["main"].startswith(domain + "."), device
         assert set(device["entities"].values()) <= states.keys()
 
 
@@ -141,6 +143,8 @@ def test_what_else_a_device_measures(home):
             expected |= {"temperature": f"sensor.{key}_temperature", "humidity": f"sensor.{key}_humidity"}
         if wanted.get("power"):
             expected["power"] = f"sensor.{key}_power"
+        if wanted.get("odd"):
+            expected["lock"] = f"switch.{key}_lock"
         assert extra == expected, key
 
 

@@ -34,6 +34,8 @@ VALID: dict[str, dict[str, Any]] = {
     "tars/moment/try": {"moment": {}, "on": True},
     "tars/moment/back": {},
     "tars/moment/look": {"lamps": ["demo"]},
+    "tars/mode/try": {"mode": {}},
+    "tars/mode/back": {},
     "tars/ai": {"copy": True},
     "tars/ai/open": {},
     "tars/ai/close": {},

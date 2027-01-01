@@ -332,7 +332,7 @@ async def test_before_the_settings_and_without_tars(hass: HomeAssistant, tars: T
     empty = {
         "name": hass.config.location_name, "language": "en", "started": False, "admin": True, "zone": "Europe/Berlin", "unit": "°C", "floors": [],
         "rooms": [], "devices": [], "modes": {}, "day": None, "light": None, "why": {}, "messages": [], "timers": {},
-        "wake": None, "air": {}, "band": None, "outside": None, "away": None, "guard": None, "moments": [], "guests": None, "offer": None, "picture": None,
+        "wake": None, "evening": None, "blinds": {}, "air": {}, "band": None, "outside": None, "away": None, "guard": None, "moments": [], "roomModes": [], "guests": None, "offer": None, "picture": None,
     }  # fmt: skip
     assert home.home_of(tars, hass, admin) == empty
     assert home.home_of(None, hass, admin) == empty
@@ -350,7 +350,7 @@ async def test_set_up_but_not_started(world: World, admin: User) -> None:
 
 SOURCES = "\n".join(
     (REPO / "frontend" / "src" / "core" / f"{name}.ts").read_text(encoding="utf-8")
-    for name in ("home", "model", "tone")
+    for name in ("home", "model", "tone", "extras")
 )
 PLAIN = re.sub(r"/\*.*?\*/|(?<![:\"])//[^\n]*", "", SOURCES, flags=re.S)
 
@@ -410,6 +410,8 @@ class Shape:
                     failures.append(str(failure))
             raise AssertionError(f"{where}: fits none of {kind}: {failures}")
         kind = options[0]
+        if kind == "unknown":
+            return
         if kind.endswith("[]"):
             assert isinstance(value, list), where
             for item in value:
@@ -426,6 +428,14 @@ class Shape:
             assert re.search(r"export type Place = Tone & \{ used\?: number \}", PLAIN), "Place has changed"
             tone = "{ k: number; used?: number }" if "k" in value else "{ h: number; s: number; used?: number }"
             self.object(value, fields(tone[1:-1]), where)
+        elif kind == "Goal":
+            shade = "{ kelvin?: number; rgb?: [number, number, number] }"
+            written = f"export type Goal = {{ off: true }} | ({{ day: number }} | {{ bri: number }}) & {shade};"
+            assert written in PLAIN, "Goal has changed"
+            if value != {"off": True}:
+                level = "day" if "day" in value else "bri"
+                assert len(value.get("rgb", [0, 0, 0])) == 3, where
+                self.object(value, fields(f"{level}: number; kelvin?: number; rgb?: number[]"), where)
         elif found := re.fullmatch(r'Exclude<(\w+), "(\w+)">', kind):
             assert value != found.group(2), f"{where}: {value!r} is left out"
             self.fits(value, found.group(1), where)
@@ -469,8 +479,17 @@ async def test_both_sides_know_the_same_home(busy: World, admin: User) -> None:
     busy.settings["features"]["camera"] = True
     # the one picture that is told where the sun is
     busy.settings["look"] = {"picture": "arc", "animals": True}
+    # a blind with a lock for its switch at the wall, and TARS knows how long it takes
+    shade = busy.registry.device("Shade")
+    blind = busy.registry.entity("cover.shade", shade, device_class="blind", state="open", current_position=100).id
+    busy.registry.entity("switch.shade_lock", shade, name="Child lock", translation_key="child_lock", state="off")
+    busy.settings["devices"][blind] = {"room": busy.settings["rooms"][0]["id"]}
+    busy.tars.memory.async_set("blinds", {blind: [21.5]})
     await busy.tars.store.async_save(busy.settings, busy.tars.store.revision)
     await busy.tars.messages.async_notify("quiet", "12:00.", title="Movement: Hallway", photo=("a report", None))
+    # a room that is left alone while something is on, and a message of an automation
+    busy.tars.hold.keep("test", {busy.settings["rooms"][0]["id"]: ("Television", None)})
+    await busy.tars.messages.async_notify("quiet", "Bins", url="/tars", own=[{"id": "out", "title": "Is outside"}])
     shape.fits(busy.of(admin), "Home", "Home")
     # every field, also every one that may be missing, is there at least once
     assert shape.declared - shape.seen == set()

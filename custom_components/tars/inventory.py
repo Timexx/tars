@@ -31,6 +31,12 @@ UNREGISTERED = (
 NOT_DEVICES = frozenset({"group", "mobile_app", DOMAIN})
 
 COLOR_MODES = frozenset({"hs", "xy", "rgb", "rgbw", "rgbww"})
+# what switches off the buttons of a device, such as those of a blind at the wall
+LOCKS = re.compile(
+    r"(?:child|button|key|keypad|local|wall|switch)[ _-]?lock|kindersicherung|tasten-?sperre|bedien-?sperre", re.IGNORECASE
+)
+# what makers call a socket
+SOCKET = re.compile(r"\b(?:plug|outlet|socket)\b|^LOM\d", re.IGNORECASE)
 COVERS = frozenset({None, "blind", "shutter", "curtain", "shade", "awning", "window"})
 BINARY_KINDS = {
     "motion": "motion",
@@ -180,6 +186,14 @@ class Item:
             modes = self.entry.capabilities.get("supported_color_modes")
         return set(modes or ())
 
+    @property
+    def effects(self) -> set[str]:
+        """What a lamp can do by itself, such as burn like a candle."""
+        effects = self.attributes.get("effect_list")
+        if not effects and self.entry and self.entry.capabilities:
+            effects = self.entry.capabilities.get("effect_list")
+        return set(effects or ())
+
 
 class Reader:
     """One look at the home."""
@@ -287,12 +301,21 @@ class Reader:
                     roles.setdefault(device_class, item.entity_id)
             elif item.domain == "binary_sensor" and BINARY_KINDS.get(device_class) == "presence" and not item.category:
                 roles.setdefault("occupancy", item.entity_id)
+            elif main.domain == "cover" and item.domain == "switch" and self.is_lock(item):
+                roles.setdefault("lock", item.entity_id)
         if len(power) > 1:  # several channels: only the one that carries the name of this one
             start = self.name_of(main).casefold()
             power = [item for item in power if self.name_of(item).casefold().startswith(start)]
         if len(power) == 1:
             roles["power"] = power[0].entity_id
         return roles
+
+    def is_lock(self, item: Item) -> bool:
+        """Whether this switch locks the buttons. Every language calls it something else, the integration does not."""
+        entry = item.entry
+        return entry is not None and any(
+            name and LOCKS.search(name) for name in (entry.translation_key, entry.unique_id, entry.original_name)
+        )
 
     def sensor_name(self, item: Item, same_kind: int) -> str:
         """Sensors are named after their device, unless that could not tell them apart."""
@@ -364,8 +387,13 @@ class Reader:
                 can = "dim"
             else:
                 can = None
+            # Hue shows its sockets as lights that are only on or off
+            if can is None and item.platform == "hue" and self.is_socket(item):
+                self.add(item, "plug", hue=True)
+                continue
             colours = strip if can == "gradient" else None
-            self.add(item, "light", can=can, hue=item.platform == "hue", segments=colours)
+            candle = "candle" in item.effects
+            self.add(item, "light", can=can, hue=item.platform == "hue", segments=colours, candle=candle)
         return groups
 
     def groups(self, groups: dict[str, tuple[Item, list[str]]]) -> list[dict[str, Any]]:
@@ -446,6 +474,11 @@ class Reader:
                     continue
             power = any(other.domain == "sensor" and other.device_class == "power" for other in siblings)
             self.add(item, "plug", hue=item.platform == "hue", power=power)
+
+    def is_socket(self, item: Item) -> bool:
+        """What the maker calls the device: "Hue smart plug", "On/Off plug"."""
+        device = self.device(item)
+        return bool(device and SOCKET.search(f"{device.model or ''} {device.model_id or ''}"))
 
     def is_relay_name(self, item: Item) -> bool:
         """The main feature of a device has no name of its own, further relays are numbered."""

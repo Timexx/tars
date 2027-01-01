@@ -36,6 +36,7 @@ TEXTS: Final[dict[str, tuple[str, str]]] = {
     "held": ("By hand: {rooms}", "Von Hand: {rooms}"),
     "held_together": ("By hand: {rooms}, until {time}", "Von Hand: {rooms}, bis {time}"),
     "held_room": ("{room} until {time}", "{room} bis {time}"),
+    "kept": ("{rooms}: left alone because of {name}", "{rooms}: Pause wegen {name}"),
     "away": ("Away", "Verreist"),
     "holiday": ("Holiday at home", "Urlaub zu Hause"),
     "guests": ("Guests", "Besuch"),
@@ -69,6 +70,10 @@ class StatusLayer(Layer):
         self._lamps: dict[str, str] = {}
         self._gone: dict[str, datetime] = {}
         self._timer: CALLBACK_TYPE | None = None
+        # set by features/modes.py: what is on in single rooms
+        self.room_modes: Callable[[], list[str]] = list
+        # set by extras/shelf.py: sentences of extras, those that are urgent or the others
+        self.extras: Callable[[bool], list[str]] = silent
 
     async def async_start(self) -> None:
         self._running = True
@@ -142,7 +147,7 @@ class StatusLayer(Layer):
         return {"kind": answer[1], "items": answer[2]} if answer else {}
 
     def _answer(self) -> tuple[str, str, list[str]] | None:
-        """The sentence, its kind and what is behind it: the first of the six that applies."""
+        """The sentence, its kind and what is behind it: the first that applies."""
         if (settings := self.store.settings) is None:
             return None
         language = 1 if settings["language"] == "de" else 0
@@ -176,6 +181,8 @@ class StatusLayer(Layer):
             return answer("device", text("unreachable", names=", ".join(gone)), gone)
         if urgent := messages_of("urgent"):
             return urgent
+        if own := self.extras(True):
+            return answer("extra", ", ".join(own), own)
 
         mode = self.mode.state
         # away ignores a hold, so it would be wrong to say that somebody's hand is in charge
@@ -186,11 +193,16 @@ class StatusLayer(Layer):
                 return answer("hold", text("held_together", rooms=rooms, time=held[0][1]), each)
             return answer("hold", text("held", rooms=", ".join(each)), each)
 
+        if mode != "away" and (kept := self._kept(settings)):
+            each = [text("kept", rooms=", ".join(rooms), name=name) for name, rooms in kept.items()]
+            return answer("hold", ", ".join(each), each)
+
         modes = [mode] if mode in ("away", "holiday") else []
         modes += [name for name in ("guests", "party") if self.mode.is_on(name)]
-        if modes:
-            words = [text(name) for name in modes]
+        if words := [*(text(name) for name in modes), *(() if mode == "away" else self.room_modes())]:
             return answer("mode", ", ".join(words), words)
+        if own := self.extras(False):
+            return answer("extra", ", ".join(own), own)
 
         on = [
             self._name(settings, lamp, entity_id)
@@ -230,6 +242,15 @@ class StatusLayer(Layer):
             if (until := holds.get(room["id"])) and until > now
         ]
 
+    def _kept(self, settings: Settings) -> dict[str, list[str]]:
+        """What holds rooms for as long as it is on, and which ones."""
+        kept = self.hold.kept
+        found: dict[str, list[str]] = {}
+        for room in settings["rooms"]:
+            if room["id"] in kept:
+                found.setdefault(kept[room["id"]][0], []).append(room["name"])
+        return found
+
     def _name(self, settings: Settings, device: str, entity_id: str) -> str:
         """What people call it: the name in TARS, else the one in Home Assistant."""
         if name := settings["devices"].get(device, {}).get("name"):
@@ -238,6 +259,10 @@ class StatusLayer(Layer):
             return state.name
         entry = er.async_get(self.hass).async_get(entity_id)
         return (entry and (entry.name or entry.original_name)) or entity_id
+
+
+def silent(urgent: bool) -> list[str]:
+    return []
 
 
 def _cut(sentence: str, longest: int) -> str:

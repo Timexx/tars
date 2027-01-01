@@ -154,6 +154,22 @@ ever need them for the police, TARS puts everything into one file.
   <img src="docs/pictures/cameras.webp" width="900" alt="A report of the camera in the hallway, on the tablet and on the phone: the recording, buttons to tick it off, export or delete it, and the list of all reports">
 </p>
 
+## Something only your home has
+
+The bins go out tonight, and the palm in the living room needs water. TARS can't know everything that matters to you. So
+you can add parts of your own: a card, a window with more behind it, an entry under "Coming up". They are called
+**extras**, and you find them in the settings.
+
+| You wonder | With extras |
+|---|---|
+| **Do I have to be able to program?** | No, your AI can build it. TARS has a text for it that you only add your wish to. If you would rather do it yourself, there is a template. |
+| **Does an update take it away?** | No. An extra lies in a folder of its own, and no update of TARS touches it. |
+| **What can it do?** | Everything you can. It knows your rooms and devices, switches lights and sends messages. So only switch on what you know. |
+| **Where do I see it?** | Where you want it. You drag it above or below your rooms. |
+| **And if it has a mistake?** | Then only this extra takes a break. A tap shows you what went wrong. |
+
+[This is how to build one](docs/extras.md). An integration you have made yourself can bring its own page along, too.
+
 ## What you have stays
 
 Your home works already, and you put time into it. So:
@@ -270,8 +286,8 @@ fix.
 - **Something is odd, or missing?** [Write it down here](https://github.com/Timexx/tars/issues/new/choose). Under <b>TARS
   settings</b>, <b>Help</b> there is a report to paste, [without names, addresses or times](docs/report.md).
 - **You found a security hole?** [Tell us privately](SECURITY.md).
-- **You like to build?** [Your own automations can use what TARS knows](docs/build.md), and there is
-  [an invented home to try things in](dev/README.md).
+- **You like to build?** [Make an extra](docs/extras.md), or let [your own automations use what TARS knows](docs/build.md).
+  There is [an invented home to try things in](dev/README.md).
 - **TARS makes your evenings nicer?** A star helps others to find it.
 
 TARS is made in spare time, so an answer may take a few days. It was built with the help of AI, and a person decides

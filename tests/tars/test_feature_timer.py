@@ -57,6 +57,16 @@ async def test_at_the_end_the_device_goes_off(flat: House, clock, name: str) -> 
     assert turned_off(flat) == [name] and flat.messages() == []
 
 
+async def test_a_socket_of_hue_goes_off_as_any_other(flat: House, clock) -> None:
+    """Hue shows it as a light. It is no lamp once somebody has said so, and then light leaves it alone."""
+    flat.lamp("printer", "study", can="on", state="on", lamp=False)
+    flat.lamp("bulb", "study", can="on", state="on")
+    await begin(flat, "printer", "bulb")
+    assert put(flat, "printer", 30) and not put(flat, "bulb", 30)
+    await clock.to(in_minutes(30))
+    assert turned_off(flat) == ["printer"] and flat.on("bulb")
+
+
 async def test_a_new_time_replaces_the_old_one_and_none_cancels(flat: House, clock) -> None:
     await begin(flat)
     put(flat, "heater", 30)

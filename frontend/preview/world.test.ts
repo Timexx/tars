@@ -31,9 +31,11 @@ function consistent(w: World) {
     if (e.state === "unavailable") { expect([at.color_mode, at.brightness], id).toEqual([undefined, undefined]); continue; }
     expect(["on", "off"], id).toContain(e.state);
     if (e.state === "off") {
-      expect([at.color_mode, at.brightness, at.hs_color ?? null, at.color_temp_kelvin ?? null, at.effect ?? null], id).toEqual([null, null, null, null, null]);
+      expect([at.color_mode, at.brightness ?? null, at.hs_color ?? null, at.color_temp_kelvin ?? null, at.effect ?? null], id).toEqual([null, null, null, null, null]);
     } else {
       expect(modes, id).toContain(at.color_mode);
+      // a socket of Hue is only on or off
+      if (modes.includes("onoff")) { expect([modes, at.brightness ?? null], id).toEqual([["onoff"], null]); continue; }
       expect(Number.isInteger(at.brightness) && at.brightness >= 1 && at.brightness <= 255, `${id} ${at.brightness}`).toBe(true);
       if (at.color_mode === "color_temp") expect(at.color_temp_kelvin >= at.min_color_temp_kelvin && at.color_temp_kelvin <= at.max_color_temp_kelvin, `${id} ${at.color_temp_kelvin}`).toBe(true);
       else expect(at.color_temp_kelvin ?? null, id).toBe(null);
@@ -192,6 +194,20 @@ describe("what can be done", () => {
     await vi.advanceTimersByTimeAsync(6000);
     expect(blind()).toEqual(["open", 100, false]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+  it("has a blind that says wrong things about its way, and a server that knows better", async () => {
+    const w = new World("house", "en"), id = "cover.living_blind", says = () => [state(w, id), a(w, id).current_position];
+    expect(w.home.devices.find((x) => x.id === "living_blind")!.entities.lock).toBe("switch.living_blind_lock");
+    await call(w, "cover.close_cover", {}, id);
+    expect([says(), w.home.blinds.living_blind]).toEqual([["closing", 0], { from: 30, to: 100, seconds: 20, passed: 0 }]);
+    await vi.advanceTimersByTimeAsync(7000);
+    await call(w, "cover.stop_cover", {}, id);
+    expect(w.home.blinds.living_blind.stopped).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(says()[1]).toBeGreaterThan(30);
+    expect(w.home.blinds).toEqual({});
+    await call(w, "switch.turn_on", {}, "switch.living_blind_lock");
+    expect(state(w, "switch.living_blind_lock")).toBe("on");
   });
   it("runs the air conditioner, the television and the robot", async () => {
     const w = new World("house", "en"), ac = "climate.living_climate", tv = "media_player.living_tv", robot = "vacuum.vacuum";

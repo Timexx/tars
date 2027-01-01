@@ -66,11 +66,13 @@ class House:
         settings["house"]["modes"] = dict.fromkeys(settings["house"]["modes"], True)
         settings["house"]["freeDays"] = [5, 6]
         settings["house"]["skip"] = {"work": [], "free": []}
+        settings["house"]["dusk"] = False
         settings["house"]["plan"] = {
             kind: {"early": 330, "waking": 390, "active": 420, "day": 510, "evening": 1080, "winddown": 1290, "night": 1380}
             for kind in ("work", "free")
         }  # fmt: skip
         settings["others"] = {}
+        settings["roomModes"] = []
         settings["options"] = {
             "motion": {"rooms": [], "minutes": 5, "without": [], "dark": []},
             "evening": {"on": [], "off": [], "when": "dark"},
@@ -104,8 +106,12 @@ class House:
         self.settings["devices"][entry.id] = {**({"room": room} if room else {}), **placed}
         return entry.id
 
-    def lamp(self, name: str, room: str | None, can: str = "color", state: str = "off", **placed: Any) -> str:
-        return self._add("light", name, room, state, {"supported_color_modes": MODES[can]}, **placed)
+    def lamp(
+        self, name: str, room: str | None, can: str = "color", state: str = "off", effects: bool = False, **placed: Any
+    ) -> str:
+        """`effects`: it can burn like a candle, as Hue lamps do."""
+        more = {"effect_list": ["off", "candle"], "effect": None} if effects else {}
+        return self._add("light", name, room, state, {"supported_color_modes": MODES[can]} | more, **placed)
 
     def socket(self, name: str, room: str | None, state: str = "off", **placed: Any) -> str:
         return self._add("switch", name, room, state, {"device_class": "outlet"}, **placed)
@@ -161,7 +167,8 @@ class House:
         old = self.hass.states.get(self._entities[name])
         kept = {} if state in ("off", "unavailable") else dict(old.attributes) if old else {}
         if old and state in ("off", "unavailable"):
-            fixed = ("friendly_name", "supported_color_modes", "device_class", "entity_id", "unit_of_measurement")
+            fixed = ("friendly_name", "supported_color_modes", "effect_list", "device_class", "entity_id")
+            fixed += ("unit_of_measurement",)
             kept = {key: value for key, value in old.attributes.items() if key in fixed}
         self.hass.states.async_set(self._entities[name], state, kept | attributes, context=by or Context())
 
@@ -257,6 +264,15 @@ class House:
                     "color_temp_kelvin": None,
                     "hs_color": color_RGB_to_hs(*values["rgb_color"]),
                 }
+            if "effect_list" in state.attributes:
+                # measured on a Hue lamp: an effect begins with values of its own, and a colour ends it
+                effect = state.attributes.get("effect") or "off"
+                if "color_temp_kelvin" in values or "rgb_color" in values:
+                    effect = "off"
+                if "effect" in values:
+                    effect = values["effect"]
+                    shown |= {"brightness": 84, "color_temp_kelvin": 2336, "color_mode": "color_temp"}
+                shown["effect"] = effect
             self._put(name, "on", call.context, shown)
         if self.broken & set(names):
             raise HomeAssistantError("cannot be reached")

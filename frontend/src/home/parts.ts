@@ -111,6 +111,8 @@ export const tiles = css`
 `;
 /** Cards beside each other start at the same height and are equally high. A single one left over fills its row. */
 export const grid = css`
+  /* extras that have nothing to say right now */
+  .extras:not(:has(> tars-extra:not([empty]))) { display: none; }
   .wrap { container-type: inline-size; }
   .grid { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; }
   .top2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; } h2.lab, h3.lab, .top2 .lab { margin: 0; }

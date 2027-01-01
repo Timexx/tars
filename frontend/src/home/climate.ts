@@ -11,6 +11,7 @@ import { motion } from "../ui/motion";
 import { style } from "../ui/style";
 import { airHead, damp, heatCard, heatStyle, tipWords } from "./air";
 import type { Ctx } from "./ctx";
+import { extrasAt } from "./extras";
 import { controls, degrees, stateWords, when } from "./device";
 import { grid } from "./parts";
 
@@ -44,13 +45,13 @@ export class TarsClimate extends LitElement {
     if (!heats.length && !rooms.length && !out) return html`<div class="none"><h2>${t("climate.empty.title")}</h2><p class="note">${t("climate.empty.lead")}</p></div>`;
     const key = (a: Air) => a.temperature ?? a.humidity!, line = past(ask, [...rooms, ...(out ? [out] : [])].map(key), now.getTime(), this.draw), tips = tipsOf(home, states, rooms, out, now.getTime()).slice(0, MOST);
     const outside = out && line(key(out)), [name, where] = airHead(ctx, "");
-    return html`<div class="wrap cascade">
+    return html`<div class="wrap cascade">${extrasAt(ctx, "climate", true)}
       ${tips.length ? html`<section class="stack">${tips.map((tip) => { const w = tipWords(ctx, tip, out); return html`<button class="tip" @click=${() => ctx.air(tip.air.room.id)}><span class="disc on">${icon(w.mark)}</span><span class="t"><b>${w.title}</b><small>${w.why}</small></span>${icon("chevron", 18)}</button>`; })}</section>`
         : allGood(home, rooms) ? html`<p class="good"><i></i>${t("climate.good")}</p>` : nothing}
       ${rooms.length || out ? html`<section class="rows">
         ${out ? this.row("", name, out, outside, outside && out.warm !== undefined ? t("climate.span", degrees(lang, outside.min), degrees(lang, outside.max)) : where) : nothing}
         ${rooms.map((r) => this.row(r.room.id, r.room.name, r, line(key(r)), this.about(r, line(key(r)))))}</section>` : nothing}
-      ${heats.length ? html`<section><h2 class="lab">${t("climate.devices")}</h2><div class="grid">${heats.map((d) => heatCard(ctx, d))}</div></section>` : nothing}</div>`;
+      ${heats.length ? html`<section><h2 class="lab">${t("climate.devices")}</h2><div class="grid">${heats.map((d) => heatCard(ctx, d))}</div></section>` : nothing}${extrasAt(ctx, "climate", false)}</div>`;
   }
   static styles = [style, grid, controls, motion, heatStyle, css`
     :host { display: block; } .wrap { display: grid; gap: 26px; grid-template-columns: minmax(0, 1fr); } .wrap .lab { margin-bottom: 12px; } .none { padding: 20px 0; } .none h2 { font-size: 20px; font-weight: 450; margin-bottom: 6px; }

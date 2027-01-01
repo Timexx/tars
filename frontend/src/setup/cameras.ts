@@ -11,6 +11,7 @@ import "../ui/keep";
 import { MONTHS } from "../ui/keep";
 import { bloom, haptic, motion } from "../ui/motion";
 import { style } from "../ui/style";
+import { box, boxStyle, line, lines } from "./box";
 import type { Actions } from "./page";
 
 /** how often a still picture is fetched anew while it can be seen */
@@ -123,35 +124,34 @@ export class TarsCameras extends LitElement {
       ${certain ? html`<div class="chips">${shown.map((r) => html`<button class="chip" aria-pressed=${rooms.includes(r.id)} @click=${() => flip(r.id)}>${roomIcon(r.icon, 16)}${r.name}</button>`)}</div>` : !first ? html`<p class="note">${t("cameras.certain.none")}</p>` : nothing}</div>`;
   }
 
-  private toggle(on: boolean, title: string, sub: string, i: IconName, flip: () => void) {
-    return html`<button class="r ${on ? "on" : ""}" role="switch" aria-checked=${on} @click=${flip}><span class="disc">${icon(i)}</span><span class="t"><b>${title}</b><small>${sub}</small></span><span class="sw"></span></button>`;
+  /** One of several that belong to the same question. */
+  private choice(on: boolean, title: string, sub: string, flip: () => void) {
+    return line(title, html`<button class="swb" role="switch" aria-checked=${on} aria-label=${title} @click=${flip}><span class="sw"></span></button>`, sub);
   }
-  private section(title: string, body: unknown, key: string) { return html`<section class=${key}><h2 class="lab">${title}</h2><div class="stack">${body}</div></section>`; }
 
   private start() {
     const t = this.t, inv = this.store.inv, any = inv.devices.some((d) => ["motion", "presence", "contact"].includes(d.kind) && this.s.devices[d.id]?.room);
-    return this.section(t("cameras.start"), any ? html`<p class="note">${t("cameras.start.sub")}</p>${sensorChips(inv, this.s, (id) => this.store.change((s) => { const list = s.options.guard.sensors, i = list.indexOf(id); if (i < 0) list.push(id); else list.splice(i, 1); }))}` : html`<p class="note">${t("cameras.start.none")}</p>`, "start");
+    return box({ title: t("cameras.start"), note: t(any ? "cameras.start.sub" : "cameras.start.none") }, any ? sensorChips(inv, this.s, (id) => this.store.change((s) => { const list = s.options.guard.sensors, i = list.indexOf(id); if (i < 0) list.push(id); else list.splice(i, 1); })) : nothing);
   }
   private when() {
     const t = this.t, s = this.s, o = this.o, watching = s.features.guard, people = this.store.inv.people, unsure = people.filter((p) => !p.tracked);
     // one person nobody can place is enough: TARS never films somebody who may be at home, so it would never begin
     const never = !unsure.length && people.length ? "" : unsure.length === people.length ? t("cameras.empty.nophone") : t(unsure.length === 1 ? "cameras.empty.unsure" : "cameras.empty.unsure.n", unsure.map((p) => p.name).join(", "));
-    return this.section(t("cameras.when"), html`${this.toggle(o.watch, t("cameras.watch"), t(watching ? "cameras.watch.sub" : "cameras.watch.off"), "guard", () => this.store.change((x) => (x.options.camera.watch = !x.options.camera.watch)))}
-      ${o.watch && !watching && !missing("guard", this.store.inv) ? html`<button class="btn small guard" @click=${() => this.store.change((x) => (x.features.guard = true))}>${icon("guard", 18)}${t("cameras.watch.on")}</button>` : nothing}
-      ${this.toggle(o.empty, t("cameras.empty"), t("cameras.empty.sub"), "home", () => this.store.change((x) => (x.options.camera.empty = !x.options.camera.empty)))}
-      ${o.empty ? html`<p class="hint ${never ? "" : "calm"}">${icon(never ? "alert" : "person")}<span>${never || t("cameras.empty.phoneless")}</span></p>` : nothing}`, "when");
+    return box({ title: t("cameras.when") }, html`${lines(this.choice(o.watch, t("cameras.watch"), t(watching ? "cameras.watch.sub" : "cameras.watch.off"), () => this.store.change((x) => (x.options.camera.watch = !x.options.camera.watch))),
+      o.watch && !watching && !missing("guard", this.store.inv) ? html`<button class="btn small guard" @click=${() => this.store.change((x) => (x.features.guard = true))}>${icon("guard", 18)}${t("cameras.watch.on")}</button>` : nothing,
+      this.choice(o.empty, t("cameras.empty"), t("cameras.empty.sub"), () => this.store.change((x) => (x.options.camera.empty = !x.options.camera.empty))))}
+      ${o.empty ? html`<p class="hint ${never ? "" : "calm"}">${icon(never ? "alert" : "person")}<span>${never || t("cameras.empty.phoneless")}</span></p>` : nothing}`);
   }
-  private sound() {
+  private sound(wide: boolean) {
     const t = this.t, on = this.o.sound, lost = this._space?.lost ?? [];
-    return html`<div class="stack sound">${this.toggle(on, t("cameras.sound"), t("cameras.sound.sub"), on ? "sound" : "mute", () => this.store.change((x) => (x.options.camera.sound = !x.options.camera.sound)))}
-      ${on ? html`<p class="hint calm in" role="status">${icon("alert")}<span>${t("cameras.sound.hint")}</span></p>`
+    return box({ title: t("cameras.sound"), note: t("cameras.sound.sub"), wide, turn: { on, flip: () => this.store.change((x) => (x.options.camera.sound = !x.options.camera.sound)) } },
+      on ? html`<p class="hint calm in" role="status">${icon("alert")}<span>${t("cameras.sound.hint")}</span></p>`
         : lost.length ? html`<p class="hint in" role="status">${icon("alert")}<span>${t(lost.length === 1 ? "cameras.sound.losing" : "cameras.sound.losing.n", lost.join(", "))}</span></p>`
-          : html`<p class="hint calm">${icon("info")}<span>${t("cameras.sound.lost")}</span></p>`}</div>`;
+          : html`<p class="hint calm">${icon("info")}<span>${t("cameras.sound.lost")}</span></p>`);
   }
   private who() {
     const t = this.t, people = this.store.inv.people, chosen = this.o.people;
-    return this.section(t("cameras.who"), html`<p class="note">${t("cameras.who.admins")}</p>
-      ${people.length ? html`<div class="chips">${people.map((p) => html`<button class="chip" aria-pressed=${chosen.includes(p.id)} @click=${() => this.store.change((s) => { const list = s.options.camera.people; s.options.camera.people = list.includes(p.id) ? list.filter((x) => x !== p.id) : [...list, p.id]; })}>${icon("person", 16)}${p.name}</button>`)}</div><p class="note">${t("cameras.who.sub")}</p>` : html`<p class="note">${t("cameras.who.none")}</p>`}`, "who");
+    return box({ title: t("cameras.who"), note: t("cameras.who.admins") }, people.length ? html`<div class="chips">${people.map((p) => html`<button class="chip" aria-pressed=${chosen.includes(p.id)} @click=${() => this.store.change((s) => { const list = s.options.camera.people; s.options.camera.people = list.includes(p.id) ? list.filter((x) => x !== p.id) : [...list, p.id]; })}>${icon("person", 16)}${p.name}</button>`)}</div><p class="note">${t("cameras.who.sub")}</p>` : html`<p class="note">${t("cameras.who.none")}</p>`);
   }
 
   /** only a TARS that is running and knows these settings films, has a disk to speak of and can be tried out */
@@ -162,7 +162,7 @@ export class TarsCameras extends LitElement {
   }
   private kept() {
     const months = this.o.months, keep = { ...(this._space ?? UNKNOWN), months };
-    return html`<section class="keep"><tars-keep .keep=${keep} .lang=${this.store.s.language} .older=${async (m: number) => (this.runs && this.act.older ? this.act.older(m) : 0)}
+    return html`<section class="card box"><tars-keep .keep=${keep} .lang=${this.store.s.language} .older=${async (m: number) => (this.runs && this.act.older ? this.act.older(m) : 0)}
       .choose=${(m: number) => this.store.change((s) => (s.options.camera.months = m as Months))}></tars-keep></section>`;
   }
   private async tries() {
@@ -172,33 +172,30 @@ export class TarsCameras extends LitElement {
   private trial(): TemplateResult | typeof nothing {
     if (!this.act.tryCameras || !this.runs) return nothing;
     const t = this.t, state = this._tried;
-    return html`<div class="stack trial"><button class="btn" ?disabled=${state === "busy"} @click=${() => void this.tries()}>${state === "busy" ? html`<i class="spin"></i>` : icon("camera")}${t("cameras.try")}</button>
-      <p class="note" role="status">${t(state === "done" ? "cameras.try.done" : state === "failed" ? "cameras.try.failed" : "cameras.try.sub")}</p></div>`;
+    return box({ title: t("cameras.try"), note: t("cameras.try.sub") }, html`<button class="btn small" ?disabled=${state === "busy"} @click=${() => void this.tries()}>${state === "busy" ? html`<i class="spin"></i>` : icon("camera", 18)}${t("cameras.try.go")}</button>
+      ${state === "done" || state === "failed" ? html`<p class="note" role="status">${t(state === "done" ? "cameras.try.done" : "cameras.try.failed")}</p>` : nothing}`);
   }
 
   render() {
     if (!this.store) return nothing;
     const list = this.cameras();
     if (!list.length) return html`<p class="hint calm">${icon("camera")}<span>${this.t("cameras.none")}</span></p>`;
-    return html`<div class="list cascade n${Math.min(list.length, 3)}">${list.map((d) => this.card(d))}</div>
-      <div class="rest"><div class="col">${this.start()}${this.when()}${this.sound()}</div><div class="col">${this.who()}${this.kept()}${this.trial()}</div></div>`;
+    return html`<div class="list cascade">${list.map((d) => this.card(d))}</div>
+      <div class="rest">${this.start()}${this.who()}${this.when()}${this.kept()}${this.sound(!this.act.tryCameras || !this.runs)}${this.trial()}</div>`;
   }
 
-  static styles = [style, motion, css`
-    :host { display: grid; gap: 26px; container-type: inline-size; }
-    .list, .rest, .col { display: grid; gap: 12px; } .rest { gap: 26px; align-items: start; } .col { gap: 26px; align-content: start; }
+  static styles = [style, motion, boxStyle, css`
+    /* as far apart as the cards around them */ :host { display: grid; gap: 14px; container-type: inline-size; }
+    .list, .rest { display: grid; gap: 14px; }
     .cam { padding: 0 0 8px; overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
     .view { aspect-ratio: 16 / 9; background: var(--bg2); display: grid; } .view img { width: 100%; height: 100%; min-height: 0; object-fit: cover; grid-area: 1 / 1; animation: focus .5s var(--out); } .blank { place-self: center; color: var(--faint); }
     .cam > .r { width: auto; margin: 0 8px; padding-left: 12px; background: none; } .cam > .r:hover { background: var(--row); } .cam .t small + small { margin-top: 2px; }
     .moves { display: grid; gap: 10px; padding: 4px 12px 4px; animation: come .45s var(--out); } .moves .lab { margin: 0; } .seg button:disabled { opacity: .4; cursor: default; }
-    .stack .note { padding: 0 2px; } .chips + .note { margin-top: 2px; }
-    .guard { justify-self: start; min-height: 44px; }
+    .lines .guard { justify-self: start; width: auto; min-height: 44px; margin-bottom: 14px; } .box .hint.calm { background: var(--row); }
     .hint.in { animation: come .45s var(--out); }
-    @container (min-width: 600px) { .list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      /* one camera alone lies down and takes the whole width */
-      .list.n1 { grid-template-columns: minmax(0, 1fr); } .n1 .cam { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; padding: 0; column-gap: 0; } .n1 .view { grid-row: 1 / span 2; align-self: stretch; aspect-ratio: auto; min-height: 220px; } .n1 .cam > .r { align-self: start; margin-top: 12px; } .n1 .moves { grid-column: 2; align-self: start; padding-bottom: 14px; } }
-    @container (min-width: 720px) { .rest { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; } }
-    @container (min-width: 940px) { .list.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    /* one camera alone lies down and takes the whole width, and so does the last one without a neighbour */
+    @container (min-width: 600px) { .list { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cam:last-child:nth-child(2n + 1) { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; column-gap: 12px; padding: 0; } .cam:last-child:nth-child(2n + 1) .view { grid-row: 1 / span 2; align-self: stretch; aspect-ratio: auto; min-height: 220px; } .cam:last-child:nth-child(2n + 1) > .r { align-self: start; margin-top: 12px; } .cam:last-child:nth-child(2n + 1) .moves { grid-column: 2; align-self: start; padding-bottom: 14px; } }
+    @container (min-width: 760px) { .rest { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rest > .wide { grid-column: 1 / -1; } }
   `];
 }
 if (!customElements.get("tars-cameras")) customElements.define("tars-cameras", TarsCameras);

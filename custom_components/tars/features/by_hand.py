@@ -67,8 +67,8 @@ class ByHand(Feature):
 
     def async_review(self) -> None:
         rooms = self.tars.rooms() if self.chosen and not self.away else set()
-        # nothing switches by itself in a room with a visit, so there is nothing to hold
-        rooms = {room for room in rooms if not self.tars.automatic.guest_room(room)}
+        # nothing switches by itself in a room with a visit or a mode, so there is nothing to hold
+        rooms = {room for room in rooms if not (self.tars.automatic.guest_room(room) or self.tars.hold.taken(room))}
         self._lamps = {
             entity_id: (lamp, room)
             for room in rooms
@@ -140,6 +140,8 @@ class ByHand(Feature):
         switched one lamp after the other. `lit`: whether the room is meant to be lit now.
         """
         if not self.active or self.away or room not in self.tars.rooms() or self.tars.automatic.guest_room(room):
+            return
+        if self.tars.hold.taken(room):
             return
         self._before.pop(room, None)
         self.forget(f"look {room}")

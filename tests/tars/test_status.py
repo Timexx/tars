@@ -44,6 +44,7 @@ class Hold(Told):
     def __init__(self) -> None:
         super().__init__()
         self.holds: dict[str, datetime] = {}
+        self.kept: dict[str, tuple[str, str | None]] = {}
 
 
 class Home:

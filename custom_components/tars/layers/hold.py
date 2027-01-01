@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from typing import Any, NamedTuple
 
@@ -15,6 +16,7 @@ from ..const import DOMAIN, MORNING
 from ..settings import Settings
 from ..store import Memory, SettingsStore
 from . import Layer
+from .whiles import Kept, Whiles
 from .day import DayLayer, EffectiveDay, effective_day, tars_date, wall_time
 
 
@@ -54,7 +56,7 @@ def _turn_of(settings: Settings, holiday: bool, until: str, day: date) -> dateti
     return dt_util.utc_from_timestamp(_turn(effective_day(settings, holiday, day), until))
 
 
-def _next_clock(at: time, now: datetime) -> datetime:
+def next_clock(at: time, now: datetime) -> datetime:
     """The next moment the clock of the home shows this time."""
     zone = dt_util.get_default_time_zone()
     today = dt_util.as_local(now).date()
@@ -77,6 +79,13 @@ class HoldLayer(Layer):
         self._holds: dict[str, _Hold] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._timer: CALLBACK_TYPE | None = None
+        # set by features/modes.py: rooms in which a mode is on. They count as held for everything else.
+        self.taken: Callable[[str], bool] = nowhere
+        # held for as long as something is as it is, by what wants it so: room -> what people call it, and its entity
+        self._kept: dict[str, dict[str, Kept]] = {}
+        # of these, what a person has ended. It counts again once it was over in between.
+        self._ended: set[tuple[str, str]] = set()
+        self.whiles = Whiles(hass, memory, self)
 
     async def async_start(self) -> None:
         self._holds = {
@@ -93,11 +102,13 @@ class HoldLayer(Layer):
             self.day.mode.async_listen(self._async_review),
             self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._async_config_changed),
         ]
+        self.whiles.start()
         self._async_review()
 
     async def async_stop(self) -> None:
         while self._unsubscribe:
             self._unsubscribe.pop()()
+        self.whiles.stop()
         self._async_cancel_timer()
 
     @property
@@ -106,22 +117,49 @@ class HoldLayer(Layer):
         return {room: hold.end for room, hold in self._holds.items() if now < hold.end}
 
     def is_held(self, room: str) -> bool:
+        """Whether TARS keeps its hands off: somebody is in charge, or a mode of the room is."""
+        return self.taken(room) or self.is_paused(room)
+
+    def is_paused(self, room: str) -> bool:
+        """Only the hold itself, without the modes of a room."""
+        return room in self.kept or self._timed(room)
+
+    def _timed(self, room: str) -> bool:
         return (hold := self._holds.get(room)) is not None and dt_util.utcnow() < hold.end
 
     def is_by_hand(self, room: str) -> bool:
         """Whether a room is held only because somebody used a lamp, and not because somebody asked for it."""
-        if not self.is_held(room):
+        if self.taken(room) or room in self.kept or not self._timed(room):
             return False
         asked = self._holds[room].asked
         return asked is None or asked <= dt_util.utcnow()
 
     @property
     def state(self) -> str:
-        return str(len(self.holds))
+        return str(len(self.holds.keys() | self.kept.keys()))
 
     @property
     def attributes(self) -> dict[str, Any]:
-        return {"rooms": sorted(self.holds)}
+        return {"rooms": sorted(self.holds.keys() | self.kept.keys())}
+
+    @property
+    def kept(self) -> dict[str, Kept]:
+        """The rooms that are held for as long as something is as it is, and what that is."""
+        return {
+            room: kept
+            for source, rooms in self._kept.items()
+            for room, kept in rooms.items()
+            if (source, room) not in self._ended
+        }
+
+    @callback
+    def keep(self, source: str, rooms: Mapping[str, Kept]) -> None:
+        """`source` wants these rooms to be left alone from now on, and no others."""
+        before = self.kept
+        self._ended = {(other, room) for other, room in self._ended if other != source or room in rooms}
+        self._kept[source] = dict(rooms)
+        if self.kept != before:
+            self.async_tell()
 
     async def async_hold(self, rooms: list[str], until: str | time | None = None) -> None:
         """Hold these rooms. Without `until`, what is set in the settings applies."""
@@ -140,7 +178,7 @@ class HoldLayer(Layer):
     def hold_by_hand(self, room: str) -> None:
         """Somebody used a lamp here: as long as the settings say. What somebody asked for stays as it is until its
         end, and this only makes it longer."""
-        if (settings := self.store.settings) is None:
+        if (settings := self.store.settings) is None or self.taken(room):
             return
         hold, old = self._hold(settings, settings["house"]["hold"]), self._holds.get(room)
         if old is None or self.is_by_hand(room) or old.end < hold.end:
@@ -156,7 +194,7 @@ class HoldLayer(Layer):
         now = dt_util.utcnow()
         match chosen:
             case time():
-                return _Hold("time", _next_clock(chosen, now))
+                return _Hold("time", next_clock(chosen, now))
             case "hour":
                 return _Hold("hour", now + timedelta(hours=1))
             case "night" | "morning":
@@ -172,6 +210,12 @@ class HoldLayer(Layer):
 
     async def async_release(self, rooms: list[str] | None = None) -> None:
         """End the hold of these rooms, without rooms of all of them."""
+        before = self.kept
+        for source, kept in self._kept.items():
+            self._ended |= {(source, room) for room in kept if rooms is None or room in rooms}
+        self.whiles.forget(rooms)
+        if before and self.kept != before:
+            self.async_tell()
         if rooms is None:
             self._async_take({})
         else:
@@ -229,3 +273,7 @@ class HoldLayer(Layer):
         if self._timer:
             self._timer()
             self._timer = None
+
+
+def nowhere(room: str) -> bool:
+    return False

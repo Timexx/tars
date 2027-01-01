@@ -7,18 +7,19 @@ and off. Whoever takes over from an automation ([takeover.md](takeover.md)) gets
 | Name | People call it | What it does |
 |---|---|---|
 | `motion` | Light on motion | on when somebody comes, off when the room has been empty for a while |
-| `evening` | Evening light | on when it gets dark or when the evening begins, off when the night begins |
+| `evening` | Evening light | on when it gets dark or when the evening begins, off when the night begins or at a time of its own. Also in the morning, for those who like it |
 | `follow` | Light follows the day | lamps that are on get warmer and calmer with the day |
 | `wake` | Waking up gently | light that slowly gets brighter until the alarm time |
 | `timer` | Switch-off timer | a device goes off after the time somebody chose |
 | `climate` | Room air | says when a room has been too damp or too dry for long |
 | `simulation` | Looks lived in | light at believable times while away |
 | `guard` | Watch over the house | says when something moves while away |
+| `modes` | Room modes | a room is different for a while, such as for a bath, see [below](#room-modes) |
 | `choreo` | Light moments | lamps come on one group after the other, see [moments.md](moments.md) |
 | `camera` | Cameras | photos and videos of what happens while nobody is at home, see [cameras.md](cameras.md) |
 
-Always there, without a switch: **by hand** (what people switch stays) and **leaving** (the light goes off after the
-last one has left).
+Always there, without a switch: **by hand** (what people switch stays), **leaving** (the light goes off after the
+last one has left) and **room modes** (they do nothing until somebody has made one).
 
 ## Rules for all of them
 
@@ -55,7 +56,7 @@ class Feature(Layer):
 ```
 
 `features/things.py` answers what there is, read once until something changes: `device(id)`, `entity(id, role="main")`,
-`sensors(room, *kinds)`, `lamps(room)`, `room_of(id)`, `room(id)`, `sun()` for the sky, `sunset(day)`, and calls whoever
+`sensors(room, *kinds)`, `lamps(room)`, `room_of(id)`, `room(id)`, `sun()` for the sky, `sunrise(day)`, `sunset(day)`, and calls whoever
 listens when that changes. Nobody else reads the inventory. A feature that depends on the time sets a timer (`at`, `after`),
 the light of the moment tells of itself (`tars.day.async_listen`).
 
@@ -64,6 +65,8 @@ the light of the moment tells of itself (`tars.day.async_listen`).
 - `async_switch(lamps, on, reason, data=None, urgent=False, follow=False)`. `data` may hold `brightness_pct`,
   `color_temp_kelvin`, `rgb_color` and `transition`, the last one also for "off". `follow` means: from now on this lamp goes
   with the light of the day.
+- `shine`: a feature can make something else of the light of the day for the lamps that are on for its reason, as the evening light does. `own_light(lamp, light)`
+  is what such a lamp gets, for everybody who takes lamps through the day.
 - `async_end(device, reason)` switches off a device that is no lamp. Only for the timer, only for devices chosen there.
 - `why(lamp)` as before. `asked(lamp)` is what TARS asked for last.
 - **Echo.** Many lamps report their state once more, a little later, with rounded values and without saying who it was. That
@@ -131,13 +134,25 @@ dark in daytime as well).
 
 ## Evening light
 
-`options.evening`: `on` (lamps), `off` (lamps), `when`: `dark` or `evening`.
+`options.evening`: `on` (lamps), `off` (lamps), `when`: `dark` or `evening`. Without the other three it is as bright as the evening of the day, until the night
+begins, and only in the evening: `level` (percent), `until` (`work` and `free`, minutes after midnight, for evenings before a workday and before a day off),
+`morning` (`from`, `until`: `light` or a minute, `lamps`, of those in `on`).
 
+- **What it is like:** the light of the day, as it is between the beginning of `evening` and that of `night`. A lamp that goes on at four in the afternoon in
+  winter is as cosy as in the evening, whatever the day is like, and one that stays on after the night has begun does not get as dark as the night. `level` is always
+  the same brightness, warmer it gets all the same. Changing it shows at once.
 - **On** once a day: `dark` at sunset, `evening` when the phase begins (without the phase at sunset). Only lamps that are off, with
-  the light of the day and `follow`, fading in over 5 seconds. Not in a held room. Not if the night has already begun.
+  this light and `follow`, fading in over 5 seconds. Not in a held room. Not if it would be over already.
 - **Off** when `night` begins (on days without it at 03:00, when the day of TARS ends): every
   lamp in `off` that is on, fading out over 20 seconds. In a held room when the hold ends, as long as it is still night. During a party when the party
-  ends, as long as it is still night.
+  ends, as long as it is still night. With `until` all lamps in `on` go off at that time instead, whether they are in `off` or not, and
+  all others in `off` with the night.
+- **For once:** `tars/home/evening` with `is` (`evening` or `morning`), `lamps` and `to`: a point in time up to five hours later than usual, `null` for not this time, or `usual`.
+  It counts for the running evening, else for the next one, and is remembered with its date. What has begun changes at once: lamps go off, or on again if they were
+  not to be on. Longer does not switch on what somebody has switched off by hand. At the usual end of the night even a lamp that was not to be on goes off.
+- **In the morning** the same, from `from` until `until`, or until sunrise. If it is light by then it stays off. Only what is still on because of it goes off, also in
+  a room that is held because somebody has used another lamp there: that would keep it on until the night. The waking light does not take it for somebody who is up.
+- A lamp that is added to `off` at night stays on for this night.
 - After a restart: if the evening began in the meantime and the light has not been on today, it goes on. Same for off.
 - Switched on for the first time during the night, that night is left alone: nobody who is just setting up TARS sits in the dark.
 - `away`: nothing. When `away` ends in the evening, the lamps go on as if the evening had just begun.
@@ -168,7 +183,10 @@ dark in daytime as well).
   as they are: the light of the day is only just getting brighter by then, and following it would make them dark again. If the room
   is held at that moment or a lamp is out of reach, it goes off as soon as that is over.
 - The hold that comes from switching off the light in the evening ends when it begins. A hold somebody asked for stays: no waking light then.
-- **Sleep in once:** `tars/home/wake` with `skip: true` leaves out the next one. That is remembered with the date, never for longer.
+- **On one day at another time, or not at all:** `tars/home/wake` with `date` (one of the next 14 mornings) and `at`: a minute of that day, `null` to sleep in, or `usual`.
+  It works on days without `waking` too. That is remembered with the date, never for longer. The plan of the day stays as it is, only the light comes at another time.
+- While it gets brighter: a little later or earlier goes on from there. Much later or not at all: the light goes off, and comes again when it is time.
+- `skip: true` leaves out the next one, `skip: false` takes that back.
 - After a restart in the middle: goes on where it would be now, but only makes lamps brighter, and only if none is brighter already.
 - `away`: nothing.
 
@@ -182,6 +200,10 @@ cancel).
 - If the device can't be reached at the end, TARS tries again every 30 seconds for 10 minutes, then says so (`normal`): "The heater did
   not switch off."
 - Whoever may control the device in Home Assistant may set its timer.
+- **Sockets of Hue** are lights for Home Assistant. TARS recognises them by what the maker calls them, so they can get a timer as well. Without a
+  word from anybody such a socket stays a lamp, as it is for Hue. `lamp: false` in the settings makes it a device like any other, and the setup suggests that
+  when the name says so ("Printer", "TV corner"). One rule decides this everywhere: `counts_as_lamp` in `layers/automatic.py`, `countsAsLamp` in
+  `core/model.ts`.
 
 ## Room air
 
@@ -205,6 +227,22 @@ cancel).
 - "Gone" survives a restart.
 - When `away` is switched off, the lamps that are on because of "Looks lived in" go off, except those of the evening light if it
   is evening: they stay on and belong to it from then on. Everything reacts as usual.
+
+## Room modes
+
+A bath, a party in the kitchen, reading in peace: a room gets a light of its own for a while, and everything else keeps out. People make them in
+**TARS settings, Room modes**, begin with an idea or an empty one, and try the light before they save. Each has a name, an icon, a room, and for
+each lamp how bright, how warm or in which colour, or off. Hue lamps that can do it also flicker like a **candle**.
+
+- **Switched on** by the tile at the top of the room, on the overview while it is on, by its switch in Home Assistant, by voice, a button, an automation, or an extra. At most one is on in each room: another one takes over.
+- **While it is on** TARS switches nothing else in this room by itself. Messages, cameras and what protects the home go on. A lamp somebody uses by hand stays as it
+  was left, and the mode goes on. What was held by hand before is over.
+- **Motion** (`motion`): `ignore` changes nothing. With `use` the light goes off when nobody is there and comes back with the next step, in the light of the mode.
+- **The end.** A tap, the switch, `away`, after `empty` minutes without anybody there (only with a sensor that can tell), or at `until` at the latest. A sensor that says nothing ends nothing.
+- **Afterwards** the light of the day is there again if somebody is in the room. If nobody is, it gets dark.
+- **A candle** begins alone and gets its brightness a moment later, because the lamp forgets it otherwise. Whoever dims it at once keeps their light.
+- **Rights.** Who may switch lamps of this room may switch the mode, and only those lamps follow.
+- **A restart** changes nothing. If its end was in between, it ends then.
 
 ## Looks lived in
 
@@ -247,6 +285,18 @@ cancel).
   the next time.
 - It never switches a lamp and never opens a lock.
 
+## Blinds
+
+`blinds.py` is no feature, it never moves anything. It only knows where blinds are while they move, for the page to show.
+
+- Many say where they will be as soon as they set off, and some say "opening" while they close. So TARS reckons from the action in Home Assistant that sent them, whoever
+  it was: from where, to where, and how long that takes.
+- **How long** a blind needs for the whole way TARS learns from journeys of at least a quarter of it that nobody has interrupted, the middle one of the last three.
+  Until then it takes 20 seconds. One that says at once that it is there and nothing afterwards can't be measured.
+- One that tells where it is on the way is believed. So is one that moves without an action, such as at the wall.
+- **The lock** of the switch at the wall is an entity of its own on the same device, with a name such as "child lock" (`lock` in the roles of the inventory). TARS only shows and
+  switches it if there is one.
+
 ## Taking over
 
 `takeover/others.py` asks `functions[match["by"]](finding)` before it lets go of an automation. The answer is only yes if the feature **really** does it
@@ -269,10 +319,16 @@ lamps of a new room as `without`, so that TARS lights exactly what was lit befor
 ```ts
 /** when a device goes off, by device */
 timers: Record<string, string>
-/** the next waking light. `skip`: it is left out once */
-wake: { room: string; at: string; skip: boolean; now: boolean } | null
+/** the next waking light. `skip`: it is left out once. `days`: the next 14 mornings, in minutes of the day, null: no light */
+wake: { room: string; at: string; skip: boolean; now: boolean; days: { date: string; at: number | null; usual: number | null }[] } | null
+/** the next evening, and the next morning if there is one. `to`: as usual, `most`: the latest for once, `lamps`: until when each of them, null: not this time */
+evening: { is: "evening" | "morning"; from: string; to: string; most: string; light?: boolean; stays?: string[]; lamps: Record<string, string | null> }[] | null
+/** blinds on their way, in percent closed. `seconds`: for the whole way, `passed`: since it set off */
+blinds: Record<string, { from: number; to: number; seconds: number; passed: number; stopped?: boolean }>
 /** rooms in which the air is watched: the mean of a day, and what is wrong with it */
 air: Record<string, { mean?: number; bad?: "damp" | "dry"; since?: string }>
+/** the room modes of rooms this person may see. `entity`: its switch. `on`: since then it is on */
+roomModes: { id: string; name: string; icon: string; room: string; light: Record<string, Goal>; candle: string[]; motion: "ignore" | "use"; empty?: number; until?: number; entity?: string; on?: string }[]
 /** good air, in percent */
 band: { from: number; to: number } | null
 /** while away. `gone`: everybody has left. `until`: "Looks lived in" has light until then */
@@ -286,6 +342,8 @@ A device that may have a timer has `timer: true`. Commands, each checked on the 
 | Command | Who |
 |---|---|
 | `tars/home/timer` `{device, minutes}` | may control the device |
+| `tars/home/mode` `{mode, on}` | may control a lamp of the mode |
+| `tars/home/press` `{message_id, button}` | may control something in the home, as for taking a message away |
 | `tars/home/wake` `{skip}` | may control one of the lamps |
 | `tars/home/guard` `{do: "good" \| "empty"}` | may control the switch for `away` |
 

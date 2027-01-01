@@ -23,6 +23,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.util import slugify
 
 from ..const import DOMAIN
+from ..layers.automatic import counts_as_lamp
 from ..settings import Settings
 
 SELECTORS: Final = ("entity_id", "device_id", "area_id", "floor_id", "label_id")
@@ -247,10 +248,7 @@ class Home:
         return self._placed.get(self.ref(entity_id)) or self._placed.get(entity_id) or {}
 
     def is_lamp(self, entity_id: str) -> bool:
-        domain = domain_of(entity_id)
-        if domain not in ("light", "switch") or not self.exists(entity_id):
-            return False
-        return domain == "light" or bool(self.placed(entity_id).get("lamp"))
+        return self.exists(entity_id) and counts_as_lamp(entity_id, self.placed(entity_id))
 
     def members(self, entity_id: str) -> list[str]:
         if domain_of(entity_id) not in ("group", "light", "switch", "binary_sensor", "cover"):
@@ -462,7 +460,7 @@ class Home:
             if domain != "group" and domain not in domains:
                 continue
             if not self.exists(entity_id):
-                gone |= domain == "light" or bool(self.placed(entity_id).get("lamp"))
+                gone |= counts_as_lamp(entity_id, self.placed(entity_id))
                 continue
             for leaf in self.leaves(entity_id) - targets.excluded:
                 if domain == "group" and domain_of(leaf) not in domains:

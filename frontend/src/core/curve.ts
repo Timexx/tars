@@ -4,6 +4,8 @@ import { PHASES, type Curve, type DayPlan, type Glow, type Phase } from "./model
 
 export type Mode = "normal" | "holiday" | "guests" | "party" | "away";
 const GLIDE: Record<Exclude<Phase, "waking">, number> = { early: 15, active: 10, day: 45, evening: 60, winddown: 30, night: 15 };
+/** minutes before sunset in which the light of the day turns into that of the evening */
+export const DUSK = 60;
 
 /** Where the light of a phase is heading. */
 function goal(curve: Curve, phase: Phase, mode: Mode): Glow {
@@ -14,8 +16,9 @@ function goal(curve: Curve, phase: Phase, mode: Mode): Glow {
   return { level, kelvin };
 }
 
-/** The light at a minute of the day (03:00 to 03:00, so 180 to 1619). Nothing while everybody is away. */
-export function lightAt(plan: DayPlan, skip: Phase[], curve: Curve, minute: number, mode: Mode = "normal"): Glow | undefined {
+/** The light at a minute of the day (03:00 to 03:00, so 180 to 1619). Nothing while everybody is away.
+ *  `sunset`: the minute by which the light is that of the evening, also if the evening begins later. */
+export function lightAt(plan: DayPlan, skip: Phase[], curve: Curve, minute: number, mode: Mode = "normal", sunset?: number): Glow | undefined {
   if (mode === "away") return undefined;
   const used = PHASES.filter((p) => !skip.includes(p));
   let i = used.findLastIndex((p) => minute >= plan[p]);
@@ -25,6 +28,12 @@ export function lightAt(plan: DayPlan, skip: Phase[], curve: Curve, minute: numb
   const length = plan[used[next]] + (next === 0 && !before ? 1440 : 0) - start;
   const from = goal(curve, used[(i + used.length - 1) % used.length], mode), to = goal(curve, phase, mode);
   const glide = phase === "waking" ? Math.min(45, length) : Math.min(GLIDE[phase], length / 2), k = glide > 0 ? Math.min(1, (minute - start) / glide) : 1;
-  const mired = 1e6 / from.kelvin + (1e6 / to.kelvin - 1e6 / from.kelvin) * k;
-  return { level: Math.floor(from.level + (to.level - from.level) * k + 0.5), kelvin: Math.floor(1e5 / mired + 0.5) * 10 };
+  let level = from.level + (to.level - from.level) * k, mired = 1e6 / from.kelvin + (1e6 / to.kelvin - 1e6 / from.kelvin) * k;
+  if (sunset !== undefined && !before && PHASES.indexOf(phase) < PHASES.indexOf("winddown")) {
+    // never brighter or whiter than the evening, and never the other way round
+    const dark = Math.min(1, Math.max(0, (minute - sunset + DUSK) / DUSK)), cosy = goal(curve, "evening", mode);
+    level += (Math.min(level, cosy.level) - level) * dark;
+    mired += (Math.max(mired, 1e6 / cosy.kelvin) - mired) * dark;
+  }
+  return { level: Math.floor(level + 0.5), kelvin: Math.floor(1e5 / mired + 0.5) * 10 };
 }

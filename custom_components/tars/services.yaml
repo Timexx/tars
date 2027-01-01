@@ -7,6 +7,9 @@ hold:
     until:
       example: night
       selector: { select: { custom_value: true, options: [hour, night, morning], translation_key: until } }
+    while:
+      example: media_player.living_tv
+      selector: { entity: }
 release:
   fields:
     room:
@@ -28,6 +31,12 @@ notify:
     tag:
       example: washing_machine
       selector: { text: }
+    open:
+      example: /tars/room/kitchen
+      selector: { text: }
+    buttons:
+      example: "[{ id: done, title: Done }]"
+      selector: { object: }
 play:
   fields:
     moment:
@@ -39,6 +48,25 @@ play:
     "on":
       default: true
       selector: { boolean: }
+light:
+  fields:
+    lamps:
+      selector: { entity: { multiple: true, filter: { domain: [light, switch] } } }
+    room:
+      example: living_room
+      selector: { text: { multiple: true } }
+    "on":
+      default: true
+      selector: { boolean: }
+    level:
+      selector: { number: { min: 1, max: 100, unit_of_measurement: "%" } }
+    kelvin:
+      selector: { color_temp: { unit: kelvin, min: 2000, max: 6500 } }
+    rgb:
+      selector: { color_rgb: }
+    seconds:
+      selector: { number: { min: 0, max: 3600, unit_of_measurement: s, mode: box } }
+home:
 record:
   fields:
     place:

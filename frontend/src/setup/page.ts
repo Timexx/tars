@@ -5,7 +5,7 @@ import {
   OFFERED, LEVELS, CURVE, PHASES, adopt, canDecide, clock, cover, devicesIn, dropRoom, filming, homeless, isLamp, keep, leftOut, knownRooms, limits, missing, movePhase, nameOf, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
   type DayPlan, type Device, type Found, type Inventory, type Lang, type Level, type Move, type Phase, type Room, type Settings,
 } from "../core/model";
-import type { Mode } from "../core/curve";
+import { lightAt, type Mode } from "../core/curve";
 import { PHASE_COLOR } from "../core/ribbon";
 import "./ai";
 import type { AiActions } from "./ai";
@@ -18,7 +18,12 @@ import type { Place, Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
 import { compose } from "../core/compose";
 import "../moments/list";
+import "./room-modes";
+import type { TryMode } from "./room-modes";
+import "./extras";
+import type { ExtraActions } from "./extras";
 import { sensorChips } from "./cameras";
+import { box, boxStyle, line, lines, roomLine } from "./box";
 import { same } from "../core/review";
 import type { Live } from "../moments/editor";
 import { keyed } from "lit/directives/keyed.js";
@@ -60,6 +65,10 @@ export interface Actions {
   can?: { hue: boolean };
   /** plays a light moment with the real lamps. Missing until there are some. */
   live?: Live;
+  /** the light of a room mode with the real lamps, and the way back. Missing until there are some. */
+  mode?: TryMode;
+  /** what people have built themselves. Missing where there is no Home Assistant to ask. */
+  extras?: ExtraActions;
   /** the still picture of a camera, as Home Assistant hands it out. Missing where there is none */
   picture?(entity: string): string | undefined;
   /** the disk with the recordings, for administrators. Fails while there are no cameras. */
@@ -179,7 +188,7 @@ export class TarsPage extends LitElement {
 
   // ------------------------------------------------------------------ building blocks
 
-  private head(title: string, lead?: string) { return html`<header><h1 class="h">${title}</h1>${lead ? html`<p class="lead">${lead}</p>` : nothing}</header>`; }
+  private head(title: string, lead?: string, more: unknown = nothing) { return html`<header><h1 class="h">${title}</h1>${lead ? html`<p class="lead">${lead}</p>` : nothing}${more}</header>`; }
   private toggle(o: { on: boolean; title: string; sub?: string; icon?: TemplateResult; disabled?: boolean; flip: () => void }) {
     return html`<button class="r ${o.on ? "on" : ""}" role="switch" aria-checked=${o.on} ?disabled=${o.disabled} @click=${o.flip}>
       ${o.icon ? html`<span class="disc">${o.icon}</span>` : nothing}<span class="t"><b>${o.title}</b>${o.sub ? html`<small>${o.sub}</small>` : nothing}</span><span class="sw"></span></button>`;
@@ -208,10 +217,9 @@ export class TarsPage extends LitElement {
   private flip(list: string[], id: string) { const i = list.indexOf(id); if (i < 0) list.push(id); else list.splice(i, 1); }
   private roomName(id?: string) { return this.s.rooms.find((r) => r.id === id)?.name ?? ""; }
   private kind(d: Device) {
-    const p = this.s.devices[d.id];
-    return this.t(d.kind === "light" && d.can === "gradient" ? "kind.light.gradient" : d.kind === "plug" && p?.lamp ? "kind.plug.lamp" : (`kind.${d.kind}` as Key));
+    return this.t(d.kind === "light" && d.can === "gradient" ? "kind.light.gradient" : d.kind === "plug" && isLamp(d, this.s) ? "kind.plug.lamp" : (`kind.${d.kind}` as Key));
   }
-  private deviceIcon(d: Device, size = 20) { return icon(d.kind === "light" && d.can === "gradient" ? "strip" : d.kind === "plug" && this.s.devices[d.id]?.lamp ? "bulb" : (d.kind as IconName), size); }
+  private deviceIcon(d: Device, size = 20) { return icon(d.kind === "light" && d.can === "gradient" ? "strip" : d.kind === "plug" && isLamp(d, this.s) ? "bulb" : (d.kind as IconName), size); }
 
   // ------------------------------------------------------------------ start
 
@@ -237,12 +245,14 @@ export class TarsPage extends LitElement {
       <div class="goods">${good("dashboard", "see")}${good("edit", "change")}${good("check", "ready")}</div>
       ${there ? html`<p class="hint calm">${icon("guard")}<span>${t("why.stays")}</span></p>` : nothing}`;
   }
+  /** When the sun sets today, if the light goes by it. */
+  private sunset(skip: Phase[]) { return this.s.house.dusk && !skip.includes("evening") ? this.inv.sun?.set ?? undefined : undefined; }
   /** The light through the day, and what holiday, guests, a party or being away make of it. */
   private curveCard(plan: DayPlan, skip: Phase[], tabs = false) {
     const t = this.t, m = this._mode, name = (x: Mode) => (x === "normal" ? t("house.work") : t(`mode.${x}`)), show = (x: Mode) => { this._mode = x; this.requestUpdate(); };
     return html`<section class="card cv"><div class="cvh"><h2>${t("curve.title")}</h2><p>${tabs || m === "normal" ? nothing : html`<b>${name(m)}: </b>`}${t(`curve.${m}`)}</p></div>
       ${tabs ? html`<div class="chips" role="radiogroup" aria-label=${t("curve.title")}>${(["normal", "holiday", "guests", "party", "away"] as const).map((x) => html`<button class="chip" role="radio" aria-checked=${m === x} aria-pressed=${m === x} @click=${() => show(x)}>${name(x)}</button>`)}</div>` : nothing}
-      <tars-curve .plan=${plan} .skip=${skip} .curve=${this.s.house.curve} .mode=${m} .label=${`${name(m)}: ${t(`curve.${m}`)}`}></tars-curve></section>`;
+      <tars-curve .plan=${plan} .skip=${skip} .curve=${this.s.house.curve} .sunset=${this.sunset(skip)} .mode=${m} .label=${`${name(m)}: ${t(`curve.${m}`)}`}></tars-curve></section>`;
   }
   private way() {
     const card = (way: "self" | "ai", art: TemplateResult) => html`<button class="pic tap" @click=${() => this.go({ way, page: way === "ai" ? "ai" : "hue" })}><span class="im">${art}</span><span class="tx"><b>${this.t(`way.${way}`)}</b><small>${this.t(`way.${way}.sub`)}</small></span></button>`;
@@ -449,9 +459,8 @@ export class TarsPage extends LitElement {
   private deviceSheet() {
     const t = this.t, d = this.inv.devices.find((x) => this._sel.has(x.id));
     if (!d) return nothing;
-    const p = this.s.devices[d.id];
     return html`${this.sheetHead(nameOf(this.s, d), this.kind(d))}<label><span class="lab">${t("devices.name")}</span><input class="field" id="device-name" maxlength="40" .value=${nameOf(this.s, d)} @input=${(e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if (v) this.store.change((s) => { s.devices[d.id] = { ...s.devices[d.id], name: v }; }); }}></label>
-      ${d.kind === "plug" ? this.toggle({ on: !!p?.lamp, title: t("devices.islamp"), sub: t("devices.islamp.sub"), icon: icon("bulb"), flip: () => this.store.change((s) => { s.devices[d.id] = { ...s.devices[d.id], lamp: !p?.lamp }; }) }) : nothing}
+      ${d.kind === "plug" ? this.toggle({ on: isLamp(d, this.s), title: t("devices.islamp"), sub: t("devices.islamp.sub"), icon: icon("bulb"), flip: () => this.store.change((s) => { s.devices[d.id] = { ...s.devices[d.id], lamp: !isLamp(d, s) }; }) }) : nothing}
       <button class="btn pri" @click=${() => { this.close(); this._sel = new Set(); }}>${t("nav.done")}</button>`;
   }
   private groupSheet() {
@@ -570,6 +579,7 @@ export class TarsPage extends LitElement {
         <div class="clocks" role="radiogroup" aria-label=${t("house.title")}>${PHASES.map((p) => html`<button role="radio" class=${skip.includes(p) ? "out" : ""} aria-checked=${now === p} aria-label="${name(p)}, ${skip.includes(p) ? t("house.off") : clock(plan[p])}" style="--c:${PHASE_COLOR[p]}" @click=${() => show(p)}>${icon(p === "night" ? "sleep" : p, 22)}<b>${name(p)}</b><span class="num">${skip.includes(p) ? t("house.off") : clock(plan[p])}</span></button>`)}</div>
         <div class="below"><button class="btn small" @click=${() => this.renderRoot.querySelector<TarsDay>("tars-day")!.play()}>${icon("play", 18)}${t("house.play")}</button>${moved ? html`<button class="btn small" @click=${() => this.resetPlan()}>${icon("undo", 18)}${t(this._free ? "house.follow" : "house.reset")}</button>` : html`<span class="note">${times.length ? t("house.learned", listed(times.map((l) => clock(l.at)), this.s.language)) : t("house.suggested")}</span>`}</div></section>
       ${this._free ? html`<section><h2 class="lab">${t("house.freedays")}</h2><div class="chips days">${[0, 1, 2, 3, 4, 5, 6].map((d) => this.pick(t(`day.${d}` as Key), h.freeDays.includes(d), () => this.store.change((s) => { s.house.freeDays = h.freeDays.includes(d) ? h.freeDays.filter((x) => x !== d) : [...h.freeDays, d].sort(); })))}</div><p class="note">${t("house.freedays.eve")}</p></section>` : nothing}
+      ${PHASES.every((p) => p !== "evening" || !skip.includes(p)) ? html`<section>${this.toggle({ on: h.dusk, title: t("house.dusk"), sub: this.inv.sun?.set ? `${t("house.dusk.sub")} ${t("house.dusk.today", clock(this.inv.sun.set))}` : t("house.dusk.sub"), icon: icon("evening"), flip: () => this.store.change((s) => (s.house.dusk = !s.house.dusk)) })}</section>` : nothing}
       <div class="cols"><section><h2 class="lab">${t("house.modes")}</h2><div class="stack">${mode("holiday", "home")}${mode("away", "guard")}${mode("guests", "person")}${mode("party", "flash")}</div></section>
       <div class="col">${this.curveCard(this._mode === "holiday" ? h.plan.free : plan, this._mode === "holiday" ? h.skip.free : skip)}<section><h2 class="lab">${t("house.hold")}</h2>${this.segment(t("house.hold"), [["hour", t("house.hold.hour")], ["night", t("house.hold.night")], ["morning", t("house.hold.morning")]], h.hold, (v) => this.store.change((s) => (s.house.hold = v)))}</section>
         ${sensed ? html`<section><h2 class="lab">${t("house.power")}</h2><div class="stack">${this.segment(t("house.power"), [["usual", t("house.power.usual")], ["stay", t("house.power.stay")]], h.power, (v) => this.store.change((s) => (s.house.power = v)))}<p class="note" aria-live="polite">${t(`house.power.${h.power}.sub`)}</p></div></section>` : nothing}</div></div>`;
@@ -600,68 +610,125 @@ export class TarsPage extends LitElement {
   }
   private features() {
     const t = this.t;
-    return html`${this.head(t("features.title"), t("features.lead"))}<div class="many"><div class="pics">${OFFERED.map((f) => {
+    return html`${this.head(t("features.title"), t(this.inSettings ? "features.lead.open" : "features.lead"))}<div class="many"><div class="pics">${OFFERED.map((f) => {
       const lack = missing(f, this.inv), on = this.s.features[f] && !lack;
+      // later on people come here to change something: the card opens it, only the switch switches
+      if (this.inSettings && !lack) return html`<div class="pic opens ${on ? "on" : ""}"><span class="im">${featureArt[f]()}</span><span class="tx"><b>${t(`feature.${f}`)}</b><small>${t(`feature.${f}.sub`)}</small></span><span class="go">${icon("chevron", 20)}</span>
+        <button class="open" aria-label=${t(`feature.${f}`)} @click=${() => this.go({ page: f === "choreo" ? "moments" : f === "camera" ? "cameras" : `ask:${f as Ask}` })}></button><button class="swb" role="switch" aria-checked=${on} aria-label=${t(`feature.${f}`)} @click=${() => this.switchFeature(f)}><span class="sw"></span></button></div>`;
       return html`<button class="pic tap ${on ? "on" : ""}" role="switch" aria-checked=${on} ?disabled=${!!lack} @click=${() => this.switchFeature(f)}>
         <span class="im">${featureArt[f]()}</span><span class="tx"><b>${t(`feature.${f}`)}</b><small>${lack ? t(`missing.${lack}`) : t(`feature.${f}.sub`)}</small></span><span class="sw"></span></button>`; })}</div></div>
-      ${this.inSettings ? html`<section><h2 class="lab">${t("nav.change")}</h2><div class="stack">${OFFERED.filter((f) => this.s.features[f]).map((f) => html`<button class="r" @click=${() => this.go({ page: f === "choreo" ? "moments" : f === "camera" ? "cameras" : `ask:${f as Ask}` })}><span class="t"><b>${t(`feature.${f}`)}</b></span>${icon("chevron")}</button>`)}</div></section>` : html`<p class="note">${t("features.always")}</p>`}`;
+      ${this.inSettings ? nothing : html`<p class="note">${t("features.always")}</p>`}`;
+  }
+  /** The same switch as on the card, on the page behind it. */
+  private power(f: (typeof OFFERED)[number]) {
+    const on = this.s.features[f];
+    return html`<div class="power">${this.toggle({ on, title: this.t(`feature.${f}`), sub: this.t(on ? "features.on" : "features.off"), icon: icon("power"), disabled: !!missing(f, this.inv), flip: () => this.switchFeature(f) })}</div>`;
+  }
+  /** What every page of a feature begins with. Its switch is there for people who come back later: in the setup they have just switched it on. */
+  private hero(f: (typeof OFFERED)[number]) {
+    const t = this.t, on = this.s.features[f];
+    return html`<header class="card hero ${this.inSettings && !on ? "rests" : ""}"><div class="tx"><h1 class="h">${t(`feature.${f}`)}</h1><p class="lead">${t(`feature.${f}.sub`)}</p>
+      ${this.inSettings ? html`<button class="r ${on ? "on" : ""}" role="switch" aria-checked=${on} aria-label=${t(`feature.${f}`)} ?disabled=${!!missing(f, this.inv)} @click=${() => this.switchFeature(f)}><span class="disc">${icon("power")}</span><span class="t"><b>${t(on ? "features.on" : "features.off")}</b></span><span class="sw"></span></button>` : nothing}</div>
+      <div class="im" aria-hidden="true">${featureArt[f]()}</div></header>`;
+  }
+  /** What the lamps of the evening look like: the light of the day from its evening to its night, or always as bright as somebody wants it. */
+  private shine() {
+    const t = this.t, s = this.s, e = s.options.evening, own = e.level !== undefined, { work: plan } = s.house.plan, skip = s.house.skip.work, curve = s.house.curve;
+    const from = plan.evening, to = e.until?.work ?? (skip.includes("night") ? 1620 : plan.night), cosy = curve.evening, calm = skip.includes("winddown") ? cosy : curve.winddown, at = (m: number) => { const day = lightAt(plan, skip, curve, m, "normal") ?? cosy; return { level: own ? e.level! : Math.min(Math.max(day.level, calm.level), cosy.level), kelvin: Math.min(Math.max(day.kelvin, calm.kelvin), cosy.kelvin) }; };
+    const colour = (m: number) => { const { level, kelvin } = at(m); return `color-mix(in srgb, ${tone(kelvin)} ${Math.round(16 + level * 0.84)}%, #1d1916)`; }, word = (kelvin: number) => t(`warmth.${([2100, 2400, 2900, 3600, 4500].findIndex((k) => kelvin <= k) + 1 || 6) as 1 | 2 | 3 | 4 | 5 | 6}`);
+    const stops = (["evening", "winddown"] as const).filter((p) => !skip.includes(p) && plan[p] < to).map((p) => { const { level, kelvin } = own ? { ...curve[p], level: e.level! } : curve[p]; const dusk = p === "evening" && e.when === "dark"; return { at: plan[p], when: dusk ? t("ask.evening.first") : clock(plan[p]), name: dusk ? t("ask.evening.first.sub") : t(`phase.${p}`), says: t("ask.evening.level", level, word(kelvin)) }; });
+    const x = (m: number) => `${(((m - from) / Math.max(1, to - from)) * 100).toFixed(1)}%`;
+    return box({ title: t("ask.evening.light"), note: t(own ? "ask.evening.own.sub" : "ask.evening.day.sub") }, html`${this.segment(t("ask.evening.light"), [["day", t("ask.evening.day")], ["own", t("ask.evening.own")]], own ? "own" : "day", (v) => this.store.change((y) => { if (v === "own") y.options.evening.level = y.options.evening.level ?? 40; else delete y.options.evening.level; }))}
+      <div class="band" aria-hidden="true" style="background:linear-gradient(90deg, ${Array.from({ length: 25 }, (_, i) => colour(from + ((to - from) * i) / 24.01)).join(", ")})">${stops.slice(1).map((p) => html`<i style="left:${x(p.at)}"></i>`)}</div>
+      <ul class="times">${stops.map((p) => html`<li><b class="num">${p.when}</b><span>${p.name}</span><small class="num">${p.says}</small></li>`)}<li><b class="num">${clock(to)}</b><span>${e.until ? t("ask.evening.end.own.short") : t("phase.night")}</span><small>${t("ask.evening.goes")}</small></li></ul>
+      ${own ? html`<tars-slide .value=${e.level} .min=${5} .max=${100} .step=${5} .label=${t("house.level")} .text=${`${e.level} %`} .track=${`linear-gradient(90deg, #2b2520, ${tone(2500)})`} @slide=${(y: CustomEvent<number>) => this.store.change((z) => (z.options.evening.level = y.detail))}></tars-slide>` : html`<button class="btn small" @click=${() => this.go({ page: "house" })}>${icon("clock", 18)}${t("ask.evening.plan")}</button>`}`);
+  }
+  /** When the lamps of the evening go off: with the night, or at a time of their own, which may be another one before a day off. */
+  private ending(night?: string) {
+    const t = this.t, s = this.s, { until, when } = s.options.evening, ends = (key: "work" | "free") => (s.house.skip[key].includes("night") ? 1620 : s.house.plan[key].night);
+    // never before it begins, as far as that is known: sunset is another one every day
+    const first = (key: "work" | "free") => (when === "evening" && !s.house.skip[key].includes("evening") ? Math.max(900, s.house.plan[key].evening + 15) : 900), late = (key: "work" | "free", x: number) => Math.min(1620, Math.max(first(key), x));
+    const set = (key: "work" | "free") => (v: number) => this.store.change((x) => (x.options.evening.until![key] = late(key, v)));
+    return box({ title: t("ask.evening.end"), note: t(until ? "ask.evening.end.own.sub" : night ? "ask.evening.end.night.sub" : "ask.evening.off.none") }, html`${this.segment(t("ask.evening.end"), [["night", t("ask.evening.at", night ?? clock(180))], ["own", t("ask.evening.end.own")]], until ? "own" : "night", (v) => this.store.change((x) => { const e = x.options.evening; if (v === "own") e.until ??= { work: late("work", ends("work")), free: late("free", ends("free")) }; else delete e.until; }))}
+      ${until ? lines((["work", "free"] as const).map((key) => line(t(`ask.evening.end.${key}`), this.time(until[key], set(key), t(`ask.evening.end.${key}`), [first(key), 1620])))) : nothing}`);
+  }
+  /** The same light before the day begins, for those who like it. */
+  private morning() {
+    const t = this.t, s = this.s, e = s.options.evening, m = e.morning, lamps = this.inv.devices.filter((d) => e.on.includes(d.id));
+    const set = (to: (m: NonNullable<typeof e.morning>) => void) => this.store.change((x) => to(x.options.evening.morning!));
+    const flip = () => this.store.change((x) => { const o = x.options.evening; if (o.morning) delete o.morning; else o.morning = { from: x.house.plan.work.waking - 30, until: "light", lamps: [...o.on] }; });
+    return box({ title: t("ask.evening.morning"), note: t("ask.evening.morning.sub"), turn: { on: !!m, flip, disabled: !lamps.length } }, m ? lines(
+      line(t("ask.evening.begins"), this.time(m.from, (v) => set((x) => (x.from = Math.min(600, Math.max(240, v)))), t("ask.evening.begins"), [240, 600])),
+      html`<div class="line"><span class="t"><b>${t("ask.evening.ends")}</b></span>${m.until === "light" ? nothing : this.time(m.until, (v) => set((x) => (x.until = Math.min(720, Math.max(x.from + 15, v)))), t("ask.evening.ends.at"), [m.from + 15, 720])}
+        <div class="more">${this.segment(t("ask.evening.ends"), [["light", t("ask.evening.ends.light")], ["time", t("ask.evening.ends.time")]], m.until === "light" ? "light" : "time", (v) => set((x) => (x.until = v === "light" ? "light" : Math.max(x.from + 60, 510))))}</div></div>`,
+      html`<div class="line"><span class="t"><b>${t("ask.evening.which")}</b></span><div class="more chips">${lamps.map((d) => this.pick(nameOf(s, d), m.lamps.includes(d.id), () => set((x) => this.flip(x.lamps, d.id)), this.deviceIcon(d, 16)))}</div></div>`) : nothing);
   }
   private ask(f: Ask) {
-    const t = this.t, s = this.s, o = s.options, title = this.head(t(`ask.${f}.title`), t(`ask.${f}.lead`)), pic = html`<div class="card shot only">${featureArt[f]()}</div>`;
+    const t = this.t, s = this.s, o = s.options, hero = this.hero(f), question = { title: t(`ask.${f}.title`), note: t(`ask.${f}.lead`) };
     const withKind = (...k: string[]) => s.rooms.filter((r) => devicesIn(this.inv, s, r.id).some((d) => k.includes(d.kind)));
-    const lampsOf = (room: string) => devicesIn(this.inv, s, room).filter((d) => isLamp(d, s));
-    const chips = (list: Device[], chosen: string[], flip: (id: string) => void) => html`<div class="chips">${list.map((d) => this.pick(nameOf(s, d), chosen.includes(d.id), () => flip(d.id), this.deviceIcon(d, 16)))}</div>`;
+    const lampsOf = (room: string) => devicesIn(this.inv, s, room).filter((d) => isLamp(d, s)), lit = s.rooms.filter((r) => lampsOf(r.id).length);
+    const chips = (list: Device[], chosen: string[], flip: (id: string) => void) => list.map((d) => this.pick(nameOf(s, d), chosen.includes(d.id), () => flip(d.id), this.deviceIcon(d, 16)));
+    const some = (list: string[], ids: string[], on: boolean) => (on ? [...new Set([...list, ...ids])] : list.filter((id) => !ids.includes(id)));
     const after = this.inv.learned.filter((l) => l.what === "after"), woke = this.inv.learned.find((l) => l.what === "wake");
     if (f === "motion") {
-      const lit = s.rooms.filter((r) => o.motion.rooms.includes(r.id)), several = lit.map((r) => ({ r, lamps: lampsOf(r.id) })).filter((x) => x.lamps.length > 1);
-      const blind = lit.filter((r) => !devicesIn(this.inv, s, r.id).some((d) => d.entities?.lux));
-      return html`${title}${pic}${this.optionRooms(o.motion.rooms, withKind("motion", "presence"), (x) => x.options.motion.rooms)}
-      <section><h2 class="lab">${t("ask.motion.time")}</h2>${this.segment(t("ask.motion.time"), [...new Set([1, 3, 5, 10, ...after.map((l) => l.minutes)])].sort((a, b) => a - b).map((n) => [n, t("ask.minutes", n)] as [number, string]), o.motion.minutes, (v) => this.store.change((x) => (x.options.motion.minutes = v)))}${this.taken(after.find((l) => l.minutes === o.motion.minutes)?.from)}</section>${several.length ? html`<section><h2 class="lab">${t("ask.motion.lamps")}</h2><div class="byroom">${several.map(({ r, lamps }) => html`<section><div class="rh"><h3>${roomIcon(r.icon, 18)}${r.name}</h3></div>${chips(lamps, lamps.map((d) => d.id).filter((id) => !o.motion.without.includes(id)), (id) => this.store.change((x) => this.flip(x.options.motion.without, id)))}</section>`)}</div></section>` : nothing}
-      ${blind.length ? html`<section><h2 class="lab">${t("ask.motion.dark")}</h2><p class="note">${t("ask.motion.dark.sub")}</p>${this.optionRooms(o.motion.dark, blind, (x) => x.options.motion.dark)}</section>` : nothing}`;
+      const chosen = s.rooms.filter((r) => o.motion.rooms.includes(r.id)), several = chosen.map((r) => ({ r, lamps: lampsOf(r.id) })).filter((x) => x.lamps.length > 1);
+      const blind = chosen.filter((r) => !devicesIn(this.inv, s, r.id).some((d) => d.entities?.lux));
+      return html`${hero}${box(question, this.optionRooms(o.motion.rooms, withKind("motion", "presence"), (x) => x.options.motion.rooms))}
+        ${box({ title: t("ask.motion.time"), note: t("ask.motion.time.sub") }, html`${this.segment(t("ask.motion.time"), [...new Set([1, 3, 5, 10, ...after.map((l) => l.minutes)])].sort((a, b) => a - b).map((n) => [n, t("ask.minutes", n)] as [number, string]), o.motion.minutes, (v) => this.store.change((x) => (x.options.motion.minutes = v)))}${this.taken(after.find((l) => l.minutes === o.motion.minutes)?.from)}`)}
+        ${several.length ? box({ title: t("ask.motion.lamps"), wide: true }, html`<div class="byroom">${several.map(({ r, lamps }) => roomLine(roomIcon(r.icon, 20), r.name, chips(lamps, lamps.map((d) => d.id).filter((id) => !o.motion.without.includes(id)), (id) => this.store.change((x) => this.flip(x.options.motion.without, id)))))}</div>`) : nothing}
+        ${blind.length ? box({ title: t("ask.motion.dark"), note: t("ask.motion.dark.sub"), wide: true }, this.optionRooms(o.motion.dark, blind, (x) => x.options.motion.dark)) : nothing}`;
     }
     if (f === "evening") {
-      const night = [s.house.skip.work, s.house.skip.free].every((x) => x.includes("night")) ? undefined : clock(s.house.plan.work.night), off = o.evening.off;
-      return html`${title}${pic}<section><h2 class="lab">${t("ask.evening.when")}</h2>${this.segment(t("ask.evening.when"), [["dark", t("ask.evening.dark")], ["evening", t("ask.evening.evening", clock(s.house.plan.work.evening))]], o.evening.when, (v) => this.store.change((x) => (x.options.evening.when = v)))}</section>
-        <section><h2 class="lab">${t("ask.evening.on")}</h2>${this.byRoom((d) => isLamp(d, s), o.evening.on, (x, ids, on) => { const e = x.options.evening; e.on = on ? [...new Set([...e.on, ...ids])] : e.on.filter((id) => !ids.includes(id)); if (on) e.off = [...new Set([...e.off, ...ids])]; })}</section>
-        <section><h2 class="lab">${night ? t("ask.evening.off", night) : t("ask.evening.off", clock(180))}</h2><p class="note">${t(night ? "ask.evening.off.sub" : "ask.evening.off.none")}</p><div class="chips">${s.rooms.map((r) => ({ r, ids: lampsOf(r.id).map((d) => d.id) })).filter((x) => x.ids.length).map(({ r, ids }) => { const n = ids.filter((id) => off.includes(id)).length; return this.pick(n && n < ids.length ? t("ask.evening.part", r.name, n, ids.length) : r.name, n > 0, () => this.store.change((x) => (x.options.evening.off = n < ids.length ? [...new Set([...off, ...ids])] : off.filter((id) => !ids.includes(id)))), roomIcon(r.icon, 18)); })}</div></section>`;
+      const night = [s.house.skip.work, s.house.skip.free].every((x) => x.includes("night")) ? undefined : clock(s.house.plan.work.night), off = o.evening.off, dark = o.evening.when === "dark", sunset = this.inv.sun?.set;
+      const rooms = lit.map((r) => ({ r, ids: lampsOf(r.id).map((d) => d.id).filter((id) => !o.evening.until || !o.evening.on.includes(id)) })).filter((x) => x.ids.length);
+      return html`${hero}${box({ ...question, wide: true }, this.byRoom((d) => isLamp(d, s), o.evening.on, (x, ids, on) => { const e = x.options.evening; e.on = some(e.on, ids, on); if (e.morning) e.morning.lamps = e.morning.lamps.filter((id) => e.on.includes(id)); if (on) e.off = some(e.off, ids, true); }))}
+        ${box({ title: t("ask.evening.when"), note: !dark ? t("ask.evening.evening.sub") : sunset ? t("house.dusk.today", clock(sunset)) : t("ask.evening.dark.sub") }, this.segment(t("ask.evening.when"), [["dark", t("ask.evening.dark")], ["evening", t("ask.evening.at", clock(s.house.plan.work.evening))]], o.evening.when, (v) => this.store.change((x) => (x.options.evening.when = v))))}
+        ${this.ending(night)}${this.shine()}${this.morning()}
+        ${rooms.length ? box({ title: t("ask.evening.off", night ?? clock(180)), note: t(!night ? "ask.evening.off.none" : o.evening.until ? "ask.evening.off.own" : "ask.evening.off.sub"), wide: true }, html`<div class="chips">${rooms.map(({ r, ids }) => { const n = ids.filter((id) => off.includes(id)).length; return this.pick(n && n < ids.length ? t("ask.evening.part", r.name, n, ids.length) : r.name, n > 0, () => this.store.change((x) => (x.options.evening.off = some(off, ids, n < ids.length))), roomIcon(r.icon, 18)); })}</div>`) : nothing}`;
     }
-    if (f === "follow") return html`${title}${pic}${this.byRoom((d) => isLamp(d, s) && !!d.can, o.follow.lamps, (x, ids, on) => { const e = x.options.follow; e.lamps = on ? [...new Set([...e.lamps, ...ids])] : e.lamps.filter((id) => !ids.includes(id)); })}`;
-    if (f === "wake") return html`${title}${pic}<div class="chips" role="radiogroup">${s.rooms.filter((r) => lampsOf(r.id).length).map((r) => this.pick(r.name, o.wake.room === r.id, () => this.store.change((x) => { x.options.wake.room = r.id; x.options.wake.lamps = lampsOf(r.id).map((d) => d.id); }), roomIcon(r.icon, 18)))}</div>
-      <section><h2 class="lab">${t("ask.wake.at")}</h2><div class="stack">${(["work", "free"] as const).map((key) => { const on = !s.house.skip[key].includes("waking"), day = t(`house.${key}`); return html`<div class="card wk"><button class="r ${on ? "on" : ""}" role="switch" aria-checked=${on} @click=${() => this.skipPhase("waking", key)}><span class="t"><b>${day}</b><small>${on ? t("ask.wake.on") : t("ask.wake.off")}</small></span><span class="sw"></span></button>${on ? this.time(s.house.plan[key].waking, (v) => this.setPhase("waking", v, key), day, limits("waking")) : nothing}</div>`; })}</div></section>
-      ${o.wake.room ? html`<section><h2 class="lab">${t("ask.wake.lamps")}</h2>${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}${this.taken(woke && woke.lamps.length === o.wake.lamps.length && woke.lamps.every((id) => o.wake.lamps.includes(id)) ? woke.from : undefined)}</section>` : nothing}`;
-    if (f === "timer") return html`${title}${pic}${chips(this.inv.devices.filter((d) => ["plug", "media"].includes(d.kind) && !s.devices[d.id]?.lamp && !s.devices[d.id]?.hidden && s.devices[d.id]?.room), o.timer.devices, (id) => this.store.change((x) => this.flip(x.options.timer.devices, id)))}`;
+    if (f === "follow") return html`${hero}${box({ ...question, wide: true }, this.byRoom((d) => isLamp(d, s) && !!d.can, o.follow.lamps, (x, ids, on) => (x.options.follow.lamps = some(x.options.follow.lamps, ids, on))))}`;
+    if (f === "wake") return html`${hero}${box(question, html`<div class="chips" role="radiogroup" aria-label=${question.title}>${lit.map((r) => this.pick(r.name, o.wake.room === r.id, () => this.store.change((x) => { x.options.wake.room = r.id; x.options.wake.lamps = lampsOf(r.id).map((d) => d.id); }), roomIcon(r.icon, 18)))}</div>`)}
+      ${box({ title: t("ask.wake.at"), note: t("ask.wake.at.sub") }, lines((["work", "free"] as const).map((key) => { const on = !s.house.skip[key].includes("waking"), day = t(`house.${key}`); return line(day, html`<span class="ctl">${on ? this.time(s.house.plan[key].waking, (v) => this.setPhase("waking", v, key), day, limits("waking")) : nothing}<button class="swb" role="switch" aria-checked=${on} aria-label=${`${day}: ${t("ask.wake.on")}`} @click=${() => this.skipPhase("waking", key)}><span class="sw"></span></button></span>`, t(on ? "ask.wake.on" : "ask.wake.off")); })))}
+      ${o.wake.room ? box({ title: t("ask.wake.lamps"), wide: true }, html`<div class="chips">${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}</div>${this.taken(woke && woke.lamps.length === o.wake.lamps.length && woke.lamps.every((id) => o.wake.lamps.includes(id)) ? woke.from : undefined)}`) : nothing}`;
+    if (f === "timer") return html`${hero}${box({ ...question, wide: true }, this.byRoom((d) => ["plug", "media"].includes(d.kind) && !isLamp(d, s), o.timer.devices, (x, ids, on) => (x.options.timer.devices = some(x.options.timer.devices, ids, on))))}`;
     if (f === "climate") {
       const set = (k: "from" | "to", d: number) => this.store.change((x) => { const c = x.options.climate; c[k] = Math.min(k === "from" ? c.to - 5 : 80, Math.max(k === "to" ? c.from + 5 : 20, c[k] + d)); });
-      const step = (k: "from" | "to") => html`<div><span class="lab">${t(`ask.climate.${k}`)}</span><span class="time"><button class="round" aria-label="−5" @click=${() => set(k, -5)}>${icon("minus")}</button><b class="num">${o.climate[k]} %</b><button class="round" aria-label="+5" @click=${() => set(k, 5)}>${icon("plus")}</button></span></div>`;
-      return html`${title}${pic}${this.optionRooms(o.climate.rooms, withKind("air", "climate"), (x) => x.options.climate.rooms)}<section><h2 class="lab">${t("ask.climate.band", o.climate.from, o.climate.to)}</h2><div class="card quiet">${step("from")}${step("to")}</div></section>`;
+      const step = (k: "from" | "to") => line(t(`ask.climate.${k}`), html`<span class="time"><button class="round" aria-label="−5" @click=${() => set(k, -5)}>${icon("minus")}</button><b class="num">${o.climate[k]} %</b><button class="round" aria-label="+5" @click=${() => set(k, 5)}>${icon("plus")}</button></span>`);
+      return html`${hero}${box(question, this.optionRooms(o.climate.rooms, withKind("air", "climate"), (x) => x.options.climate.rooms))}${box({ title: t("ask.climate.band", o.climate.from, o.climate.to), note: t("ask.climate.band.sub") }, lines(step("from"), step("to")))}`;
     }
     if (f === "choreo") {
       const has = (room: string) => o.choreo.moments.some((m) => m.room === room && m.plays === "room"), rooms = s.rooms.filter((r) => lampsOf(r.id).length > 1);
-      return html`${title}${pic}<div class="chips">${rooms.map((r) => this.pick(r.name, has(r.id), () => this.store.change((x) => {
+      return html`${hero}${box({ ...question, wide: true }, html`<div class="chips">${rooms.map((r) => this.pick(r.name, has(r.id), () => this.store.change((x) => {
         const c = x.options.choreo;
         if (has(r.id)) c.moments = c.moments.filter((m) => m.room !== r.id || m.plays !== "room"); else c.moments.push(compose("arrive", this.inv, x, r.id, t));
-      }), roomIcon(r.icon, 18)))}</div><p class="note">${t("ask.choreo.more")}</p>`;
+      }), roomIcon(r.icon, 18)))}</div><p class="note">${t("ask.choreo.more")}</p>`)}`;
     }
-    if (f === "simulation") return html`${title}${pic}${this.byRoom((d) => isLamp(d, s), o.simulation.lamps, (x, ids, on) => { const e = x.options.simulation; e.lamps = on ? [...new Set([...e.lamps, ...ids])] : e.lamps.filter((id) => !ids.includes(id)); })}`;
-    if (f === "camera") return html`${title}${pic}${this.cameras()}`;
-    if (f === "guard") return html`${title}${pic}${sensorChips(this.inv, s, (id) => this.store.change((x) => this.flip(x.options.guard.sensors, id)))}${this.inv.devices.some((d) => ["motion", "presence"].includes(d.kind) && o.guard.sensors.includes(d.id)) ? html`<p class="hint">${icon("alert")}<span>${t("ask.guard.pets")}</span></p>` : nothing}
-      <section><h2 class="lab">${t("ask.guard.calm")}</h2>${this.segment(t("ask.guard.calm"), [5, 10, 20].map((n) => [n, t("ask.minutes", n)] as [number, string]), o.guard.calm, (v) => this.store.change((x) => (x.options.guard.calm = v)))}</section>
-      ${this.inv.devices.some((d) => d.kind === "vacuum") ? this.toggle({ on: o.guard.robot, title: t("ask.guard.robot"), sub: t("ask.guard.robot.sub"), icon: icon("vacuum"), flip: () => this.store.change((x) => (x.options.guard.robot = !x.options.guard.robot)) }) : nothing}`;
-    const net = this.inv.outside, line = (ok: boolean, key: Key) => html`<li class=${ok ? "ok" : "no"}>${icon(ok ? "check" : "close", 18)}${t(key)}</li>`;
-    return html`${title}${pic}${this.optionRooms(o.guests.rooms, s.rooms.filter((r) => lampsOf(r.id).length), (x) => x.options.guests.rooms)}
-      <section><h2 class="lab">${t("ask.guests.shared")}</h2>${this.optionRooms(o.guests.shared, s.rooms.filter((r) => lampsOf(r.id).length && !o.guests.rooms.includes(r.id)), (x) => x.options.guests.shared)}</section>
-      ${/* a door is nothing a home could know, so it has to be asked */ s.rooms.some((r) => o.guests.rooms.includes(r.id)) ? html`<section><h2 class="lab">${t("ask.guests.door")}</h2><div class="stack">${s.rooms.filter((r) => o.guests.rooms.includes(r.id)).map((r) => {
-        const to = o.guests.open[r.id], near = s.rooms.filter((x) => x.id !== r.id && lampsOf(x.id).length && !o.guests.rooms.includes(x.id));
-        return html`<div class="card door"><div class="view">${nextDoorArt(!to ? "door" : to.length ? "rest" : "open")}</div><div class="in"><div class="rh"><h3>${roomIcon(r.icon, 18)}${r.name}</h3></div>
+    if (f === "simulation") return html`${hero}${box({ ...question, wide: true }, this.byRoom((d) => isLamp(d, s), o.simulation.lamps, (x, ids, on) => (x.options.simulation.lamps = some(x.options.simulation.lamps, ids, on))))}`;
+    if (f === "camera") return html`${hero}${this.cameras()}`;
+    if (f === "guard") {
+      const robot = this.inv.devices.some((d) => d.kind === "vacuum");
+      return html`${hero}${box({ ...question, wide: true }, html`${sensorChips(this.inv, s, (id) => this.store.change((x) => this.flip(x.options.guard.sensors, id)))}${this.inv.devices.some((d) => ["motion", "presence"].includes(d.kind) && o.guard.sensors.includes(d.id)) ? html`<p class="hint">${icon("alert")}<span>${t("ask.guard.pets")}</span></p>` : nothing}`)}
+        ${box({ title: t("ask.guard.calm"), note: t("ask.guard.calm.sub"), wide: !robot }, this.segment(t("ask.guard.calm"), [5, 10, 20].map((n) => [n, t("ask.minutes", n)] as [number, string]), o.guard.calm, (v) => this.store.change((x) => (x.options.guard.calm = v))))}
+        ${robot ? box({ title: t("ask.guard.robot"), note: t("ask.guard.robot.sub"), turn: { on: o.guard.robot, flip: () => this.store.change((x) => (x.options.guard.robot = !x.options.guard.robot)) } }) : nothing}`;
+    }
+    const net = this.inv.outside, check = (ok: boolean, key: Key) => html`<li class=${ok ? "ok" : "no"}>${icon(ok ? "check" : "close", 18)}${t(key)}</li>`, theirs = s.rooms.filter((r) => o.guests.rooms.includes(r.id));
+    return html`${hero}${box(question, this.optionRooms(o.guests.rooms, lit, (x) => x.options.guests.rooms))}
+      ${box({ title: t("ask.guests.shared"), note: t("ask.guests.shared.sub") }, this.optionRooms(o.guests.shared, lit.filter((r) => !o.guests.rooms.includes(r.id)), (x) => x.options.guests.shared))}
+      ${/* a door is nothing a home could know, so it has to be asked */ theirs.length ? box({ title: t("ask.guests.door"), wide: true }, html`<div class="doors">${theirs.map((r) => {
+        const to = o.guests.open[r.id], near = lit.filter((x) => x.id !== r.id && !o.guests.rooms.includes(x.id));
+        return html`<div class="door"><div class="view">${nextDoorArt(!to ? "door" : to.length ? "rest" : "open")}</div><div class="in"><h3>${roomIcon(r.icon, 20)}${r.name}</h3>
           ${this.segment(`${r.name}: ${t("ask.guests.door")}`, [["yes", t("ask.guests.door.yes")], ["no", t("ask.guests.door.no")]], to ? "no" : "yes", (v) => this.store.change((x) => { if (v === "yes") delete x.options.guests.open[r.id]; else x.options.guests.open[r.id] ??= []; }))}
-          ${to ? html`<div class="to"><h3 class="lab">${t("ask.guests.open")}</h3>${this.optionRooms(to, near, (x) => (x.options.guests.open[r.id] ??= []))}<p class="note">${t("ask.guests.open.sub")}</p></div>` : nothing}</div></div>`; })}</div></section>` : nothing}
-      <label><span class="lab">${t("ask.guests.wifi")}</span><input class="field" id="wifi" maxlength="32" autocomplete="off" .value=${o.guests.wifi} @input=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.store.change((x) => (x.options.guests.wifi = v)); }}><small class="note">${t("ask.guests.wifi.sub")}</small></label>${o.guests.wifi && this.act.open ? html`<button class="btn small" @click=${() => this.act.open!("password")}>${t("ask.guests.wifi.open")}</button>` : nothing}
-      <section class="card sees"><h2 class="lab">${t("ask.guests.check")}</h2><ul>${line(net.https, "ask.guests.https")}${line(net.proxy, "ask.guests.proxy")}</ul>${net.https && net.proxy ? nothing : html`<p class="note">${net.https ? t("ask.guests.proxy.how") : `${t("ask.guests.https.how")} ${t("ask.guests.wait")}`}</p>${this.act.open ? html`<button class="btn small net" @click=${() => this.act.open!("network")}>${t("ask.guests.open.net")}</button>` : nothing}`}</section>`;
+          ${to ? html`<div class="to"><h3 class="lab">${t("ask.guests.open")}</h3>${this.optionRooms(to, near, (x) => (x.options.guests.open[r.id] ??= []))}<p class="note">${t("ask.guests.open.sub")}</p></div>` : nothing}</div></div>`; })}</div>`) : nothing}
+      ${box({ title: t("ask.guests.wifi"), note: t("ask.guests.wifi.sub") }, html`<input class="field" id="wifi" aria-label=${t("ask.guests.wifi")} maxlength="32" autocomplete="off" .value=${o.guests.wifi} @input=${(e: Event) => { const v = (e.target as HTMLInputElement).value; this.store.change((x) => (x.options.guests.wifi = v)); }}>${o.guests.wifi && this.act.open ? html`<button class="btn small" @click=${() => this.act.open!("password")}>${t("ask.guests.wifi.open")}</button>` : nothing}`)}
+      ${box({ title: t("ask.guests.check"), note: t("ask.guests.check.sub") }, html`<ul class="sees">${check(net.https, "ask.guests.https")}${check(net.proxy, "ask.guests.proxy")}</ul>${net.https && net.proxy ? nothing : html`<p class="note">${net.https ? t("ask.guests.proxy.how") : `${t("ask.guests.https.how")} ${t("ask.guests.wait")}`}</p>${this.act.open ? html`<button class="btn small net" @click=${() => this.act.open!("network")}>${t("ask.guests.open.net")}</button>` : nothing}`}`)}`;
   }
   /** Lamps by room, one by one or all of a room at once. */
   private byRoom(fits: (d: Device) => boolean, chosen: string[], set: (s: Settings, ids: string[], on: boolean) => void) {
     const s = this.s, rooms = s.rooms.map((r) => ({ r, lamps: devicesIn(this.inv, s, r.id).filter(fits) })).filter((x) => x.lamps.length);
-    return html`<div class="byroom">${rooms.map(({ r, lamps }) => { const ids = lamps.map((d) => d.id), all = ids.every((id) => chosen.includes(id)); return html`<section><div class="rh"><h3>${roomIcon(r.icon, 18)}${r.name}</h3>${ids.length > 1 ? html`<button class="all" aria-label=${`${r.name}: ${this.t(all ? "ask.none" : "ask.all")}`} @click=${() => this.store.change((x) => set(x, ids, !all))}>${this.t(all ? "ask.none" : "ask.all")}</button>` : nothing}</div><div class="chips">${lamps.map((d) => { const on = chosen.includes(d.id); return this.pick(nameOf(s, d), on, () => this.store.change((x) => set(x, [d.id], !on)), this.deviceIcon(d, 16)); })}</div></section>`; })}</div>`;
+    return html`<div class="byroom">${rooms.map(({ r, lamps }) => {
+      const ids = lamps.map((d) => d.id), all = ids.every((id) => chosen.includes(id)), word = this.t(all ? "ask.none" : "ask.all");
+      return roomLine(roomIcon(r.icon, 20), r.name, lamps.map((d) => { const on = chosen.includes(d.id); return this.pick(nameOf(s, d), on, () => this.store.change((x) => set(x, [d.id], !on)), this.deviceIcon(d, 16)); }),
+        ids.length > 1 ? html`<button class="all" aria-label=${`${r.name}: ${word}`} @click=${() => this.store.change((x) => set(x, ids, !all))}>${word}</button>` : nothing); })}</div>`;
   }
   private optionRooms(ids: string[], from: Room[], list: (s: Settings) => string[]) {
     return html`<div class="chips">${from.map((r) => this.pick(r.name, ids.includes(r.id), () => this.store.change((s) => this.flip(list(s), r.id)), roomIcon(r.icon, 18)))}</div>`;
@@ -804,7 +871,7 @@ export class TarsPage extends LitElement {
   private content() {
     const p = this.page;
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
-    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, cameras: () => html`${this.head(this.t("cameras.title"), this.t("cameras.lead"))}${this.cameras()}`, others: () => this.others(), overview: () => this.overview(), picture: () => html`${this.head(this.t("look.title"), this.t("look.lead"))}<tars-look .store=${this.store}></tars-look>`, front: () => this.front(), help: () => html`<tars-help .store=${this.store} .report=${this.act.report}></tars-help>`, done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
+    return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, modes: () => html`<tars-room-modes .store=${this.store} .live=${this.act.live} .real=${this.act.mode} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-room-modes>`, extras: () => (this.act.extras ? html`<tars-extras .s=${this.s} .act=${this.act.extras} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)}></tars-extras>` : nothing), cameras: () => html`${this.hero("camera")}${this.cameras()}`, others: () => this.others(), overview: () => this.overview(), picture: () => html`${this.head(this.t("look.title"), this.t("look.lead"))}<tars-look .store=${this.store}></tars-look>`, front: () => this.front(), help: () => html`<tars-help .store=${this.store} .report=${this.act.report}></tars-help>`, done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
   private sheetBody() {
     return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
@@ -813,7 +880,7 @@ export class TarsPage extends LitElement {
     if (!this.store) return nothing;
     this.pending = undefined;
     const sheet = !!this._sheet, demo = this._demo && this.inv.devices.find((d) => d.id === this._demo!.id), drag = this._drag && this.inv.devices.find((d) => d.id === this._drag!.id);
-    return html`<div class="wrap" ?inert=${sheet}><div class="pg ${this.page.replace(":", " ")}">${this.proposed()}${this.content()}</div></div>
+    return html`<div class="wrap" ?inert=${sheet}><div class="pg ${this.page === "cameras" ? "ask camera" : this.page.replace(":", " ")}">${this.proposed()}${this.inSettings && !this.moment && this.page === "moments" && !this.s.features.choreo ? this.power("choreo") : nothing}${this.content()}</div></div>
       ${this.bar()}
       <div class="scrim ${sheet ? "on" : ""}" @click=${this.close}></div>
       <div class="sheet ${this._sheet} ${sheet ? "on" : ""}" role="dialog" aria-modal="true" tabindex="-1" ?inert=${!sheet}><div>${this.sheetBody()}</div></div>
@@ -823,7 +890,7 @@ export class TarsPage extends LitElement {
       ${drag ? html`<div class="ghost" style="left:${this._drag!.x}px;top:${this._drag!.y}px">${this.deviceIcon(drag, 16)}<span>${this._sel.size > 1 ? this.t("rooms.count", this._sel.size) : nameOf(this.s, drag)}</span></div>` : nothing}`;
   }
 
-  static styles = [style, artStyle, css`
+  static styles = [style, artStyle, boxStyle, css`
     :host { display: block; }
     /* the editor for light moments fills the window instead of growing */
     .wrap { container-type: inline-size; } .cols, .col { display: grid; gap: 22px; align-content: start; }
@@ -843,10 +910,14 @@ export class TarsPage extends LitElement {
     .pic { position: relative; display: grid; grid-template-rows: auto 1fr; border-radius: 24px; overflow: hidden; background: var(--card); box-shadow: var(--edge); transition: transform .24s var(--spring), background-color .3s, color .3s; }
     .pic .im { display: block; aspect-ratio: 160 / 92; overflow: hidden; } .pic .tx { padding: 13px 16px 16px; line-height: 1.32; } .pic b { display: block; font-weight: 500; font-size: 15.5px; margin-bottom: 3px; } .pic small { display: block; font-size: 13px; color: var(--dim); text-wrap: pretty; }
     .pic > .sw { position: absolute; right: 12px; top: 12px; background: rgba(20, 14, 10, .6); }
-    .pic[role="switch"]:not(.on) .im { filter: saturate(.35) brightness(.72); } .pic .im { transition: filter .4s; }
+    .opens { transition: transform .5s var(--spring), background-color .3s; } .opens:has(> .open:active) { transform: scale(.975); transition-duration: .12s; } .pic > .open { position: absolute; z-index: 1; inset: 0; border-radius: inherit; } .pic > .open:focus-visible { outline-offset: -3px; }
+    .pic > .swb { position: absolute; z-index: 2; right: 0; top: 0; width: 68px; height: 50px; display: grid; place-items: center; border-radius: 18px; } .pic > .swb .sw { background: rgba(20, 14, 10, .6); } .opens .tx { padding-right: 42px; } .go { position: absolute; right: 13px; bottom: 17px; color: var(--dim); transition: translate .4s var(--out); }
+    .power { max-width: 460px; } .power .r { min-height: 62px; border-radius: 20px; background: var(--card); box-shadow: var(--edge); padding-right: 16px; }
+    .pic:is([role="switch"], .opens):not(.on) .im { filter: saturate(.35) brightness(.72); } .pic .im { transition: filter .4s; }
+    @media (hover: hover) and (pointer: fine) { .opens:hover { background: var(--row-hi); } .opens:hover .go { translate: 3px 0; } }
     .pic:disabled { cursor: default; opacity: .6; } .pic:disabled .sw { display: none; }
     .half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .half.tight { gap: 2px; }
-    .sees ul { display: grid; gap: 10px; } .sees li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.35; } .sees li svg { margin-top: 1px; } .sees .ok svg { color: var(--green); } .sees .no svg { color: var(--red); } .sees .note { margin-top: 12px; } .net { margin-top: 14px; }
+    .sees { display: grid; gap: 10px; } .sees li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.35; } .sees li svg { margin-top: 1px; } .sees .ok svg { color: var(--green); } .sees .no svg { color: var(--red); }
     .code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; padding: 14px 18px; resize: vertical; user-select: text; -webkit-user-select: text; }
     .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(1turn); } }
     .look { display: grid; gap: 26px; } .look .art { border-radius: 26px; aspect-ratio: 160 / 96; height: auto; }
@@ -885,8 +956,9 @@ export class TarsPage extends LitElement {
     .days .chip { flex: 1 1 44px; justify-content: center; padding: 0 6px; }
     .levels { display: grid; gap: 2px; border-radius: 22px; overflow: hidden; box-shadow: var(--edge); } .levels li { display: flex; gap: 14px; align-items: center; padding: 13px 16px; background: var(--card); } .levels .t { line-height: 1.35; } .levels b { font-weight: 500; } .levels small { display: block; font-size: 13px; color: var(--dim); text-wrap: pretty; }
     .danger .disc { background: #ff6b54; color: #2a0b05; } .urgent .disc { background: #ffb547; color: #2c1a02; } .normal .disc { background: var(--warm-bg); color: var(--warm); } .levels .danger { background: #43271f; } .levels .urgent { background: #3f3220; }
-    .door { padding: 0; overflow: hidden; } .door .view { aspect-ratio: 320 / 104; max-height: 184px; width: 100%; } .door .view svg { width: 100%; height: 100%; } .door .in { display: grid; gap: 14px; padding: 16px; } .door .rh { margin: 0; } .to { display: grid; gap: 10px; animation: rise .45s var(--out); } .to .lab { margin: 4px 0 0; }
-    .wk { padding: 6px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 18px; } .wk .r { flex: 1 1 240px; background: none; } .wk .time { padding: 4px 12px 8px; }
+    .box > .band { margin-top: -2px; } .band { position: relative; height: 62px; border-radius: 18px; overflow: hidden; transition: background .4s; } .band i { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(20, 14, 10, .35); }
+    .times { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; } .times li { display: grid; align-content: start; line-height: 1.35; } .times b { font-size: 17px; font-weight: 450; letter-spacing: -.02em; } .times span { font-size: 13.5px; } .times small { font-size: 12.5px; color: var(--dim); }
+
     .who { display: grid; gap: 10px; } .who b { font-weight: 500; font-size: 15.5px; } .who small { margin-top: -6px; color: var(--dim); font-size: 13px; line-height: 1.4; } .quiet { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; } .quiet .lab { margin-bottom: 6px; } .quiet .time input, .quiet .time b { font-size: 24px; width: 88px; }
     label .note { display: block; margin-top: 8px; }
     .taken { display: flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 13.5px; line-height: 1.3; color: var(--warm); } .taken svg { flex: none; } .q .taken { margin-top: 0; color: var(--warm); font-size: 13.5px; } .quiet .taken { grid-column: 1 / -1; }
@@ -895,7 +967,7 @@ export class TarsPage extends LitElement {
     .glow { display: grid; gap: 14px; padding: 14px 20px 6px; } .glow .lab { display: flex; justify-content: space-between; gap: 10px; } .glow .lab b { font-weight: 500; color: var(--text); } .days + .note { margin-top: 10px; }
     .fds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; } .fd { display: flex; flex-direction: column; gap: 16px; padding: 18px; } .fh { display: flex; gap: 14px; align-items: center; } .fh h2 { font-size: 17px; font-weight: 500; letter-spacing: -.015em; line-height: 1.22; } .fh small { font-size: 12.5px; color: var(--dim); }
     .fd dl { display: grid; gap: 12px; margin: 0; } .fd dl > div { display: grid; align-items: baseline; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; line-height: 1.4; } .fd dt { color: var(--dim); font-size: 13.5px; } .fd dd { margin: 0; text-wrap: pretty; } .fd dd small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--dim); } .fd dd.no { color: var(--dim); } .fd dd .plus { color: var(--warm); } .fe { margin-top: auto; display: grid; gap: 10px; } .fe .btn { width: 100%; min-height: 52px; } .state { display: flex; gap: 8px; min-height: 40px; font-size: 12.5px; line-height: 1.4; color: var(--dim); } .state b { font-weight: 500; color: var(--text); } .state svg { flex: none; margin-top: 1px; } .replace .state svg { color: var(--green); } .waiting .state svg, .changed .state svg { color: var(--amber); } .state .spin { flex: none; width: 16px; height: 16px; margin-top: 2px; }
-    .gone { display: grid; gap: 10px; } .gone li { display: flex; gap: 10px; line-height: 1.4; } .gone svg { flex: none; margin-top: 1px; color: var(--red); } section > .note { margin: -4px 0 12px; } .byroom { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 18px 28px; align-items: start; } .rh { display: flex; align-items: center; justify-content: space-between; min-height: 40px; } .rh h3 { display: flex; align-items: center; gap: 10px; font-weight: 500; } .rh svg { color: var(--dim); } .rh .all { min-height: 40px; padding: 0 10px; margin-right: -10px; border-radius: 22px; color: var(--dim); font-size: 13.5px; } .rh .all:hover { color: var(--text); } /* the lamps of the room begin right below: up from here, down from there */ .rh > .all { --reach: -4px min(0px, calc((100% - 44px) / 2)) 0; } .rh + .chips > .chip { --reach: 0 0 -4px; } .pickroom { display: grid; gap: 16px; max-height: 38dvh; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
+    .gone { display: grid; gap: 10px; } .gone li { display: flex; gap: 10px; line-height: 1.4; } .gone svg { flex: none; margin-top: 1px; color: var(--red); } section > .note { margin: -4px 0 12px; } .rh { display: flex; align-items: center; justify-content: space-between; min-height: 40px; } .rh h3 { display: flex; align-items: center; gap: 10px; font-weight: 500; } .rh svg { color: var(--dim); } .rh .all { min-height: 40px; padding: 0 10px; margin-right: -10px; border-radius: 22px; color: var(--dim); font-size: 13.5px; } .rh .all:hover { color: var(--text); } .pickroom { display: grid; gap: 16px; max-height: 38dvh; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; }
     .scrim { position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, .55); opacity: 0; pointer-events: none; transition: opacity .42s var(--out); } .scrim.on { opacity: 1; pointer-events: auto; }
     .sheet { position: fixed; z-index: 11; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; background: var(--sheet); border-radius: 32px; box-shadow: 0 -20px 60px rgba(0, 0, 0, .5), var(--edge); padding: 20px 20px 24px; transform: translateY(calc(100% + 60px)); visibility: hidden; transition: transform .5s var(--out), visibility 0s .5s; } .sheet.on { transform: none; visibility: visible; transition: transform .5s var(--out), visibility 0s; }
     .sheet > div { display: grid; gap: 18px; } .sh { display: flex; align-items: center; gap: 12px; } .sh h2 { flex: 1; font-size: 24px; font-weight: 450; letter-spacing: -.03em; line-height: 1.12; } .sh small { display: block; font-size: 13.5px; letter-spacing: 0; color: var(--dim); font-weight: 400; margin-top: 4px; }
@@ -927,9 +999,9 @@ export class TarsPage extends LitElement {
       .done .shot:has(.a-front) { width: min(540px, 100%); } .answer { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(540px, 100%); } .answer .note { grid-column: 1 / -1; }
       .done { justify-items: center; text-align: center; gap: 30px; } .done .shot { width: min(720px, 100%); } .done .lead { margin: 0 auto; }
       /* a question with its picture beside it */
-      .ask { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 36px; } .ask > * { grid-column: 2; } .ask > header { grid-column: 1 / -1; } .ask > .shot.only { grid-column: 1; grid-row: 2 / span 12; align-self: start; } .ask > .shot.only .art { aspect-ratio: 160 / 118; }
+
       /* cameras need the width: the picture of the question stands beside its words only */
-      .ask.camera { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } .ask.camera > header { grid-column: 1; align-self: center; } .ask.camera > .shot.only { grid-column: 2; grid-row: 1; } .ask.camera > .shot.only .art { aspect-ratio: 160 / 70; } .ask.camera > tars-cameras { grid-column: 1 / -1; }
+
       .ai .half { gap: 14px; } .ai > .stack:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 420px) { .half:not(.tight) { grid-template-columns: 1fr; } .sheet .half { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

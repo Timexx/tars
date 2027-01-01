@@ -10,5 +10,5 @@ SHARED = json.loads((Path(__file__).resolve().parents[1] / "shared" / "curve.jso
 
 def test_is_what_the_interface_calculates() -> None:
     for case in SHARED["cases"]:
-        light = light_at(case["plan"], case["skip"], SHARED["curve"], case["minute"], case["mode"])
+        light = light_at(case["plan"], case["skip"], SHARED["curve"], case["minute"], case["mode"], case.get("sunset"))
         assert (light and light._asdict()) == case["light"], case

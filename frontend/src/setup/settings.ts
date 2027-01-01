@@ -20,7 +20,7 @@ export class TarsSettings extends LitElement {
   act!: Actions;
   private _page: PageId = "rooms";
   private _open = false;
-  /** the light moment that is being worked on, or "new" */
+  /** what is being worked on in a page: the light moment, the room mode or the extra, or "new" */
   private _moment = "";
   protected follow = new Follow(this, () => this.store, () => this.requestUpdate());
   private _keys = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) this.close(); };
@@ -31,21 +31,27 @@ export class TarsSettings extends LitElement {
   }
   disconnectedCallback() { super.disconnectedCallback(); this.removeEventListener("keydown", this._keys); if (this._open) left = { page: this._page, moment: this._moment, at: Date.now() }; }
   private close() { this._open = false; this.dispatchEvent(new Event("close")); }
-  private go(p: PageId, moment = "") {
-    this._page = p; this._moment = moment; this._open = true; this.classList.remove("back");
-    this.updateComplete.then(() => this.renderRoot.querySelector("main")?.scrollTo(0, 0));
+  /** the page whose card was tapped to get here: there leads the way back */
+  private _from?: PageId;
+  /** how far down that page was */
+  private _at = 0;
+  private go(p: PageId, moment = "", from = p === this._page ? this._from : undefined, back = false) {
+    const all = this.renderRoot.querySelector("section");
+    if (from && from === this._page && from !== p) this._at = all?.scrollTop ?? 0;
+    this._page = p; this._moment = moment; this._open = true; this._from = from; this.classList.remove("back");
+    this.updateComplete.then(() => (all ?? this.renderRoot.querySelector("section"))?.scrollTo(0, back ? this._at : 0));
   }
   render() {
-    const t = say(this.store.s.language), here = this._page.startsWith("ask:") ? "features" : this._page;
+    const t = say(this.store.s.language), card = this._from === "features", here = this._page.startsWith("ask:") || (card && this._page !== "features") ? "features" : this._page;
     // where the way back leads from inside a page
-    const up = this._page.startsWith("ask:") ? { page: "features" as const, name: t("settings.features") } : this._moment ? { page: "moments" as const, name: t("settings.moments") } : undefined;
+    const up = this._moment ? { page: this._page, name: t(`settings.${this._page}` as Key), from: this._from } : this._page.startsWith("ask:") || card ? { page: "features" as const, name: t("settings.features"), back: card } : undefined, rise = () => up && this.go(up.page, "", "from" in up ? up.from : undefined, "back" in up && up.back);
     // the editor for light moments needs the width: the list of topics becomes a narrow one with only the icons
-    const slim = !!this._moment && this._moment !== "new";
+    const slim = this._page === "moments" && !!this._moment && this._moment !== "new";
     return html`<div class="all ${this._open ? "open" : ""} ${slim ? "slim" : ""}" role="dialog" aria-modal="true" aria-label=${t("settings.title")} tabindex="-1">
       <aside><div class="top"><h1>${t("settings.title")}</h1><button class="round x" aria-label=${t("nav.close")} @click=${this.close}>${icon("close")}</button></div>
-        <div class="list">${SECTIONS.filter((x) => (x.id !== "hue" || this.store.inv.hue || this.act.can?.hue !== false) && (x.id !== "moments" || this.store.s.features.choreo) && (x.id !== "cameras" || this.store.s.features.camera) && (x.id !== "front" || !!this.store.front) && (x.id !== "ai" || !!this.act.ai) && (x.id !== "help" || !!this.act.report)).map((x) => html`<button class="r" aria-current=${here === x.id} title=${slim ? t(`settings.${x.id}` as Key) : nothing} @click=${() => this.go(x.pages[0])}><span class="disc">${icon(x.icon as IconName)}</span><span class="t"><b>${t(`settings.${x.id}` as Key)}</b></span><span class="ch">${icon("chevron")}</span></button>`)}</div></aside>
-      <section><nav><button class="round bk" aria-label=${t("nav.back")} @click=${() => { if (up) this.go(up.page); else this._open = false; }}>${icon("back")}</button>${up ? html`<button class="chip up" @click=${() => this.go(up.page)}>${icon("back", 16)}${up.name}</button>` : nothing}<span></span><button class="round x" aria-label=${t("nav.close")} @click=${this.close}>${icon("close")}</button></nav>
-        <main><tars-page ?fill=${slim} .inSettings=${true} @up=${() => up && this.go(up.page)} @quit=${this.close} .store=${this.store} .act=${this.act} .page=${this._page} .moment=${this._moment} @moment=${(e: CustomEvent<string>) => this.go("moments", e.detail)} @go=${(e: CustomEvent<Partial<Place>>) => e.detail.page && this.go(e.detail.page)}></tars-page></main></section></div>`;
+        <div class="list">${SECTIONS.filter((x) => (x.id !== "hue" || this.store.inv.hue || this.act.can?.hue !== false) && (x.id !== "moments" || this.store.s.features.choreo) && (x.id !== "cameras" || this.store.s.features.camera) && (x.id !== "extras" || !!this.act.extras) && (x.id !== "front" || !!this.store.front) && (x.id !== "ai" || !!this.act.ai) && (x.id !== "help" || !!this.act.report)).map((x) => html`<button class="r" aria-current=${here === x.id} title=${slim ? t(`settings.${x.id}` as Key) : nothing} @click=${() => this.go(x.pages[0])}><span class="disc">${icon(x.icon as IconName)}</span><span class="t"><b>${t(`settings.${x.id}` as Key)}</b></span><span class="ch">${icon("chevron")}</span></button>`)}</div></aside>
+      <section><nav><button class="round bk" aria-label=${t("nav.back")} @click=${() => { if (up) rise(); else this._open = false; }}>${icon("back")}</button>${up ? html`<button class="chip up" @click=${rise}>${icon("back", 16)}${up.name}</button>` : nothing}<span></span><button class="round x" aria-label=${t("nav.close")} @click=${this.close}>${icon("close")}</button></nav>
+        <main><tars-page ?fill=${slim} .inSettings=${true} @up=${rise} @quit=${this.close} .store=${this.store} .act=${this.act} .page=${this._page} .moment=${this._moment} @moment=${(e: CustomEvent<string>) => this.go(this._page, e.detail)} @go=${(e: CustomEvent<Partial<Place>>) => e.detail.page && this.go(e.detail.page, "", this._page === "features" ? "features" : undefined)}></tars-page></main></section></div>`;
   }
   static styles = [style, css`
     :host { position: absolute; inset: 0; z-index: 5; display: block; }
@@ -60,7 +66,7 @@ export class TarsSettings extends LitElement {
       .all { display: grid; grid-template-columns: 290px minmax(0, 1fr); transition: grid-template-columns .5s var(--out); } .slim { grid-template-columns: 88px minmax(0, 1fr); } aside { overflow-x: hidden; } h1, .list .t { white-space: nowrap; transition: opacity .3s var(--out); } .slim h1, .slim .list .t { opacity: 0; } .list .r { overflow: hidden; transition: border-radius .5s var(--out), background-color .24s; } .slim .list .r { border-radius: 30px; } aside, section { position: relative; inset: auto; transform: none !important; opacity: 1 !important; visibility: visible; }
       aside { background: var(--bg2); box-shadow: 1px 0 0 var(--line); } .top { padding: 34px 24px 22px; } .list { padding: 0 14px 26px; gap: 4px; } .list .ch, .bk, .top .x { display: none; } .list .r { min-height: 52px; background: none; } .list .r:hover { background: var(--row); }
       .list .r[aria-current="true"] { background: var(--text); color: var(--ink); } .r[aria-current="true"] .disc { background: rgba(20, 19, 17, .1); } .up { display: inline-flex; }
-      nav { padding: 22px 28px 0 44px; } main { padding: 4px 44px 70px; }
+      nav { padding: 22px 28px 10px 44px; } main { padding: 12px 44px 70px; }
     }
     /* the editor brings its own way back and fills what is left of the window */
     @media ${WORK} { .slim section { overflow: hidden; } .slim nav { display: none; } .slim main { min-height: 0; padding: 14px 18px 16px 20px; } .slim main tars-page { max-width: none; } }

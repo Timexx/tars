@@ -52,6 +52,7 @@ ROOM_TYPES = {
     "terrace": "terrace",
 }
 LAMP_PRODUCTS = {
+    "onoff": ("DEMO-PL1", "Demo smart plug"),
     "dim": ("DEMO-WH1", "Demo White Lamp"),
     "temp": ("DEMO-AM1", "Demo Ambiance Lamp"),
     "color": ("DEMO-CL1", "Demo Colour Lamp"),
@@ -70,7 +71,7 @@ ARCHETYPES = (
     ("arc", "floor_lantern"),
     ("wall", "wall_lantern"),
 )
-STATE_KEYS = ("on", "brightness", "mirek", "xy", "points", "mode", "brightness_delta", "mirek_delta")
+STATE_KEYS = ("on", "brightness", "mirek", "xy", "points", "mode", "effect", "brightness_delta", "mirek_delta")
 
 
 def uid(kind: int, number: int) -> str:
@@ -105,6 +106,8 @@ def command_from(body: dict[str, Any]) -> dict[str, Any]:
     if "gradient" in body:
         command["points"] = [(p["color"]["xy"]["x"], p["color"]["xy"]["y"]) for p in body["gradient"]["points"]]
         command["mode"] = body["gradient"].get("mode", "interpolated_palette")
+    if "effects" in body:
+        command["effect"] = body["effects"]["effect"]
     if "duration" in body.get("dynamics", {}):
         command["duration"] = body["dynamics"]["duration"]
     for feature, amount, key in (
@@ -183,8 +186,9 @@ class Bridge:
             key, title = device["id"], device["name"][lang]
             by_key[key] = rid
             self._add_zigbee(zigbee_rid, rid, number + 1)
-            if device["kind"] == "light":
-                lamp = lamp_of[key] = self._build_lamp(uid(11, number), rid, device, title)
+            # Hue shows a socket as a light that can only be on or off
+            if device["kind"] in ("light", "plug"):
+                lamp = lamp_of[key] = self._build_lamp(uid(11, number), rid, {"can": "onoff", **device}, title)
                 self.lamps[lamp.rid] = lamp
                 model, product = LAMP_PRODUCTS[lamp.can]
                 self._add_device(rid, title, lamp.archetype, model, product)
@@ -257,7 +261,7 @@ class Bridge:
         can, state, key = device["can"], device.get("state", {}), device["id"]
         if can not in CAPABILITIES:
             raise ValueError(f"{key}: unknown capability {can!r}")
-        archetype = next((shape for word, shape in ARCHETYPES if word in key), "classic_bulb")
+        archetype = next((shape for word, shape in ARCHETYPES if word in key), "plug" if can == "onoff" else "classic_bulb")
         lamp = Lamp(
             rid, key, device_rid, can, title, archetype,
             on=switched(state, False),

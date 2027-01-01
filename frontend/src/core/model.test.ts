@@ -3,7 +3,7 @@ import { inventory } from "../../preview/homes";
 import { flow } from "./flow";
 import { minuteAt, xOf } from "./ribbon";
 import {
-  DAY_START, FEATURES, PHASES, adopt, canDecide, cover, devicesIn, dropRoom, homeless, keep, keptLamps, limits, movePhase, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
+  DAY_START, FEATURES, PHASES, adopt, canDecide, countsAsLamp, cover, devicesIn, dropRoom, homeless, keep, keptLamps, limits, movePhase, needsSecond, outcome, phaseAt, replay, rivals, suggest, takeOver,
   type DayPlan, type Found, type Move, type Phase, type Settings, type Verdict,
 } from "./model";
 import { Store } from "./store";
@@ -36,6 +36,22 @@ describe("Hue is a step of its own in every home", () => {
     adopt(inv, s);
     expect(s.devices.desk_lamp).toEqual({ room: "kitchen", name: "Mine" });
     expect(s.rooms[0].name).toBe("Lounge");
+  });
+});
+
+describe("a socket of Hue", () => {
+  const inv = inventory("house", "en"), plug = (name: string) => { const own = structuredClone(inv), d = own.devices.find((x) => x.id === "study_printer")!; d.name = name; return suggest(own, "en"); };
+  it("is a lamp as long as nobody says something else, as it is for Hue", () => {
+    const d = inv.devices.find((x) => x.id === "study_printer")!, other = inv.devices.find((x) => x.kind === "plug" && !x.hue)!;
+    expect([countsAsLamp(d), countsAsLamp(d, {}), countsAsLamp(d, { lamp: false }), countsAsLamp(other), countsAsLamp(other, { lamp: true })]).toEqual([true, true, false, false, true]);
+    // Home Assistant shows it as a light, and that counts as well
+    expect([countsAsLamp({ ...d, hue: false, entities: { main: "light.plug" } }), countsAsLamp({ ...d, entities: { main: "switch.plug" } })]).toEqual([true, false]);
+  });
+  it("gets a timer if its name says that it is no lamp", () => {
+    for (const [name, lamp] of [["Printer", false], ["TV corner", false], ["Ladegerät", false], ["Hallway", undefined], ["Box lamp", true]] as const) {
+      const s = plug(name);
+      expect([name, s.devices.study_printer.lamp, s.options.timer.devices.includes("study_printer"), s.options.follow.lamps.includes("study_printer")]).toEqual([name, lamp, lamp === false, false]);
+    }
   });
 });
 

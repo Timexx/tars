@@ -151,6 +151,23 @@ bleiben. Und solltet ihr sie einmal für die Polizei brauchen, packt TARS alles 
   <img src="pictures/de/cameras.webp" width="900" alt="Eine Meldung der Kamera im Flur, auf dem Tablet und am Handy: die Aufnahme, Knöpfe zum Abhaken, Exportieren und Löschen, und die Liste aller Meldungen">
 </p>
 
+## Etwas, das es nur bei euch gibt
+
+Heute Abend muss die Tonne raus, und die Palme im Wohnzimmer braucht Wasser. TARS kann nicht alles kennen, was bei euch
+zählt. Darum könnt ihr eigene Bausteine hinzufügen: eine Karte, ein Fenster mit mehr dahinter, einen Eintrag unter „Als
+Nächstes“. Sie heißen **Extras**, und ihr findet sie in den Einstellungen.
+
+| Du fragst dich | Mit Extras |
+|---|---|
+| **Muss ich programmieren können?** | Nein, deine KI kann es bauen. TARS hat dafür einen Text, in dem nur noch dein Wunsch fehlt. Baust du lieber selbst, gibt es eine Vorlage. |
+| **Nimmt ein Update es wieder weg?** | Nein. Ein Extra liegt in einem eigenen Ordner, und kein Update von TARS fasst ihn an. |
+| **Was kann es?** | Alles, was du auch kannst. Es kennt eure Räume und Geräte, schaltet Licht und schickt Meldungen. Schalte also nur ein, was du kennst. |
+| **Wo sehe ich es?** | Wo du willst. Du ziehst es über oder unter eure Räume. |
+| **Und wenn es einen Fehler hat?** | Dann macht nur dieses Extra Pause. Ein Tipp zeigt dir, was schiefging. |
+
+[So baust du eins](extras.md) (auf Englisch). Auch eine Integration, die du selbst gebaut hast, kann ihre eigene Seite
+mitbringen.
+
 ## Was ihr habt, bleibt
 
 Euer Zuhause funktioniert schon, und ihr habt Zeit hineingesteckt. Darum:
@@ -272,8 +289,8 @@ fertige Lösung.
   Deutsch. Unter <b>TARS einstellen</b>, <b>Hilfe</b> gibt es dafür einen Bericht zum Einfügen,
   [ohne Namen, Adressen und Zeiten](report.md).
 - **Du hast eine Sicherheitslücke gefunden?** [Sag es uns vertraulich](../SECURITY.md).
-- **Du baust gern?** [Eigene Automationen können nutzen, was TARS weiß](build.md), und es gibt
-  [eine erfundene Wohnung zum Ausprobieren](../dev/README.md) (beides auf Englisch).
+- **Du baust gern?** [Bau ein Extra](extras.md), oder lass [deine Automationen nutzen, was TARS weiß](build.md). Zum
+  Ausprobieren gibt es [eine erfundene Wohnung](../dev/README.md) (alles auf Englisch).
 - **TARS macht eure Abende schöner?** Ein Stern hilft anderen, es zu finden.
 
 TARS entsteht in der Freizeit, eine Antwort kann also ein paar Tage dauern. Es wurde mit Hilfe von KI gebaut, und ein

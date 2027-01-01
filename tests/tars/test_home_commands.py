@@ -22,6 +22,7 @@ from test_websocket import Panel
 from custom_components.tars import home
 
 TIMER, WAKE, GUARD = f"{home.HOME}/timer", f"{home.HOME}/wake", f"{home.HOME}/guard"
+EVENING = f"{home.HOME}/evening"
 MOMENT = f"{home.HOME}/moment"
 AWAY = "switch.tars_away"
 
@@ -135,7 +136,8 @@ async def test_sleeping_in_once(living: Living, clock: Clock, bed: str) -> None:
     first = living.of(page.connection.user)["wake"]
     assert (first["room"], first["skip"], first["now"]) == (bed, False, False)
     assert await page.ask(WAKE, skip=True) is None
-    assert living.of(page.connection.user)["wake"] == {**first, "skip": True}
+    left_out = [{**first["days"][0], "at": None}, *first["days"][1:]]
+    assert living.of(page.connection.user)["wake"] == {**first, "skip": True, "days": left_out}
     await clock.to(datetime.fromisoformat(first["at"]))
     assert not living.on("bedside")
 
@@ -149,6 +151,85 @@ async def test_the_waking_light_needs_the_right_to_one_of_its_lamps(living: Livi
         assert await page.ask(WAKE, skip=True) == "unauthorized"
     assert living.of((await living.person(living.entity("ceiling"))).connection.user)["wake"] is None
     assert living.of((await living.person()).connection.user)["wake"]["skip"] is False
+
+
+async def test_waking_at_another_time_on_one_day(living: Living, clock: Clock, bed: str) -> None:
+    page = await living.person(living.entity("bedside"))
+    days = living.of(page.connection.user)["wake"]["days"]
+    assert len(days) == 14
+    day = days[2]["date"]
+    assert await page.ask(WAKE, date=day, at=480) is None
+    assert living.of(page.connection.user)["wake"]["days"][2] == {**days[2], "at": 480}
+    assert await page.ask(WAKE, date=day, at=None) is None
+    assert living.of(page.connection.user)["wake"]["days"][2] == {**days[2], "at": None}
+    assert await page.ask(WAKE, date=day, at="usual") is None
+    assert living.of(page.connection.user)["wake"]["days"] == days
+    assert await page.ask(WAKE, date="2020-01-01", at=480) == "not_found"
+    for wrong in (
+        {"date": day},
+        {"at": 480},
+        {"date": day, "at": 480, "skip": True},
+        {"date": day, "at": 179},
+        {"date": day, "at": 1440},
+        {"date": day, "at": True},
+        {"date": "tomorrow", "at": 480},
+        {"date": 5, "at": 480},
+        {},
+    ):
+        assert await page.ask(WAKE, **wrong) == "invalid_format", wrong
+    other = await living.person(living.entity("ceiling"))
+    assert await other.ask(WAKE, date=day, at=480) == "unauthorized"
+
+
+# ---------------------------------------------------------------- the light of the evening
+
+
+@pytest_asyncio.fixture
+async def cosy(living: Living) -> list[str]:
+    room = living.settings["rooms"][0]["id"]
+    lamps = [living.lamp("sofa", room), living.lamp("shelf", room)]
+    living.settings["options"]["evening"] = {"on": lamps, "off": list(lamps), "when": "evening"}
+    await living.open("evening")
+    return lamps
+
+
+async def test_the_evening_for_once(living: Living, cosy: list[str]) -> None:
+    page = await living.person(living.entity("sofa"), living.entity("shelf"))
+
+    def lamps() -> dict[str, str | None]:
+        return living.of(page.connection.user)["evening"][0]["lamps"]
+
+    [evening] = living.of(page.connection.user)["evening"]
+    assert evening["is"] == "evening" and lamps() == dict.fromkeys(cosy, evening["to"])
+    assert await page.ask(EVENING, **{"is": "evening"}, lamps=cosy[:1], to=evening["most"]) is None
+    assert lamps() == {cosy[0]: evening["most"], cosy[1]: evening["to"]}
+    assert await page.ask(EVENING, **{"is": "evening"}, lamps=cosy, to=None) is None
+    assert lamps() == dict.fromkeys(cosy)
+    assert await page.ask(EVENING, **{"is": "evening"}, lamps=cosy, to="usual") is None
+    assert lamps() == dict.fromkeys(cosy, evening["to"])
+    assert await page.ask(EVENING, **{"is": "morning"}, lamps=cosy, to=None) == "not_found"
+    assert await page.ask(EVENING, **{"is": "evening"}, lamps=cosy, to="2020-01-01T20:00:00+01:00") == "not_found"
+    for wrong in ({"to": "later"}, {"to": "2026-12-09T20:00:00"}, {"to": 5}, {"to": None, "lamps": []}, {}):
+        message = {"is": "evening", "lamps": cosy} | wrong
+        assert await page.ask(EVENING, **message) == "invalid_format", wrong
+    assert await page.ask(EVENING, **{"is": "noon"}, lamps=cosy, to=None) == "invalid_format"
+
+
+async def test_the_evening_needs_the_right_to_every_lamp_it_is_about(living: Living, cosy: list[str]) -> None:
+    half = await living.person(living.entity("sofa"))
+    [evening] = living.of(half.connection.user)["evening"]
+    assert [*evening["lamps"]] == cosy[:1]
+    assert await half.ask(EVENING, **{"is": "evening"}, lamps=cosy[:1], to=None) is None
+    # not even whether there is such a lamp
+    assert await half.ask(EVENING, **{"is": "evening"}, lamps=cosy, to=None) == "not_found"
+    assert await half.ask(EVENING, **{"is": "evening"}, lamps=["nothing"], to=None) == "not_found"
+    looks = await living.person(group=GROUP_ID_READ_ONLY)
+    assert await looks.ask(EVENING, **{"is": "evening"}, lamps=cosy, to=None) == "unauthorized"
+    assert living.of((await living.person()).connection.user)["evening"][0]["lamps"][cosy[1]] is not None
+    living.settings["features"]["evening"] = False
+    await living.save()
+    assert await (await living.person()).ask(EVENING, **{"is": "evening"}, lamps=cosy, to=None) == "not_found"
+    assert living.of((await living.person()).connection.user)["evening"] is None
 
 
 # ---------------------------------------------------------------- watching over the house
@@ -227,24 +308,28 @@ async def test_both_sides_know_everything_tars_does_by_itself(living: Living, cl
     options["timer"]["devices"], options["climate"]["rooms"] = [box], [first]
     options["wake"], options["simulation"]["lamps"] = {"room": second, "lamps": [bedside]}, [table]
     options["guard"] |= {"sensors": [sensor], "robot": False}
+    options["evening"] |= {"on": [table], "off": [], "morning": {"from": 360, "until": "light", "lamps": [table]}}
+    blind = living._add("cover", "blind", first, "open", {"current_position": 100})
     living.settings["house"]["modes"]["away"] = True
-    await living.open("timer", "wake", "climate", "simulation", "guard")
+    await living.open("timer", "wake", "evening", "climate", "simulation", "guard")
     page = await living.person()
     shape = Shape()
 
     assert await page.ask(TIMER, device=box, minutes=30) is None
     await clock.on(hours=8)
     assert await page.ask(TIMER, device=box, minutes=30) is None
+    living.tars.blinds._sets_off(blind, living.entity("blind"), 100)
     document = living.of(page.connection.user)
     shape.fits(document, "Home", "Home")
-    assert document["timers"] and document["wake"] and document["band"]
+    assert document["timers"] and document["wake"] and document["band"] and document["blinds"]
+    assert [time["is"] for time in document["evening"]] == ["evening", "morning"] and document["evening"][0]["stays"]
     assert (document["air"][first]["bad"], document["air"][first]["mean"]) == ("damp", 70)
 
     await _somebody_comes(living, clock)
     document = living.of(page.connection.user)
     shape.fits(document, "Home", "Home")
     assert document["away"]["simulation"] and document["guard"]["seen"] and document["wake"] is None
-    mine = ("Home.timers", "Home.wake", "Home.air", "Home.band", "Home.away", "Home.guard", "HomeSight")
+    mine = ("Home.timers", "Home.wake", "Home.evening", "WakeDay", "EveningTime", "BlindRun", "Home.air", "Home.band", "Home.away", "Home.guard", "HomeSight")
     assert {field for field in shape.declared - shape.seen if field.startswith(mine)} == set()
 
 
@@ -363,3 +448,53 @@ ASKED: list[tuple[str, dict[str, Any]]] = [
 async def test_without_tars_nothing_happens(living: Living, command: str, values: dict[str, Any]) -> None:
     home.async_register(living.hass)
     assert await (await living.person()).ask(command, **values) == "home_assistant_error"
+
+
+# ---------------------------------------------------------------- room modes
+
+MODE = f"{home.HOME}/mode"
+
+
+@pytest_asyncio.fixture
+async def bath(living: Living) -> str:
+    """A bathroom with two lamps and a mode for both."""
+    lamps = [living.lamp(name, "bathroom") for name in ("tub", "mirror")]
+    living.settings["roomModes"] = [
+        {"id": "bath", "name": "Bath", "icon": "bath", "room": "bathroom", "light": dict.fromkeys(lamps, {"bri": 12}),
+         "candle": [], "motion": "ignore"},
+    ]  # fmt: skip
+    await living.open()
+    return "bath"
+
+
+async def test_everybody_who_may_switch_a_lamp_has_the_mode(living: Living, bath: str) -> None:
+    page = await living.person(living.entity("tub"))
+    shown = living.of(page.connection.user)["roomModes"]
+    Shape().fits(shown[0], "HomeRoomMode", "roomModes")
+    # only the lamps this person knows of
+    assert list(shown[0]["light"]) == [living.ids["tub"]] and "on" not in shown[0]
+    assert await page.ask(MODE, mode=bath, on=True) is None
+    assert living.lit() == {"tub"}
+    assert living.of(page.connection.user)["roomModes"][0]["on"]
+    assert await page.ask(MODE, mode=bath, on=False) is None
+    assert "on" not in living.of(page.connection.user)["roomModes"][0]
+
+
+async def test_a_mode_needs_the_right_to_one_of_its_lamps(living: Living, bath: str) -> None:
+    living.lamp("desk", "study")
+    looking = await living.person(living.entity("tub"), control=False)
+    reading = await living.person(group=GROUP_ID_READ_ONLY)
+    for page in (looking, reading):
+        assert await page.ask(MODE, mode=bath, on=True) == "unauthorized"
+    # somebody who can't see any of them does not even hear that there is one
+    other = await living.person(living.entity("desk"))
+    assert living.of(other.connection.user)["roomModes"] == []
+    assert await other.ask(MODE, mode=bath, on=True) == "not_found"
+    assert living.lit() == set()
+
+
+async def test_a_mode_that_is_not_there(living: Living, bath: str) -> None:
+    page = await living.person()
+    assert await page.ask(MODE, mode="party", on=True) == "not_found"
+    assert await page.ask(MODE, mode=bath, on=False) == "not_found"
+    assert await page.ask(MODE, mode="../bath", on=True) == "not_found"

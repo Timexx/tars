@@ -10,14 +10,20 @@ Take what fits you. What you don't need stays off. On the right is the name you 
 |---|---|---|
 | You come home with both hands full | The hallway lights up, and goes dark again by itself | Light on motion |
 | It gets dark while you are cooking | Your lamps are on already, and go off softly at night | Evening light |
+| In winter it is dark by half past four | The light is as cosy by then as in the evening | Cosy as soon as it gets dark |
+| It is getting later today | The evening light stays on for another hour, only today | Evening light |
+| At six in the morning it is still dark | The string lights shine until it is light | In the morning as well |
 | Late at night it is as bright as an office | The light gets warmer and calmer bit by bit | Light follows the day |
 | The alarm goes off in the dark | It slowly gets light before that | Waking up gently |
+| You have a train to catch on Sunday | Tap the day and pull the sun to the time, only for that day | Waking up gently |
 | You want to read on in peace | The lamp you switched on stays on | What you switch by hand stays |
 | The baby sleeps in the living room | TARS leaves this room alone | Pause |
 | You want it a little darker | Slide over the room, and all its lamps follow | Rooms |
 | You are in bed, and there is light downstairs | One tap, and everything is off | All lights off |
 | After the switch on the wall the lamp is glaring | It gets the light that fits the time | When a lamp has power again |
 | The film begins | The lamps go down one after the other, like in a cinema | Light moments |
+| You want a bath, with candlelight and in peace | One tap: the light goes down, and nobody's motion changes it | Room modes |
+| The kitchen becomes the dance floor | Colours on, and at four in the morning it is over by itself | Room modes |
 | Your Hue lamps come on one by one | They begin in the same moment | Hue |
 
 ## Your day
@@ -74,6 +80,9 @@ TARS also uses what UniFi Protect, Reolink and Frigate record. So far this has o
 | Is it worth opening the window now? | TARS compares with outside and says for how long | Climate |
 | The heating is on, and it stays cold | TARS tells you if a window is open there | Climate |
 | You fall asleep in front of the TV | It goes off when you want it to | Switch-off timer |
+| The printer is still on | Its socket goes off when you want it to, also one of Hue | Switch-off timer |
+| The blind is still moving | You see where it is right now and how long it still takes | Blind |
+| Little hands play with the switch of the blind | You lock the switch at the wall, if your blind can do that | Lock the wall switch |
 | The light in the hallway no longer comes on | You see what is missing and which battery is weak | Technology |
 
 ## Messages and settings
@@ -88,6 +97,9 @@ TARS also uses what UniFi Protect, Reolink and Frigate record. So far this has o
 | Your home page should look like yours | Nine pictures, or your light alone. They go with your lamps, the time of day and the snow | Cover picture |
 | A lamp has ended up in the wrong room | One tap takes it back | Undo |
 | Something isn't working | You copy a report without names or addresses | Help |
+| You want something only your home has | You or your AI build it, and no update takes it away | Extras, [how it works](extras.md) |
+| There are several of them | You drag them to where you want to see them | Extras |
+| One of them is broken | A calm card in its place, and a tap shows the mistake | Extras |
 | "Film night", said out loud | Your voice commands and automations can use TARS | [Build on TARS](build.md) |
 
 Something you miss? [Write it down here](https://github.com/Timexx/tars/issues/new/choose).

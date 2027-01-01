@@ -2,7 +2,7 @@
 // one block for each part, and nothing happens before a person says yes. `next` tells that they did.
 import { LitElement, css, html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
-import { DAY_START, PHASES, clock, nameOf, type DayPlan, type Device, type Phase, type Room, type Settings } from "../core/model";
+import { DAY_START, PHASES, clock, countsAsLamp, nameOf, type DayPlan, type Device, type Phase, type Room, type Settings } from "../core/model";
 import { Follow } from "../core/follow";
 import { PHASE_COLOR, xOf } from "../core/ribbon";
 import { PARTS, leads, moves, review, shows, type FeatureChange, type OptionChange, type Part, type Proposal, type Review } from "../core/review";
@@ -170,7 +170,7 @@ export class TarsAi extends LitElement {
   }
   private room(id?: string) { return (this.drawn?.rooms.find((r) => r.id === id) ?? this.store.s.rooms.find((r) => r.id === id))?.name; }
   private pic(id: string, size = 16) {
-    const d = this.store.inv.devices.find((x) => x.id === id) as Device | undefined, lamp = this.drawn?.devices[id]?.lamp;
+    const d = this.store.inv.devices.find((x) => x.id === id) as Device | undefined, lamp = !!d && countsAsLamp(d, this.drawn?.devices[id]);
     return icon(!d ? "bulb" : d.kind === "light" && d.can === "gradient" ? "strip" : d.kind === "plug" && lamp ? "bulb" : (d.kind as IconName), size);
   }
   private chip(id: string, sub = "", how: "" | "in" | "out" = "") { return html`<span class="dev ${how}">${this.pic(id)}<span>${this.named(id)}${sub ? html`<small>${sub}</small>` : nothing}</span></span>`; }

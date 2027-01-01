@@ -49,6 +49,7 @@ class Device:
     via_hue: bool = False
     power: bool = False
     stream: bool = False  # a camera with a live picture
+    odd: bool = False  # a blind that reports its goal as soon as it sets off, and has a lock for its switch at the wall
     points: int = 0  # colour points of a gradient lamp
     values: dict[str, Any] = field(default_factory=dict)
     listeners: list[Callable[[set[str]], None]] = field(default_factory=list)
@@ -81,7 +82,8 @@ def initial_values(kind: str, can: str | None, state: dict[str, Any]) -> dict[st
     elif kind == "plug":
         values.update(on=state.get("on", False), watts=state.get("watts", 0))
     elif kind == "cover":
-        values.update(position=state.get("position", 100), moving=None)
+        position = state.get("position", 100)
+        values.update(position=position, told=position, moving=None, locked=False)
     elif kind == "climate":
         values.update(
             mode=state.get("mode", "off"),
@@ -139,6 +141,7 @@ class Home:
                 via_hue=via_hue,
                 power=raw.get("power", False),
                 stream=raw.get("stream", False),
+                odd=raw.get("odd", False),
                 points=raw.get("points", 5) if can == "gradient" else 0,
                 values=initial_values(kind, can, raw.get("state", {})),
             )

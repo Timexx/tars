@@ -167,6 +167,10 @@ class Instance:
         devices = self.home["devices"]
         return devices if via_hue is None else [d for d in devices if (d.get("via") == "hue") == via_hue]
 
+    def socket_domain(self, device: dict) -> str:
+        """Hue shows its sockets as lights."""
+        return "light" if self.bridge_port and device.get("via") == "hue" else "switch"
+
     def own_devices(self) -> list[dict]:
         return self.devices(via_hue=False) if self.bridge_port else self.devices()
 
@@ -325,7 +329,7 @@ def test_devices_with_names_and_areas(any_home):
 
 def test_entities_of_demo_home(any_home):
     entities = [e for e in any_home.registry("entity") if e["platform"] == "demo_home"]
-    expected = sum(ENTITIES_PER_KIND[d["kind"]] + bool(d.get("power")) for d in any_home.own_devices())
+    expected = sum(ENTITIES_PER_KIND[d["kind"]] + bool(d.get("power")) + bool(d.get("odd")) for d in any_home.own_devices())
     expected += len(any_home.home["persons"]) + 1  # one phone each, and the list of notifications
     expected += "weather" in any_home.home
     assert len(entities) == expected
@@ -339,7 +343,8 @@ def test_entity_ids_do_not_depend_on_the_language(any_home):
     for device in any_home.devices():
         kind, key = device["kind"], device["id"]
         if kind in domains:
-            assert f"{domains[kind]}.{key}" in states
+            domain = any_home.socket_domain(device) if kind == "plug" else domains[kind]
+            assert f"{domain}.{key}" in states
         if kind == "air":
             assert {f"sensor.{key}_{s}" for s in ("temperature", "humidity", "battery")} <= states.keys()
         if kind in ("motion", "presence"):
@@ -360,7 +365,7 @@ def test_devices_start_as_the_home_file_says(any_home):
     for device in any_home.devices():
         if device["kind"] not in ("light", "plug"):
             continue
-        domain = "light" if device["kind"] == "light" else "switch"
+        domain = "light" if device["kind"] == "light" else any_home.socket_domain(device)
         state = states[f"{domain}.{device['id']}"]
         wanted = device["state"]
         assert state["state"] == ("on" if wanted["on"] else "off"), device["id"]
@@ -469,6 +474,17 @@ def test_covers_take_a_few_seconds(flat):
     assert flat.state("cover.living_blind")["state"] == "open"
 
 
+def test_an_odd_blind_says_at_once_that_it_is_there(plain):
+    blind = lambda: plain.state("cover.living_blind")  # noqa: E731
+    plain.call("demo_home.set", {"device": "living_blind", "position": 30})
+    assert blind()["attributes"]["current_position"] == 30
+    plain.call("cover.close_cover", {"entity_id": "cover.living_blind"})
+    assert (blind()["state"], blind()["attributes"]["current_position"]) == ("opening", 0)
+    wait_for(lambda: blind()["state"] == "closed", 8)
+    plain.call("switch.turn_on", {"entity_id": "switch.living_blind_lock"})
+    assert plain.state("switch.living_blind_lock")["state"] == "on"
+
+
 def test_climate_vacuum_television_and_button(plain):
     wish = {"entity_id": "climate.living_climate", "temperature": 19, "hvac_mode": "cool"}
     plain.call("climate.set_temperature", wish)
@@ -498,8 +514,8 @@ def test_without_the_bridge_demo_home_has_rooms_zones_and_scenes(plain):
 
 def test_hue_entities(house):
     entities = [e for e in house.registry("entity") if e["platform"] == "hue"]
-    lamps = [d for d in house.devices(via_hue=True) if d["kind"] == "light"]
-    segments = sum(d["points"] for d in lamps if d["can"] == "gradient")
+    lamps = [d for d in house.devices(via_hue=True) if d["kind"] in ("light", "plug")]
+    segments = sum(d["points"] for d in lamps if d.get("can") == "gradient")
     groups = house.home["groups"]
     by_domain = {domain: {e["entity_id"] for e in entities if e["entity_id"].startswith(domain + ".")}
                  for domain in ("light", "scene", "select", "event")}  # fmt: skip

@@ -60,6 +60,12 @@
     },
     "record": {
       "service": "mdi:cctv"
+    },
+    "light": {
+      "service": "mdi:lightbulb-on-outline"
+    },
+    "home": {
+      "service": "mdi:home-search-outline"
     }
   }
 }

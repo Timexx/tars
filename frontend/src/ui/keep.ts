@@ -101,7 +101,7 @@ export class TarsKeep extends LitElement {
   }
   static styles = [style, css`
     :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; container-type: inline-size; }
-    section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } h3 { margin: 0; font-size: 14.5px; font-weight: 500; }
+    section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } h3 { margin: 0; font-size: 17px; font-weight: 500; letter-spacing: -.015em; line-height: 1.28; }
     .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .disk { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: rgba(242, 239, 233, .12); } .disk i { display: block; height: 100%; transition: width .6s var(--out); } .ha { background: #8d8981; } .rec { background: var(--warm); }
     .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--dim); } .legend span { display: inline-flex; align-items: center; gap: 6px; } .legend i { width: 10px; height: 10px; border-radius: 3px; } .legend i:not([class]) { background: rgba(242, 239, 233, .12); }

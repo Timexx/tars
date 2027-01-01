@@ -10,9 +10,11 @@ import {
   mdiPower, mdiPalette, mdiPalmTree, mdiAirplane, mdiAccountGroupOutline, mdiPartyPopper, mdiPause, mdiBookOpenPageVariantOutline, mdiMovieOpenOutline, mdiTuneVariant, mdiHandBackRightOutline,
   mdiArrowDown, mdiArrowUp, mdiHomeImportOutline, mdiSkipNext, mdiSkipPrevious, mdiStop, mdiAutoFix, mdiImageOutline, mdiImageOffOutline, mdiCallSplit, mdiCheckboxBlankCircleOutline, mdiCheckCircle, mdiQrcode, mdiWifi, mdiCellphone, mdiCalendarOutline, mdiLogoutVariant, mdiWindowOpenVariant, mdiWaterOutline,
   mdiCctv, mdiCheckAll, mdiDoorOpen, mdiDoorClosed, mdiDownload, mdiVolumeOff, mdiVolumeHigh, mdiHarddisk, mdiInformationOutline,
+  mdiBathtubOutline, mdiCandle, mdiChefHat, mdiArrowRightThin, mdiArrowLeftThin, mdiRefresh, mdiStarFourPointsOutline, mdiStringLights, mdiLockOutline, mdiLockOpenVariantOutline,
 } from "@mdi/js";
 
 const P = {
+  bath: mdiBathtubOutline, candle: mdiCandle, cook: mdiChefHat, own: mdiStarFourPointsOutline, garland: mdiStringLights, lock: mdiLockOutline, unlock: mdiLockOpenVariantOutline, gives: mdiArrowRightThin, takes: mdiArrowLeftThin, again: mdiRefresh,
   person: mdiAccountOutline, info: mdiInformationOutline, climate: mdiAirConditioner, alert: mdiAlertCircleOutline, back: mdiArrowLeft, next: mdiArrowRight, battery: mdiBatteryLow, bell: mdiBellOutline,
   check: mdiCheck, chevron: mdiChevronRight, paste: mdiClipboardOutline, clock: mdiClockOutline, close: mdiClose, copy: mdiContentCopy, ai: mdiCreationOutline,
   more: mdiDotsHorizontal, drag: mdiDragVertical, hide: mdiEyeOffOutline, button: mdiGestureTapButton, help: mdiHelpCircleOutline, home: mdiHomeOutline, strip: mdiLedStripVariant,

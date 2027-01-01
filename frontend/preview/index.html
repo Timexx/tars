@@ -8,5 +8,8 @@
 <meta name="theme-color" content="#1b1a18">
 <style>html,body{margin:0;height:100%;background:#1b1a18;color:#f2efe9;overflow:hidden;overscroll-behavior:none}tars-preview{position:fixed;inset:0}</style>
 </head>
-<body><tars-preview></tars-preview><script type="module" src="./main.ts"></script></body>
+<body><script>
+// another time of the day: ?at=2027-01-07T20:40
+{ const at = new URLSearchParams(location.search).get("at"); if (at) { const Real = Date, by = new Real(at).getTime() - Real.now(); window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + by); } static now() { return Real.now() + by; } }; } }
+</script><tars-preview></tars-preview><script type="module" src="./main.ts"></script></body>
 </html>

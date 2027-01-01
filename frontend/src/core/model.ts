@@ -22,6 +22,8 @@ export interface Device {
   entities?: { main?: string; lux?: string };
   /** for cameras: a recorder has older videos as well, TARS films by itself, or there are only photos. `by`: the
    *  maker of the recorder. `saves`: battery or cloud, so it is only started when something happens. */
+  /** it can burn like a candle by itself */
+  candle?: boolean;
   camera?: { how: "recorder" | "video" | "photos"; by?: string; saves: boolean };
 }
 export type GroupSource = "hue_room" | "hue_zone" | "light_group";
@@ -76,6 +78,8 @@ export interface Inventory {
   hue: boolean;
   /** what the network looks like, for the secure guest access */
   outside: { https: boolean; proxy: boolean };
+  /** when the sun rises and sets today, in minutes of the day. null where it does not */
+  sun?: { rise: number | null; set: number | null };
 }
 
 export const PHASES = ["early", "waking", "active", "day", "evening", "winddown", "night"] as const;
@@ -111,6 +115,24 @@ export interface Moment {
   off?: Step[];
   /** `all` always holds, a time of the day only names the lamps that are different then */
   looks: { all: Record<string, Goal> } & Partial<Record<Phase, Record<string, Goal>>>;
+}
+
+/** For a while a room is different, such as for a bath, see "Room modes" in docs/features.md. */
+export interface RoomMode {
+  id: string;
+  name: string;
+  icon: string;
+  room: string;
+  /** what each lamp does while it is on. A lamp that is not in here stays as it is. */
+  light: Record<string, Goal>;
+  /** those that burn like a candle */
+  candle: string[];
+  /** somebody moves. "ignore": the light stays as it is · "use": who comes in gets this light, and it goes off behind them */
+  motion: "ignore" | "use";
+  /** it ends once the room has been empty for so many minutes */
+  empty?: number;
+  /** and at this time of the day at the latest */
+  until?: number;
 }
 
 export interface Room {
@@ -174,14 +196,18 @@ export interface Settings {
     hold: "hour" | "night" | "morning";
     /** a lamp that has power again. `usual`: in rooms with a sensor TARS goes on as before · `stay`: its light stays on everywhere */
     power: "usual" | "stay";
+    /** the light is that of the evening as soon as the sun sets, also if the evening begins later */
+    dusk: boolean;
   };
   messages: { people: Record<string, Level[]>; quiet: { from: number; to: number } };
   features: Record<Feature, boolean>;
   options: {
     /** `without`: lamps of these rooms that stay out of it · `dark`: rooms without a light sensor that are dark in daytime as well */
     motion: { rooms: string[]; minutes: number; without: string[]; dark: string[] };
-    /** `on` in the evening, `off` when the night begins. `when`: at sunset, or when the evening of the day begins */
-    evening: { on: string[]; off: string[]; when: "dark" | "evening" };
+    /** `on` in the evening, `off` when the night begins. `when`: at sunset, or when the evening of the day begins · `level`: always this
+     *  bright, missing: as the evening of the day · `until`: an end of its own for `on`, on evenings before a workday and before a day off ·
+     *  `morning`: the same light before the day begins, until a time or until it is light outside */
+    evening: { on: string[]; off: string[]; when: "dark" | "evening"; level?: number; until?: { work: number; free: number }; morning?: { from: number; until: "light" | number; lamps: string[] } };
     /** lamps that go with the light of the day, no matter who switched them on */
     follow: { lamps: string[] };
     /** the time is that of "waking", on every kind of day that has it */
@@ -199,12 +225,17 @@ export interface Settings {
   };
   /** the picture behind the large statement, for everybody at home, and whether animals live in it */
   look: { picture: Picture; animals: boolean };
+  /** for a while a room is different */
+  roomModes: RoomMode[];
   /** what the person decided about things that already switch light. Without an entry they stay on. */
   others: Record<string, Decision>;
   backup: boolean;
 }
 
-export const isLamp = (d: Device, s: Settings) => d.kind === "light" || (d.kind === "plug" && !!s.devices[d.id]?.lamp);
+/** What the person said about a socket counts first. Otherwise one of Hue is a lamp, as it is for Hue itself, and any other is
+ *  not. The same as `counts_as_lamp` in layers/automatic.py. */
+export const countsAsLamp = (d: Device, p?: Placed) => d.kind === "light" || (d.kind === "plug" && (p?.lamp ?? (d.entities?.main ? d.entities.main.startsWith("light.") : !!d.hue)));
+export const isLamp = (d: Device, s: Settings) => countsAsLamp(d, s.devices[d.id]);
 export const roomOf = (s: Settings, id: string) => s.devices[id]?.room;
 export const nameOf = (s: Settings, d: Device) => s.devices[d.id]?.name ?? d.name;
 export const devicesIn = (inv: Inventory, s: Settings, room: string) =>
@@ -246,6 +277,8 @@ export function movePhase(plan: DayPlan, { phase, to }: Move): DayPlan {
 export const replay = (start: DayPlan, moves: Move[]): DayPlan => moves.reduce(movePhase, start);
 
 const LAMP_WORDS = /lamp|light|leuchte|licht/i;
+/** What nobody would call a lamp, in the name of a socket of Hue */
+const NO_LAMP_WORDS = /\btv\b|fernseh|television|\bbox\b|media|stream|receiver|verstärker|amplifier|speaker|lautsprecher|subwoofer|radio|konsole|console|playstation|xbox|\bpc\b|computer|laptop|monitor|drucker|printer|server|\bnas\b|router|ladeger|charger|kaffee|coffee|espresso|wasserkocher|kettle|toaster|heiz|heater|ventilator|\bfan\b|kühl|fridge|freezer|gefrier|wasch|washer|trockner|dryer|pumpe|pump|aquarium|luftreiniger|purifier|befeuchter|humidifier/i;
 /** Lights for the eye, which many people have on every evening */
 const DECO_WORDS = /string|fairy|garland|star|tree|candle|lichterkette|deko|stern|baum|kerze/i;
 /** Rooms without a window, more often than not */
@@ -289,7 +322,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
   for (const d of inv.devices) {
     // a device without an area may still sit in a Hue room
     const hue = inv.groups.find((g) => g.source === "hue_room" && g.members.includes(d.id)), area = d.area ?? (inv.areas.some((a) => a.id === hue?.area) ? hue!.area : hue?.id);
-    devices[d.id] = { ...(area ? { room: area } : {}), ...(d.kind === "plug" && LAMP_WORDS.test(d.name) ? { lamp: true } : {}) };
+    devices[d.id] = { ...(area ? { room: area } : {}), ...(d.kind === "plug" && LAMP_WORDS.test(d.name) ? { lamp: true } : d.kind === "plug" && countsAsLamp(d) && NO_LAMP_WORDS.test(d.name) ? { lamp: false } : {}) };
   }
   const list: Room[] = knownRooms(inv).map((a) => ({ id: a.id, name: a.name, icon: a.icon, floor: a.floor, groups: [] }));
   // zones and light groups that lie within one room become a group there, never an extra lamp
@@ -306,7 +339,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
   const bedroom = list.find((r) => /bed/.test(r.icon));
   // whoever turns over in bed must not be dazzled
   const moving = [...new Set(sensors.map((d) => devices[d.id].room!))].filter((id) => !/bed/.test(list.find((r) => r.id === id)?.icon ?? ""));
-  const lamps = inv.devices.filter((d) => devices[d.id]?.room && (d.kind === "light" || devices[d.id].lamp)), named = lamps.filter((d) => DECO_WORDS.test(d.name)), sofa = (d: Device) => /sofa/.test(list.find((r) => r.id === devices[d.id].room)?.icon ?? "");
+  const lamps = inv.devices.filter((d) => devices[d.id]?.room && countsAsLamp(d, devices[d.id])), named = lamps.filter((d) => DECO_WORDS.test(d.name)), sofa = (d: Device) => /sofa/.test(list.find((r) => r.id === devices[d.id].room)?.icon ?? "");
   // no string lights: then the coloured strips behind the sofa are what makes an evening
   const deco = (named.length ? named : lamps.filter((d) => d.can === "gradient" && sofa(d))).map((d) => d.id);
   const lampsIn = (room?: string) => inv.devices.filter((d) => d.kind === "light" && room && devices[d.id]?.room === room);
@@ -331,13 +364,14 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       modes: { holiday: true, away: true, guests: false, party: false },
       hold: "night",
       power: "usual",
+      dusk: true,
     },
     messages: {
       people: Object.fromEntries(inv.people.map((p) => [p.id, ["danger", "urgent", "normal"] as Level[]])),
       quiet: { from: quiet?.start ?? 1350, to: quiet?.end ?? 420 },
     },
     features: {
-      motion: moving.length > 0, evening: false, follow: false, wake: wakeLamps.length > 0, timer: inv.devices.some((d) => d.kind === "plug" && !devices[d.id].lamp),
+      motion: moving.length > 0, evening: false, follow: false, wake: wakeLamps.length > 0, timer: inv.devices.some((d) => d.kind === "plug" && !countsAsLamp(d, devices[d.id])),
       climate: has("air").length > 0, simulation: false, guard: false, choreo: false, guests: false, sound: false, camera: false,
     },
     options: {
@@ -345,7 +379,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       evening: { on: deco, off: [...deco], when: "dark" },
       follow: { lamps: lamps.filter((d) => d.can).map((d) => d.id) },
       wake: { room: wakeRoom, lamps: wakeLamps.length ? wakeLamps : lampsIn(wakeRoom).map((d) => d.id) },
-      timer: { devices: inv.devices.filter((d) => d.kind === "plug" && !devices[d.id].lamp && devices[d.id].room).map((d) => d.id) },
+      timer: { devices: inv.devices.filter((d) => d.kind === "plug" && !countsAsLamp(d, devices[d.id]) && devices[d.id].room).map((d) => d.id) },
       climate: { rooms: [...new Set(has("air").map((d) => devices[d.id].room!))], from: 40, to: 60 },
       // a few of each room in which people live: a home with light in one room only looks forgotten, not lived in
       simulation: { lamps: list.filter((r) => /sofa|bed|pot/.test(r.icon)).flatMap((r) => lampsIn(r.id).slice(0, /sofa/.test(r.icon) ? 3 : 2).map((d) => d.id)) },
@@ -356,6 +390,7 @@ export function suggest(inv: Inventory, language: Lang): Settings {
     },
     others: {},
     look: { picture: "none", animals: true },
+    roomModes: [],
     backup: true,
   };
   // where people sit in the evening it is worth most
@@ -377,6 +412,8 @@ export function adopt(inv: Inventory, s: Settings) {
 
 /** A room that goes takes its place in the options with it, as `_forget()` in proposal.py does. Light moments stay, they are the person's work. */
 export function forget(s: Settings, ...gone: string[]) {
+  // a mode is nothing without its room
+  s.roomModes = s.roomModes.filter((m) => !gone.includes(m.room));
   const { motion, climate, guests, wake } = s.options, rest = (list: string[]) => list.filter((r) => !gone.includes(r));
   motion.rooms = rest(motion.rooms); motion.dark = rest(motion.dark); climate.rooms = rest(climate.rooms);
   guests.rooms = rest(guests.rooms); guests.shared = rest(guests.shared);
@@ -392,6 +429,7 @@ export function dropRoom(s: Settings, id: string, into?: string) {
   other?.groups.push(...room.groups);
   // what a camera looks out for moves with the sensors
   if (other) for (const c of s.options.camera.cameras) if (c.rooms.includes(id)) c.rooms = [...new Set(c.rooms.map((r) => (r === id ? other.id : r)))];
+  if (other) for (const m of s.roomModes) if (m.room === id) m.room = other.id;
   s.rooms = s.rooms.filter((r) => r !== room);
   for (const d of Object.values(s.devices)) if (d.room === id) { if (other) d.room = other.id; else delete d.room; }
   forget(s, id);

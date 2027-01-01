@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, time
+from datetime import date, datetime
 from typing import Any
 
 from astral.sun import elevation
@@ -12,8 +12,6 @@ from homeassistant.const import (
     EVENT_STATE_CHANGED,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
-    SUN_EVENT_SUNRISE,
-    SUN_EVENT_SUNSET,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers import area_registry as ar
@@ -24,6 +22,7 @@ from homeassistant.helpers.sun import get_astral_observer
 from homeassistant.util import dt as dt_util
 
 from ..inventory import async_inventory, matters
+from ..layers import sun
 from ..layers.automatic import lamp_entity
 from ..store import SettingsStore
 
@@ -89,7 +88,7 @@ class Things:
         return self.devices.get(device)
 
     def entity(self, device: str, role: str = "main") -> str | None:
-        """Roles are those of the inventory: main, power, battery, temperature, humidity, lux, occupancy."""
+        """Roles are those of the inventory: main, power, battery, temperature, humidity, lux, occupancy, lock."""
         found = self.devices.get(device)
         return found["entities"].get(role) if found else None
 
@@ -151,22 +150,11 @@ class Things:
         return elevation(get_astral_observer(self.hass), at or dt_util.utcnow())
 
     def sunrise(self, day: date) -> datetime | None:
-        return self._sun_event(SUN_EVENT_SUNRISE, day)
+        return sun.sunrise(self.hass, day)
 
     def sunset(self, day: date) -> datetime | None:
         """The sunset of this calendar day of the home, or None where the sun does not set that day."""
-        return self._sun_event(SUN_EVENT_SUNSET, day)
-
-    def _sun_event(self, event: str, day: date) -> datetime | None:
-        from astral.sun import sunrise, sunset
-
-        zone = dt_util.get_default_time_zone()
-        try:
-            return (sunrise if event == SUN_EVENT_SUNRISE else sunset)(
-                get_astral_observer(self.hass), datetime.combine(day, time(12), zone).date(), tzinfo=zone
-            ).astimezone(dt_util.UTC)
-        except ValueError:  # in the far north, in summer and in winter
-            return None
+        return sun.sunset(self.hass, day)
 
     # ------------------------------------------------------------------ changes
 

@@ -94,6 +94,8 @@ def _home(hass: HomeAssistant, tars: Tars) -> Json:
             "house": _house(settings["house"]),
             "look": _look(settings["look"]),
             "features": _features(settings, devices, rooms),
+            "room_modes": [_room_mode(mode, rooms) for mode in settings["roomModes"]],
+            "extras": tars.extras.counted(),
             "automations": _automations(tars),
             "outside": {key: bool(value) for key, value in inventory["outside"].items()},
         }
@@ -175,6 +177,7 @@ def _house(house: Mapping[str, Any]) -> Json:
     return {
         "hold": house["hold"],
         "power": house["power"],
+        "cosy_at_dusk": bool(house["dusk"]),
         "modes": {mode: bool(on) for mode, on in house["modes"].items()},
         "left_out": {kind: list(phases) for kind, phases in house["skip"].items()},
         "own_times_on_days_off": bool(house["freeOwn"]),
@@ -212,6 +215,9 @@ def _features(settings: Mapping[str, Any], devices: Mapping[str, str], rooms: Ma
             "turn_on": lamps("evening", "on"),
             "turn_off": lamps("evening", "off"),
             "when": options["evening"]["when"],
+            "own_level": options["evening"].get("level"),
+            "own_end": "until" in options["evening"],
+            "in_the_morning": named(devices, (options["evening"].get("morning") or {}).get("lamps", ())),
         },
         "follow": lambda: {"lamps": lamps("follow")},
         "wake": lambda: {"room": rooms.get(options["wake"].get("room")), "lamps": lamps("wake")},
@@ -243,6 +249,17 @@ def _features(settings: Mapping[str, Any], devices: Mapping[str, str], rooms: Ma
     return {
         feature: {"on": bool(on)} | (chosen[feature]() if on and feature in chosen else {})
         for feature, on in settings["features"].items()
+    }
+
+
+def _room_mode(mode: Mapping[str, Any], rooms: Mapping[str, str]) -> Json:
+    """Without its name, and without the time at which it ends."""
+    return {
+        "room": rooms.get(mode["room"], "gone"),
+        "lamps": len(mode["light"]),
+        "candles": len(mode["candle"]),
+        "motion": mode["motion"],
+        "ends": [key for key in ("empty", "until") if key in mode],
     }
 
 

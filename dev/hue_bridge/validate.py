@@ -123,7 +123,7 @@ _COMMON = {
     "dynamics": dynamics,
     "alert": obj({"action": one_of("breathe")}, ("action",)),
 }
-LIGHT_PUT = obj({**_COMMON, "gradient": gradient}, at_least_one=True)
+LIGHT_PUT = obj({**_COMMON, "gradient": gradient, "effects": effects}, at_least_one=True)
 GROUPED_LIGHT_PUT = obj(_COMMON, at_least_one=True)
 
 _action = obj(

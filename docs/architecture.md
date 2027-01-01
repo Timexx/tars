@@ -34,12 +34,16 @@ These never change, so your own automations keep working:
 | `sensor.tars_house_mode` | `normal`, `holiday`, `away`. Attributes: `guests`, `party`, `since` |
 | `sensor.tars_status` | one sentence in the language of TARS. Attributes: `kind`, `items` |
 | `switch.tars_holiday`, `switch.tars_away`, `switch.tars_guests`, `switch.tars_party` | on, off |
-| `tars.hold` | `room` (one or several), `until`: `hour`, `night`, `morning` or a time. Without it, what is set applies |
+| `switch.tars_…` | one for every room mode, see [features.md](features.md#room-modes) |
+| `tars.hold` | `room` (one or several), `until`: `hour`, `night`, `morning` or a time. Without it, what is set applies. Or `while`: an entity, for as long as it is on |
+| `tars.light` | `lamps` (by entity or name) or `room`, with `on`, `level`, `kelvin`, `rgb`, `seconds`. Without a level and a colour: the light of the day |
+| `tars.home` | switches nothing. It answers with the home as an extra gets it: rooms, devices, moments, room modes, pauses, and why a light is on |
 | `tars.release` | `room`, or everything |
 | `tars.play` | plays a light moment: `moment` (its name or id), or `room` with `on` for the light of a whole room, see [moments.md](moments.md) |
 | `scene.tars_…` | one for every light moment that is started with a tap. For dashboards, voice and other apps |
 | event `tars_switched` | told whenever TARS switches something by itself: `entity_id`, `on`, `reason`. The changes carry its context |
-| `tars.notify` | `level`: `danger`, `urgent`, `normal`, `quiet`; `message`, `title`, `people`, `tag` |
+| `tars.notify` | `level`: `danger`, `urgent`, `normal`, `quiet`; `message`, `title`, `people`, `tag`, `open` (a page that opens with a tap), `buttons` (up to three, each with `id` and `title`) |
+| event `tars_pressed` | somebody has pressed one of these buttons: `button`, `tag`. Only the first press counts |
 | `tars.record` | `place`, `camera` (only if not all are meant): the cameras record now, see [cameras.md](cameras.md) |
 
 ## 1 Day phase
@@ -63,6 +67,9 @@ Every phase has a brightness (`level`, 1 to 100 %) and a warmth (`kelvin`). Betw
   over its whole length, at most 45 minutes.
 - Brightness glides evenly in percent, warmth evenly in mired (1,000,000 / kelvin). Results are rounded half up, to
   whole percent and to 10 kelvin.
+- **When it gets dark early** (`house.dusk`): in the hour before sunset the light glides to the goal of `evening`, and stays there until the evening begins. Never brighter
+  or whiter by it, only in the phases before `winddown`, and only on days with an `evening`. In summer, when the sun sets later than the evening begins, it changes
+  nothing. The day phase stays what it is. On for a new home, off for settings from before 1.2, so that nobody's light changes with an update.
 
 The mode changes the curve, not only the times:
 
@@ -87,10 +94,15 @@ What people set by hand wins over the automatic, room by room, until it ends: af
 the first phase of the morning begins. "Until the night" said during the night means until the morning. `away` and `danger`
 ignore a hold. A hold survives a restart and ends on time even if Home Assistant was off at that moment.
 
-There are two kinds. One is asked for: "Pause" on the page of a room, or `tars.hold`. The other comes by itself when
+There are three kinds. One is asked for: "Pause" on the page of a room, or `tars.hold`. The other comes by itself when
 somebody uses a lamp at the wall, in an app or by voice (`features/by_hand.py`). What an automation does is not by hand,
 unless all it does is pass on a press of a button. A lamp that has power again and shines by itself counts as by hand or as nobody, as chosen in
 `house.power`, see "Power again" in [features.md](features.md).
+
+The third lasts as long as something else is on (`layers/whiles.py`): `tars.hold` with `while`, or `gives: hold` of an extra. It ends with
+that, or when that has not been reachable for a minute, so a short gap ends nothing. Going on with a tap ends it too. What an extra asks for only begins again after it was off once.
+
+A room mode is no hold. While one is on, the room belongs to it (`HoldLayer.taken`), and only the mode switches there.
 
 ## 4 Automatic
 
@@ -136,6 +148,9 @@ The first that applies: danger, devices that must not fail, urgent messages, a h
 - Rooms in TARS are its own. Areas in Home Assistant are read, never changed.
 - The cameras (`camera`) have a page of their own as well: which ones film and when, sound, who may see it, how long recordings stay.
 - The cover picture of the home page (`look`) is a choice for the whole home, see [home.md](home.md).
+- Room modes (`roomModes`) have a section of their own as well. Switching one on is no change of the settings.
+- [Extras](extras.md) are not part of this document. What people set for them lies in a store of its own (`extras/shelf.py`), so neither an undo nor a
+  proposal of an AI ever reaches it.
 - Light moments (`choreo` in the settings) have a section of their own with their editor, next to rooms, devices and the
   day. It appears once the feature is switched on. How they work is in [moments.md](moments.md).
 

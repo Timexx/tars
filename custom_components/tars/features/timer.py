@@ -13,7 +13,7 @@ from homeassistant.core import Event, State, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from ..layers.automatic import ENDABLE, NOTHING
+from ..layers.automatic import ENDABLE, NOTHING, lamp_entity
 from . import Feature, Json
 
 if TYPE_CHECKING:
@@ -122,7 +122,7 @@ class Timer(Feature):
             device
             for device in settings["options"]["timer"]["devices"]
             # a lamp goes off through layer 4, with all its rules
-            if device in placed and not placed[device].get("hidden") and not placed[device].get("lamp")
+            if device in placed and not placed[device].get("hidden") and lamp_entity(self.hass, settings, device) is None
         }
 
     def _entity(self, device: str) -> str | None:

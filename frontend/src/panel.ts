@@ -10,12 +10,14 @@ import type { Front } from "./core/store";
 import { say } from "./core/texts";
 import "./setup/settings";
 import "./setup/setup";
+import { extraActions } from "./extras/viewer";
+import type { States } from "./core/live";
 import type { Actions } from "./setup/page";
 import { loadFont } from "./ui/font";
 import { icon } from "./ui/icons";
 import { style } from "./ui/style";
 
-interface Hass extends Bar { connection: Connection; language: string; user?: { is_admin: boolean }; states?: Record<string, { attributes: { entity_picture?: string } }> }
+interface Hass extends Bar { connection: Connection; language: string; user?: { is_admin: boolean; name?: string }; states?: States }
 
 export class TarsPanel extends LitElement {
   static properties = { hass: { attribute: false }, narrow: { type: Boolean }, route: { attribute: false }, _view: { state: true }, _news: { state: true }, _problem: { state: true } };
@@ -40,9 +42,9 @@ export class TarsPanel extends LitElement {
       // "done" stays open until the person has seen that TARS is ready
       // the card about a proposal on the home page leads right to it, whatever else is still open, and so do the reports of the
       // cameras to where they are kept
-      const path = this.route?.path?.slice(1), asked = path === "ai" || (path === "cameras" && store.s.features.camera) ? path : "";
+      const [path = "", ...rest] = (this.route?.path ?? "").split("/").filter(Boolean), asked = path === "ai" || path === "modes" || path === "extras" || (path === "cameras" && store.s.features.camera) ? path : "";
       this._view = store.place.done && (asked || store.place.page !== "done") ? "settings" : "setup";
-      if (this._view === "settings" && asked) void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page: asked } })));
+      if (this._view === "settings" && asked) void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page: asked, moment: path === "extras" ? rest.join("/") : "" } })));
     } catch { if (this.sync === sync) this._view = "problem"; }
   }
   private hear(n: News) {
@@ -81,6 +83,11 @@ export class TarsPanel extends LitElement {
       back: () => this.asks({ type: "tars/moment/back" }),
       look: (lamps) => this.hass!.connection.sendMessagePromise({ type: "tars/moment/look", lamps }),
     },
+    mode: {
+      play: (mode) => this.asks({ type: "tars/mode/try", mode }),
+      back: () => this.asks({ type: "tars/mode/back" }),
+    },
+    extras: extraActions(() => this.hass!.connection, () => this.hass!.states ?? {}, () => ({ name: this.hass?.user?.name ?? "", admin: !!this.hass?.user?.is_admin }), () => this.tongue),
     // the address carries a key of Home Assistant that changes every few minutes, so it is read anew each time
     picture: (entity) => this.hass?.states?.[entity]?.attributes.entity_picture,
     space: async () => { await this.sync!.settled(); return this.hass!.connection.sendMessagePromise<Space>({ type: "tars/camera/space" }); },

@@ -1,0 +1,30 @@
+# A small extra that gives something to TARS: an entry under "Coming up", and a card with a button.
+api: 1
+name: { en: Bin day, de: Müllabfuhr }
+about: { en: Reminds you the evening before, de: Erinnert am Abend vorher }
+icon: mdi:trash-can-outline
+by: TARS
+version: 1.0.0
+
+settings:
+  # a calendar or a sensor that says when the next pickup is
+  pickup:
+    type: entity
+    domain: [calendar, sensor]
+    name: { en: Next pickup, de: Nächste Abholung }
+  hour:
+    type: time
+    name: { en: Remind at, de: Erinnern um }
+    default: "19:00"
+
+places:
+  overview: { size: card }
+
+gives:
+  # the evening before, and only as long as it is still to come
+  next:
+    at: $hour
+    when: >
+      {% set day = state_attr(pickup, 'start_time') or states(pickup) %}
+      {{ (day | as_datetime(none)) is not none and (day | as_datetime | as_local).date() == (now() + timedelta(days=1)).date() }}
+    text: { en: Put the bins out, de: Tonne rausstellen }

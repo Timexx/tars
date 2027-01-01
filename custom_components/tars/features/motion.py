@@ -18,7 +18,7 @@ from .choreo import Choreo
 MEMORY: Final = "motion"
 SENSORS: Final = ("motion", "presence")
 # light that is on for one of these is theirs
-OTHERS: Final = ("evening", "wake", "simulation")
+OTHERS: Final = ("evening", "morning", "wake", "simulation")
 # whoever turns over in bed must not be dazzled
 ASLEEP: Final = frozenset({"night", "early", "waking"})
 # darker than this is dark: what a light sensor says, or how high the sun is in degrees
@@ -70,7 +70,7 @@ class Motion(Feature):
         return {
             room
             for room in self.options["rooms"]
-            if self.things.room(room) and self.things.sensors(room, *SENSORS) and self._chosen_lamps(room)
+            if self.things.room(room) and self.things.sensors(room, *SENSORS) and self.chosen_lamps(room)
         }
 
     def serves(self, finding: Finding) -> bool:
@@ -80,22 +80,24 @@ class Motion(Feature):
         rooms = self.rooms()
         for lamp in finding["lamps"]:
             room = self.things.room_of(lamp)
-            if room not in rooms or lamp not in self._chosen_lamps(room):
+            if room not in rooms or lamp not in self.chosen_lamps(room):
                 return False
             if not any(self.things.state(sensor) for sensor in self.things.sensors(room, *SENSORS)):
                 return False
         return True
 
-    def _chosen_lamps(self, room: str) -> list[str]:
+    def chosen_lamps(self, room: str) -> list[str]:
         """By the settings."""
         return [lamp for lamp in self.things.lamps(room) if lamp not in self.options["without"]]
 
     def _own_lamps(self, room: str) -> list[str]:
         """Right now."""
         automatic = self.tars.automatic
+        if self.tars.hold.taken(room):
+            return []  # so that its minutes begin anew once the mode is over
         return [
             lamp
-            for lamp in self._chosen_lamps(room)
+            for lamp in self.chosen_lamps(room)
             if lamp not in automatic.kept and not automatic.is_on_for(lamp, *OTHERS)
         ]
 

@@ -100,6 +100,15 @@
     },
     "no_camera_now": {
       "message": "No camera can record right now."
+    },
+    "room_mode_not_now": {
+      "message": "“{mode}” is not possible right now."
+    },
+    "unknown_lamp": {
+      "message": "TARS knows no lamp called {lamp}."
+    },
+    "nothing_on": {
+      "message": "“{name}” is not on, so there is nothing to wait for."
     }
   },
   "selector": {
@@ -131,6 +140,10 @@
         "until": {
           "name": "How long",
           "description": "One of the choices, or a time such as 21:30. Left empty, your setting applies."
+        },
+        "while": {
+          "name": "As long as",
+          "description": "The rooms are left alone for as long as this is on, for example the television. Instead of “How long”."
         }
       }
     },
@@ -167,6 +180,14 @@
         "tag": {
           "name": "Replaces",
           "description": "A new message with the same word replaces the one before."
+        },
+        "open": {
+          "name": "Opens",
+          "description": "What a tap on it opens: a page of Home Assistant such as /tars/room/kitchen, or an address with https."
+        },
+        "buttons": {
+          "name": "Buttons",
+          "description": "Up to 3, each with id and title. Whoever presses one triggers the event tars_pressed."
         }
       }
     },
@@ -201,6 +222,44 @@
           "description": "Left empty, all that are chosen in TARS."
         }
       }
+    },
+    "light": {
+      "name": "Switch light through TARS",
+      "description": "TARS knows that it was you. What somebody has set by hand stays as it is.",
+      "fields": {
+        "lamps": {
+          "name": "Lamps",
+          "description": "Lamps of TARS. Give these or rooms."
+        },
+        "room": {
+          "name": "Rooms",
+          "description": "Every lamp of these rooms."
+        },
+        "on": {
+          "name": "On",
+          "description": "Switched off, the light goes out."
+        },
+        "level": {
+          "name": "Brightness",
+          "description": "In percent. Left empty together with the colour, it is the light of the day."
+        },
+        "kelvin": {
+          "name": "Warmth",
+          "description": "The colour of white light."
+        },
+        "rgb": {
+          "name": "Colour",
+          "description": "Instead of the warmth."
+        },
+        "seconds": {
+          "name": "Duration",
+          "description": "How many seconds it takes."
+        }
+      }
+    },
+    "home": {
+      "name": "Ask about the home",
+      "description": "Answers with rooms, lamps and what is going on, for your own automations."
     }
   }
 }

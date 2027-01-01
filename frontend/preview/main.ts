@@ -18,14 +18,17 @@ import "./scenery";
 import "./guest";
 import type { Wish } from "./cameras";
 import { inventory, type HomeId } from "./homes";
-import { World } from "./world";
+import { engineOf, load } from "./extras";
+import { extraActions } from "../src/extras/viewer";
+import type { Engine } from "../src/extras/engine";
+import { World, furnish } from "./world";
 
 type View = "start" | "setup" | "ha" | "home" | "settings" | "guest";
 const W = {
   title: ["Setting up TARS", "TARS einrichten"], sub: ["Draft 1, to click through", "Entwurf 1 zum Durchklicken"],
   lead: ["Everything here is invented: homes, names and devices. Nothing is really switched.", "Alles hier ist erfunden: Wohnungen, Namen und Geräte. Es wird nichts wirklich geschaltet."],
   flat: ["Small flat", "Kleine Wohnung"], flatSub: ["5 rooms, 19 devices, one automation that gets in the way", "5 Räume, 19 Geräte, eine Automation funkt dazwischen"],
-  house: ["House with garden", "Haus mit Garten"], houseSub: ["9 rooms on two floors, 38 devices", "9 Räume auf zwei Etagen, 38 Geräte"],
+  house: ["House with garden", "Haus mit Garten"], houseSub: ["9 rooms on two floors, 40 devices", "9 Räume auf zwei Etagen, 40 Geräte"],
   empty: ["Home without rooms", "Zuhause ohne Räume"], emptySub: ["Home Assistant is brand new, everything is created here", "Home Assistant ist ganz neu, alles wird hier angelegt"],
   live: ["Straight into the home", "Direkt ins Zuhause"], liveSub: ["The everyday page, after the setup", "Die Seite für jeden Tag, nach der Einrichtung"],
   settings: ["Straight to the settings", "Direkt zu den Einstellungen"], settingsSub: ["The way back later, without AI", "Der Weg für später, ohne KI"],
@@ -41,14 +44,17 @@ class Preview extends LitElement {
   private home: HomeId | "empty" = "flat";
   private bridge = false;
   private world?: World;
+  private engine?: Engine;
   private path = "";
-  private playing() { return new World(this.home === "empty" ? "flat" : this.home, this.lang, this.store.s, (new URLSearchParams(location.search).get("cameras") ?? "") as Wish); }
+  private playing() { return new World(this.home === "empty" ? "flat" : this.home, this.lang, this.store.s, (new URLSearchParams(location.search).get("cameras") ?? "") as Wish, new URLSearchParams(location.search).get("extras") === "own"); }
   /** The home as it was set up, with devices that answer. */
   private enter(trouble = false) {
     this.world?.stop();
     const q = new URLSearchParams(location.search), picture = PICTURES.find((p) => p === q.get("picture"));
     if (picture) this.store.s.look = { picture, animals: q.get("animals") !== "off" };
     this.world = this.playing();
+    // ?extras: what people have built themselves, one of them with a mistake. ?extras=own: what you are building right now
+    this.engine = q.has("extras") ? engineOf(this.world.shelf) : undefined;
     if (trouble) this.world.trouble();
     this.world.addEventListener("change", () => this.requestUpdate()); this.world.play();
     // ?guests: somebody is here already
@@ -66,9 +72,10 @@ class Preview extends LitElement {
     const inv = inventory(home, this.lang);
     const s = suggest(inv, this.lang);
     // straight into the home: with everything it can do by itself
-    if (view === "home" || view === "settings") for (const f of ["evening", "follow", "simulation", "guard", "choreo", "camera"] as const) s.features[f] = true;
+    if (view === "home" || view === "settings") for (const f of ["evening", "follow", "wake", "simulation", "guard", "choreo", "camera"] as const) s.features[f] = true;
     const spare = s.rooms.find((r) => /study|arbeits|gäste|guest/i.test(`${r.id} ${r.name}`));
     if (view === "home" && spare) { s.features.guests = true; s.options.guests.rooms = [spare.id]; s.options.guests.shared = s.rooms.filter((r) => r !== spare && /living|kitchen|wohn|küche/i.test(`${r.id} ${r.name}`)).map((r) => r.id); }
+    if (view === "settings" && home !== "empty") furnish(home, inv, s, this.lang);
     this.store = new Store(inv, s, { page: "language", done: false }, (x) => this.saved(x));
     this.store.front = { on: false, asked: view === "settings" };
     this.store.hears(null, { entrance: "closed", ours: false });
@@ -104,6 +111,11 @@ class Preview extends LitElement {
       play: async () => true, back: async () => true,
       look: async (lamps) => Object.fromEntries(lamps.map((l, i) => { const can = this.store.inv.devices.find((d) => d.id === l)?.can; return [l, fitting(i % 3 === 0 ? { bri: 45, rgb: [255, 140, 58] } : { bri: 30 + i * 6, kelvin: 2400 }, can)]; })),
     },
+    mode: { play: async () => true, back: async () => true },
+    extras: extraActions(() => ({
+      sendMessagePromise: (m: { type: string }) => (this.world ??= this.playing()).ask(m),
+      subscribeMessage: (heard: (x: never) => void, m: { type: string }) => { const w = (this.world ??= this.playing()); if (m.type === "tars/home") { heard(w.home as never); return Promise.resolve(() => Promise.resolve()); } return w.listen(heard, m); },
+    }) as never, () => (this.world ??= this.playing()).states, () => ({ name: "Robin", admin: true }), () => this.store.s.language, load),
     report: async () => played(this.store),
     // &lost: the sound of a camera can't be taken out
     space: async () => { const { now } = (this.world ??= this.playing()).eyes; if (!now?.keep) throw new Error("Unknown command"); return { ...now.keep, lost: new URLSearchParams(location.search).has("lost") ? now.cameras.slice(0, 1).map((c) => c.name) : [] }; },
@@ -129,9 +141,12 @@ class Preview extends LitElement {
     if (q.has("proposal")) { spare(this.store.s); this.store.hears(proposed(this.store, "mcp", this.lang)); }
     const page = q.get("page");
     if (page) this.shows(page, q.get("moment") ?? "");
+    // &open=wake, &open=evening or &open=living_blind: a sheet. &at=2027-01-07T20:40 is another time of the day, see index.html
+    const open = q.get("open");
+    if (open) void this.updateComplete.then(() => { const el = this.renderRoot.querySelector("tars-home") as unknown as { _sheet: unknown; updateComplete: Promise<unknown> } | null; void el?.updateComplete.then(() => (el._sheet = open === "wake" || open === "evening" ? { is: open } : { is: "device", id: open })); });
   }
   private shows(page: string, moment = "") { void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page, moment } }))); }
-  private opens(page?: string) { this.view = "settings"; if (page) this.shows(page); }
+  private opens(page?: string) { this.view = "settings"; const [name = "", moment] = (page ?? "").split("/"); if (name) this.shows(name, moment); }
   private start() {
     const card = (home: HomeId | "empty", i: IconName, title: string, sub: string, view: View = "setup") => html`<button class="r" @click=${() => this.begin(home, view)}><span class="disc on">${icon(i)}</span><span class="t"><b>${title}</b><small>${sub}</small></span>${icon("chevron")}</button>`;
     return html`<div class="start"><div><p class="note">${this.w("sub")}</p><h1 class="h">${this.w("title")}</h1><p class="lead">${this.w("lead")}</p>
@@ -147,7 +162,7 @@ class Preview extends LitElement {
   }
   private live() {
     const w = this.world!;
-    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${(page?: string) => this.opens(page)} .cameras=${w.eyes.now} .listen=${w.listen} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
+    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${(page?: string) => this.opens(page)} .cameras=${w.eyes.now} .listen=${w.listen} .extras=${this.engine} .user=${{ name: "Robin", admin: true }} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
   }
   render() {
     const v = this.view;

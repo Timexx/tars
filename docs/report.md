@@ -15,6 +15,8 @@ names out afterwards: whatever is added to the settings one day stays out of the
 | Rooms | `room 3` is the third one in the list of rooms, with its kind |
 | Devices | `light 12`, its room, what it can do, whether it answers, and the integration it comes from. One that is not part of Home Assistant itself is only called `custom` |
 | Features | which are on, and what is chosen for them, with those numbers |
+| Room modes | the number of the room, how many lamps and candles, what motion does, and how it ends |
+| Extras | how many were found, how many are on, and what kind of mistake there is |
 | Cover picture | which one, and whether it shows animals |
 | Cameras | how many, how TARS gets their pictures, and the makers of recorders among them. Not one of them by itself |
 | Taken over automations | how many, and where they stand |
@@ -24,6 +26,7 @@ names out afterwards: whatever is added to the settings one day stays out of the
 ## Never in it
 
 - Names of rooms, devices, people, guests or networks, and names and ids of entities.
+- Names of room modes and extras, what is set in an extra, and what it wrote down.
 - Addresses, keys, and anything of the Hue Bridge except whether there is one.
 - The times of the day, quiet hours and days off. They say when people sleep.
 - Whether anybody is at home or away, which lamps make an empty home look lived in, and which sensors watch it.

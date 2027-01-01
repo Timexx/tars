@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.tars.layers.curve import Glow, light_at
 from custom_components.tars.layers.day import DayLayer, day_of, light_of, moment_at, tars_date
 from custom_components.tars.layers.mode import ModeLayer
+from custom_components.tars.layers.sun import sunset
 from custom_components.tars.settings import check
 from custom_components.tars.store import Memory, SettingsStore
 
@@ -47,6 +48,7 @@ def home(settings: dict[str, Any]) -> dict[str, Any]:
     house["plan"] = {"work": dict(WORK), "free": dict(FREE)}
     house["skip"] = {"work": [], "free": []}
     house["freeOwn"] = True
+    house["dusk"] = False
     house["modes"] = dict.fromkeys(("holiday", "away", "guests", "party"), True)
     return check(settings)
 
@@ -491,3 +493,72 @@ async def test_stopping_leaves_nothing(
     assert told == []
     assert waiting() == []
     await mode.async_stop()
+
+
+# ------------------------------------------------------------------ it gets dark before the evening begins
+
+
+def in_berlin(hass: HomeAssistant) -> None:
+    hass.config.latitude, hass.config.longitude, hass.config.elevation = 52.0, 13.0, 0
+
+
+@pytest.mark.parametrize("start", [at(9, 12, month=12)])
+async def test_cosy_by_sunset(
+    hass: HomeAssistant, clock: Clock, home: dict[str, Any], waiting: Callable[[], list[float]]
+) -> None:
+    """On this Wednesday the sun sets at 15:55, the evening begins at 18:00."""
+    in_berlin(hass)
+    home["house"]["dusk"] = True
+    _, _, day = await run(hass, home)
+    dusk = sunset(hass, date(2026, 12, 9))
+    assert dusk is not None and at(9, 15, 50, month=12) < dusk < at(9, 16, 0, month=12)
+    assert day.light == Glow(100, 3500)
+    # nothing changes until an hour before, so nobody looks before that
+    assert waiting() == [pytest.approx(dusk.timestamp() - 3600, abs=1)]
+    told: list[tuple[str | None, Glow | None]] = []
+    day.async_listen(lambda: told.append((day.state, day.light)))
+    await clock.to(dusk - timedelta(minutes=30))
+    assert day.light == Glow(85, 3050)
+    await clock.to(dusk + timedelta(minutes=2))
+    assert (day.state, day.light) == ("day", Glow(70, 2700))
+    levels = [light.level for _, light in told if light]
+    assert levels == sorted(levels, reverse=True) and len(levels) > 20
+    assert waiting() == [at(9, 18, month=12).timestamp()]
+    told.clear()
+    await clock.to(at(9, 21, month=12))
+    assert told == [("evening", Glow(70, 2700))]  # the evening has nothing left to change
+    await day.async_stop()
+
+
+@pytest.mark.parametrize("start", [at(9, 17, month=12)])
+async def test_cosy_only_where_it_is_wanted_and_possible(hass: HomeAssistant, home: dict[str, Any]) -> None:
+    in_berlin(hass)
+    store, _, day = await run(hass, home)
+    assert day.light == Glow(100, 3500)  # by the clock alone
+    home["house"]["dusk"] = True
+    await store.async_save(home, store.revision)
+    assert day.light == Glow(70, 2700)
+    home["house"]["skip"]["work"] = ["evening"]
+    await store.async_save(home, store.revision)
+    assert day.light == Glow(100, 3500)  # there is no evening it could turn into
+    home["house"]["skip"]["work"] = []
+    await store.async_save(home, store.revision)
+    hass.config.latitude = 75.0  # the sun has not been up for weeks, so it does not set either
+    assert day.light == Glow(100, 3500)
+    await day.async_stop()
+
+
+@pytest.mark.parametrize("start", [at(10, 12)])
+async def test_a_long_summer_day_stays_as_it_is(hass: HomeAssistant, clock: Clock, home: dict[str, Any]) -> None:
+    in_berlin(hass)
+    home["house"]["dusk"] = True
+    _, _, day = await run(hass, home)
+    for hour, minute in ((17, 59), (18, 30), (19, 0), (21, 20), (21, 45), (23, 0)):
+        await clock.to(at(10, hour, minute))
+        assert day.light == light(home, at(10, hour, minute)), (hour, minute)
+    await day.async_stop()
+
+
+async def test_settings_from_before_keep_their_light(home: dict[str, Any]) -> None:
+    del home["house"]["dusk"]
+    assert check(home)["house"]["dusk"] is False

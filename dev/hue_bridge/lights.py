@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .colour import kelvin_to_xy
-from .validate import GRADIENT_MODES
+from .validate import EFFECTS, GRADIENT_MODES
 
 XY = tuple[float, float]
 
@@ -15,11 +15,14 @@ DEFAULT_DURATION_MS = 400  # what a command without dynamics.duration takes
 # warmest and coldest mirek per capability
 MIREK_RANGE = {"temp": (153, 454), "color": (153, 500), "gradient": (153, 500)}
 CAPABILITIES = {
+    "onoff": set(),
     "dim": {"dim"},
     "temp": {"dim", "temp"},
     "color": {"dim", "temp", "color"},
     "gradient": {"dim", "temp", "color", "gradient"},
 }
+# what a lamp shows once an effect begins, as measured with a real one
+EFFECT_START = {"brightness": 33.0, "mirek": 428}
 GAMUT = {"red": {"x": 0.6915, "y": 0.3083}, "green": {"x": 0.17, "y": 0.7}, "blue": {"x": 0.1532, "y": 0.0475}}
 
 
@@ -58,6 +61,7 @@ class Lamp:
     points_capable: int = 0
     mode: str = GRADIENT_MODES[0]
     dynamic: bool = False
+    effect: str = EFFECTS[0]
     start: Values = field(init=False)
     started: float = field(init=False, default=0.0)
     duration: float = field(init=False, default=0.0)  # seconds
@@ -101,6 +105,12 @@ class Lamp:
         current = self.at(now)
         if not self.on:
             current = replace(current, bri=MIN_DIM)
+        # an effect brings its own light, and a colour ends it
+        if self.has("color") and command.get("effect", EFFECTS[0]) != EFFECTS[0]:
+            command = {**command, **EFFECT_START}
+            self.effect = command["effect"]
+        elif "effect" in command or any(key in command for key in ("xy", "points", "mirek")) or command.get("on") is False:
+            self.effect = EFFECTS[0]
         target = self.target
         if "brightness" in command:
             target = replace(target, bri=round(max(command["brightness"], MIN_DIM), 2))
@@ -124,7 +134,7 @@ class Lamp:
         values = self.at(now)
         data: dict[str, Any] = {
             "on": {"on": self.on},
-            "dimming": {"brightness": values.bri, "min_dim_level": MIN_DIM},
+            **({"dimming": {"brightness": values.bri, "min_dim_level": MIN_DIM}} if self.has("dim") else {}),
             "dynamics": {
                 "status": "dynamic_palette" if self.dynamic else "none",
                 "status_values": ["none", "dynamic_palette"],
@@ -141,6 +151,7 @@ class Lamp:
             }
         if self.has("color"):
             data["color"] = {"xy": _xy(values.xy), "gamut": GAMUT, "gamut_type": "C"}
+            data["effects"] = {"status": self.effect, "status_values": EFFECTS, "effect_values": EFFECTS}
         if self.has("gradient"):
             data["gradient"] = {
                 "points": [{"color": {"xy": _xy(p)}} for p in values.points],

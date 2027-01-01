@@ -87,6 +87,9 @@
   "hallway_motion": {
    "room": "hallway"
   },
+  "hallway_camera": {
+   "room": "hallway"
+  },
   "string_lights": {
    "lamp": true
   },
@@ -160,7 +163,8 @@
    "party": false
   },
   "hold": "night",
-  "power": "usual"
+  "power": "usual",
+  "dusk": true
  },
  "messages": {
   "people": {
@@ -267,7 +271,12 @@
    "wifi": ""
   },
   "camera": {
-   "cameras": [],
+   "cameras": [
+    {
+     "id": "hallway_camera",
+     "rooms": []
+    }
+   ],
    "watch": true,
    "empty": true,
    "sound": false,
@@ -280,5 +289,6 @@
   "picture": "none",
   "animals": true
  },
+ "roomModes": [],
  "backup": true
 }

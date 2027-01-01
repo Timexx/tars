@@ -4,20 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
-from homeassistant.core import callback
+from homeassistant.core import CALLBACK_TYPE, Context, Event, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util.ulid import ulid_now
 
 from ..cameras.who import may_watch, users_of
-from ..const import DOMAIN
+from ..const import DOMAIN, EVENT_PRESSED
 from ..phones import Phone, Platform, phones_of
 from . import Layer
 
@@ -34,8 +34,21 @@ PAGE = "/tars"
 # what the companion apps take as "remove the message with this tag"
 CLEAR = "clear_notification"
 
-# what a button sends back as the action of the event mobile_app_notification_action, and what is written on it
-type Buttons = Sequence[tuple[str, str]]
+# the event of the companion app for a button, and how the buttons of `tars.notify` begin
+TAPPED = "mobile_app_notification_action"
+OWN_BUTTON = "TARS_PRESSED_"
+
+
+class Button(NamedTuple):
+    """What a button sends back as the action of that event, what is written on it, and whether it also works on a
+    locked phone, whoever holds it."""
+
+    action: str
+    label: str
+    locked: bool = False
+
+
+type Buttons = Sequence[Button]
 # level, quiet hours, title, message, tag, buttons, url
 type Content = tuple[str, bool, str | None, str, str | None, Buttons, str | None]
 # a report of the cameras and the address of its photo, if there is one
@@ -90,12 +103,15 @@ def payload(
     if buttons and platform == "ios":
         data["url"] = PAGE
         data["actions"] = [
-            {"action": action, "title": label, "authenticationRequired": True} for action, label in buttons
+            {"action": action, "title": label, "authenticationRequired": not locked} for action, label, locked in buttons
         ]
     elif buttons and platform == "android":
         # A button there works on a locked phone as well, whoever holds it. So they open TARS, which asks to unlock.
         data["clickAction"] = PAGE
-        data["actions"] = [{"action": "URI", "title": label, "uri": PAGE} for _, label in buttons]
+        data["actions"] = [
+            {"action": action, "title": label} if locked else {"action": "URI", "title": label, "uri": PAGE}
+            for action, label, locked in buttons
+        ]
     if url and platform == "ios":
         data["url"] = url
     elif url and platform == "android":
@@ -119,6 +135,20 @@ def payload(
 class MessagesLayer(Layer):
     """Keeps what TARS was told and brings it to the right phones."""
 
+    _stop: CALLBACK_TYPE | None = None
+
+    async def async_start(self) -> None:
+        @callback
+        def ours(data: Mapping[str, Any]) -> bool:
+            return str(data.get("action", "")).startswith(OWN_BUTTON)
+
+        self._stop = self.hass.bus.async_listen(TAPPED, self._async_tapped, event_filter=ours)
+
+    async def async_stop(self) -> None:
+        if self._stop:
+            self._stop()
+            self._stop = None
+
     @property
     def items(self) -> list[dict[str, Any]]:
         """The last messages, the newest first."""
@@ -139,10 +169,12 @@ class MessagesLayer(Layer):
         url: str | None = None,
         admins: bool = False,
         photo: Photo | None = None,
+        own: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, list[str]]:
         """Keep the message and send it. Returns which persons were reached and which were not. `url`: what a tap on it
         opens. `admins`: it names a guest, so only administrators get it, here and on their phones. `photo`: of the
-        cameras. Everybody gets the message, but only who may see the cameras gets it with the photo.
+        cameras. Everybody gets the message, but only who may see the cameras gets it with the photo. `own`: buttons of an automation or an
+        extra, with `id`, `title` and `locked`. Who presses one is told as an event.
         """
         if (settings := self.store.settings) is None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_ready")
@@ -156,8 +188,16 @@ class MessagesLayer(Layer):
         if admins:
             wanted = [person for person in wanted if await self._is_admin(person)]
 
+        message_id = ulid_now()
+        if own:
+            # once it is answered, it goes from every phone. For that it needs a tag.
+            tag = tag or f"{DOMAIN}_{message_id}"
+            buttons = [
+                Button(f"{OWN_BUTTON}{message_id}_{number}", each["title"], bool(each.get("locked")))
+                for number, each in enumerate(own)
+            ]
         item = {
-            "id": ulid_now(),
+            "id": message_id,
             "level": level,
             "title": title,
             "message": message,
@@ -166,6 +206,10 @@ class MessagesLayer(Layer):
             "failed": [],
             "sent": [],
         }
+        if own:
+            item["buttons"] = [{"id": each["id"], "title": each["title"]} for each in own]
+        if url:
+            item["open"] = url
         if admins:
             item["admins"] = True
         if photo:
@@ -224,6 +268,23 @@ class MessagesLayer(Layer):
         while len(known) > 2 * KEPT:
             del known[next(iter(known))]
         self.memory.async_set(ON_PHONES, known)
+
+    async def _async_tapped(self, event: Event[Any]) -> None:
+        message_id, _, number = event.data["action"].removeprefix(OWN_BUTTON).rpartition("_")
+        if number.isdecimal():
+            await self.async_press(message_id, int(number), event.context)
+
+    async def async_press(self, message_id: str, number: int, by: Context) -> bool:
+        """Somebody has answered, on a phone or on the page: tell it, and take the message away. False: it is not
+        there any more, because somebody else was faster."""
+        item = next((item for item in self.items if item["id"] == message_id), None)
+        if item is None or number >= len(item.get("buttons", ())):
+            return False
+        self.hass.bus.async_fire(
+            EVENT_PRESSED, {"button": item["buttons"][number]["id"], "tag": item["tag"]}, context=by
+        )
+        await self.async_clear(item["tag"])
+        return True
 
     async def async_dismiss(self, message_id: str) -> None:
         items = self.items

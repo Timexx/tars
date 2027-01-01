@@ -14,7 +14,6 @@ from ..layers.automatic import NOTHING, near
 from ..layers.curve import Glow
 from . import Feature, Finding
 from .by_hand import alike
-from .moments import look_of
 
 # only a difference somebody could see is worth a message to the lamps: points of brightness, and share of warmth
 LEVEL: Final = 3
@@ -148,25 +147,27 @@ class Follow(Feature):
             return
         automatic = self.tars.automatic
         following, listed = automatic.following, set(self._entities.values()) - self._looks
-        # by brightness: lamps with a share of the light of the day get a call of their own
+        # by brightness: lamps with a light of their own, or a share of that of the day, get a call of their own
         plain: dict[int, list[str]] = {}
-        warm: dict[int, list[str]] = {}
+        warm: dict[Glow, list[str]] = {}
         for lamp in dict.fromkeys([*following, *sorted(listed)]):
             if not self._goes_along(lamp, lamp in following, lamp in listed):
                 continue
             state, device = self.things.state(lamp), self.things.device(lamp)
             if state is None or device is None or state.state != STATE_ON or not device.get("can"):
                 continue
-            share, coloured = automatic.light_share(lamp) if lamp in following else (100, False)
-            goal = light if share == 100 else Glow(look_of({"day": share}, light).level, light.kelvin)
+            goal, coloured = automatic.own_light(lamp, light) if lamp in following else (light, False)
             if _shows(state, goal, automatic.asked(lamp), coloured):
                 continue
-            (plain if coloured or device["can"] == "dim" else warm).setdefault(goal.level, []).append(lamp)
+            if coloured or device["can"] == "dim":
+                plain.setdefault(goal.level, []).append(lamp)
+            else:
+                warm.setdefault(goal, []).append(lamp)
         for level, lamps in plain.items():
             data = {"brightness_pct": level, "transition": fade}
             self.do(automatic.async_adjust(lamps, data, held=True))
-        for level, lamps in warm.items():
-            data = {"brightness_pct": level, "color_temp_kelvin": light.kelvin, "transition": fade}
+        for goal, lamps in warm.items():
+            data = {"brightness_pct": goal.level, "color_temp_kelvin": goal.kelvin, "transition": fade}
             self.do(automatic.async_adjust(lamps, data, held=True))
 
     def _goes_along(self, lamp: str, following: bool, listed: bool) -> bool:

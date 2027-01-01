@@ -108,7 +108,7 @@ const from = { currentTarget: { querySelector: () => null } };
 describe("the page of the cameras", () => {
   it("has its own place once the feature is on, and is a question of the setup", () => {
     const s = suggest(home(hall), "en");
-    expect(SECTIONS.map((x) => x.id).indexOf("cameras")).toBe(SECTIONS.map((x) => x.id).indexOf("moments") + 1);
+    expect(SECTIONS.map((x) => x.id).indexOf("cameras")).toBe(SECTIONS.map((x) => x.id).indexOf("modes") + 1);
     expect(flow(s, { page: "language", done: false })).not.toContain("ask:camera");
     s.features.camera = true;
     expect(flow(s, { page: "language", done: false })).toContain("ask:camera");
@@ -173,7 +173,7 @@ describe("the page of the cameras", () => {
     const tryCameras = vi.fn(async () => {});
     expect(text(open({ tryCameras }, home(hall), false).el.render())).not.toContain(t("cameras.try.sub"));
     const { el } = open({ tryCameras });
-    button(el.render(), t("cameras.try"))!();
+    button(el.render(), t("cameras.try.go"))!();
     await Promise.resolve();
     expect(tryCameras).toHaveBeenCalled();
     expect(text(el.render())).toContain(t("cameras.try.done"));

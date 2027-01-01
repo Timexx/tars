@@ -1,20 +1,23 @@
 // A played Home Assistant for the design preview and for tests: the two invented homes, with states that look and react
 // as Home Assistant 2026.12 does. Nothing is real and nothing leaves the page.
+import { Shelf } from "./extras";
 import { GARDEN } from "../src/core/air";
 import { compose } from "../src/core/compose";
 import { lightAt, type Mode } from "../src/core/curve";
-import type { Home, HomeDevice, HomeMessage, HomeMoment, HomeRoom, HomeScene, ModeName } from "../src/core/home";
+import type { Home, HomeDevice, HomeMessage, HomeMoment, HomeRoom, HomeRoomMode, HomeScene, ModeName } from "../src/core/home";
 import type { Ent, States } from "../src/core/live";
 import { NATURE, PHASES, isLamp, suggest, type Device, type Inventory, type Lang, type Moment, type Phase, type Settings } from "../src/core/model";
-import { lengthOf, resolve, type Cue } from "../src/core/moment";
+import { lengthOf, resolve, shineOf, type Cue } from "../src/core/moment";
+import { ideas } from "../src/core/room-mode";
 import { say } from "../src/core/texts";
 import { FIRST, rgbOf, type Place, type Rgb, type Tone } from "../src/core/tone";
 import { Eyes, type Wish } from "./cameras";
-import { HOMES, inventory, type HomeId } from "./homes";
+import { HOMES, SUN, inventory, type HomeId } from "./homes";
 import { Hosts } from "./hosts";
 
-/** How long a command takes, how long a blind needs for its whole way, and the robot to come home. */
-const LATENCY = 250, TRAVEL = 6000, HOMEWARD = 3000, LIFE = 4000;
+/** How long a command takes, how long a blind needs for its whole way, and the robot to come home. `SLOW`: the one that says
+ *  wrong things about its way, as some real ones do. */
+const LATENCY = 250, TRAVEL = 6000, SLOW = 20_000, HOMEWARD = 3000, LIFE = 4000;
 const ASLEEP: Phase[] = ["early", "waking", "active", "day"];
 const EFFECTS = ["off", "candle", "fire", "prism", "sparkle", "opal", "glisten", "sunrise"];
 const FANS = ["auto", "low", "medium", "high"], HVAC = ["off", "heat", "cool"];
@@ -43,6 +46,9 @@ export function furnish(id: HomeId, inv: Inventory, s: Settings & { furnished?: 
   if (mine.some((m) => m.plays === "button")) return;
   const kinds = [...(mine.some((m) => m.room === room && m.plays === "room") ? [] : ["arrive" as const]), "film" as const, "calm" as const];
   s.features.choreo = true;
+  // and a room mode where it helps most, and one for a party
+  const first = (room: string, icon: string) => ideas(inv, s, room, say(lang)).filter((m) => m.icon === icon).map((m) => ({ ...m, id: `mode_${icon}` }));
+  if (!s.roomModes.length) s.roomModes = [...first("bathroom", "bath"), ...first("kitchen", "party")];
   s.options.choreo.moments = [...mine, ...kinds.map((kind): Moment => ({ ...compose(kind, inv, s, room, say(lang)), id: `moment_${kind}` })).filter((m) => m.tracks.length)];
 }
 
@@ -93,8 +99,10 @@ export class World extends EventTarget {
   private ticks = 0;
   /** the invented cameras and the server's side of them */
   readonly eyes: Eyes;
+  /** the examples of docs/examples */
+  readonly shelf: Shelf;
 
-  constructor(readonly id: HomeId, readonly lang: Lang, settings?: Settings, cameras: Wish = "") {
+  constructor(readonly id: HomeId, readonly lang: Lang, settings?: Settings, cameras: Wish = "", mine = false) {
     super();
     this.inv = inventory(id, lang);
     // it plays cameras of its own, one of each kind, see cameras.ts
@@ -114,6 +122,7 @@ export class World extends EventTarget {
       changed: () => this.publish(),
       quiet: () => { if (this.home.guard) this.tell({ guard: { ...this.home.guard, seen: [] } }); this.guardSays(); },
     });
+    this.shelf = new Shelf(lang, () => this.draft, (id, state, attributes) => this.write(id, state, attributes), mine);
     this.clockwork();
     this.refresh();
     this.eyes.refresh();
@@ -128,7 +137,7 @@ export class World extends EventTarget {
   private mainOf(id: string) {
     const d = this.inv.devices.find((x) => x.id === id)!;
     if ((d.kind as string) === "camera") return `camera.${id}`;
-    if (d.kind === "plug") return `switch.${id}`;
+    if (d.kind === "plug") return `${d.hue ? "light" : "switch"}.${id}`;
     if (d.kind === "motion" || d.kind === "presence" || d.kind === "contact") return `binary_sensor.${id}`;
     if (d.kind === "air") return `sensor.${id}_temperature`;
     return `${{ light: "light", cover: "cover", climate: "climate", media: "media_player", vacuum: "vacuum", button: "event", camera: "camera" }[d.kind]}.${id}`;
@@ -147,7 +156,7 @@ export class World extends EventTarget {
     if ((d.kind as string) === "camera") return;
     const raw = HOMES[this.id].devices.find((x: any) => x.id === d.id), s = raw.state ?? {}, main = this.mainOf(d.id), friendly_name = d.name;
     if (d.kind === "light") {
-      const can = d.can ?? "dim", hue = !!d.hue, strip = can === "gradient", effects = hue && can === "color" && /lamp/.test(d.id) ? EFFECTS : !hue && d.id.endsWith("floor_lamp") ? EFFECTS : [];
+      const can = d.can ?? "dim", hue = !!d.hue, strip = can === "gradient", effects = hue && can === "color" && /lamp|tub/.test(d.id) ? EFFECTS : !hue && d.id.endsWith("floor_lamp") ? EFFECTS : [];
       const modes = can === "dim" ? ["brightness"] : can === "temp" ? ["color_temp"] : ["color_temp", "xy"];
       const parts = strip ? Array.from({ length: raw.points ?? 5 }, (_, i) => `${main}_segment_${i + 1}`) : undefined;
       const b: Bulb = {
@@ -163,7 +172,8 @@ export class World extends EventTarget {
       }));
       for (const id of [main, ...(parts ?? [])]) this.shine(id);
     } else if (d.kind === "plug") {
-      this.write(main, s.on ? "on" : "off", { device_class: "outlet", friendly_name });
+      // Hue shows a socket as a light that is only on or off
+      this.write(main, s.on ? "on" : "off", d.hue ? { supported_color_modes: ["onoff"], color_mode: s.on ? "onoff" : null, friendly_name } : { device_class: "outlet", friendly_name });
       if (d.power) this.sensor(d, "power", s.on ? s.watts ?? 0 : 0);
     } else if (d.kind === "motion" || d.kind === "presence" || d.kind === "contact") {
       const on = d.kind === "motion" ? s.motion : d.kind === "presence" ? s.occupied : s.open;
@@ -172,7 +182,7 @@ export class World extends EventTarget {
       if (d.kind !== "presence") this.sensor(d, "battery", s.battery ?? 100);
     } else if (d.kind === "air") {
       this.sensor(d, "temperature", s.temperature ?? 21); this.sensor(d, "humidity", s.humidity ?? 45); this.sensor(d, "battery", s.battery ?? 100);
-    } else if (d.kind === "cover") this.blind(main, s.position ?? 100, undefined, friendly_name);
+    } else if (d.kind === "cover") { this.blind(main, s.position ?? 100, undefined, friendly_name); if (raw.odd) this.write(`switch.${d.id}_lock`, "off", { friendly_name: this.de("Child lock", "Kindersicherung") }); }
     else if (d.kind === "climate") {
       const air = HOMES[this.id].devices.find((x: any) => x.kind === "air" && x.area === raw.area)?.state;
       this.climates.set(main, { mode: s.mode ?? "off", target: s.target ?? 21, current: s.temperature ?? air?.temperature ?? 21, humidity: s.humidity ?? air?.humidity ?? 45, fan: "auto" });
@@ -251,7 +261,7 @@ export class World extends EventTarget {
     const byName = (a: { id: string; name: string }, b: { id: string; name: string }) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id);
     const devices: HomeDevice[] = this.inv.devices.filter((d) => !s.devices[d.id]?.hidden).map((d): HomeDevice => {
       const room = s.devices[d.id]?.room, has = (suffix: string) => (this.draft[`sensor.${d.id}_${suffix}`] ? `sensor.${d.id}_${suffix}` : undefined), main = this.mainOf(d.id);
-      const entities: HomeDevice["entities"] = { main };
+      const entities: HomeDevice["entities"] = { main, ...(this.draft[`switch.${d.id}_lock`] ? { lock: `switch.${d.id}_lock` } : {}) };
       for (const [role, suffix] of [["power", "power"], ["battery", "battery"], ["temperature", "temperature"], ["humidity", "humidity"], ["lux", "illuminance"]] as const) if (has(suffix)) entities[role] = has(suffix);
       if (d.kind === "motion" || d.kind === "presence") entities.occupancy = main;
       const segments = this.bulbs.get(main)?.parts;
@@ -272,7 +282,7 @@ export class World extends EventTarget {
     const modes: Home["modes"] = {};
     for (const [mode, used] of Object.entries(s.house.modes) as [ModeName, boolean][]) if (used) modes[mode] = { entity: `switch.tars_${mode}`, on: false };
     const message: HomeMessage = { id: "message_1", level: "normal", title: this.de("Recycling", "Altpapier"), message: this.de("Paper is collected tomorrow.", "Morgen wird das Altpapier abgeholt."), at: new Date(this.born - 40 * 60_000).toISOString() };
-    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], offer: "start_page", timers: {}, wake: null, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, outside: this.outside(devices), unit: "°C", away: null, guard: null, guests: s.features.guests ? [] : null };
+    return { name: this.inv.name, language: lang, started: true, admin: true, floors: s.floors, rooms: list, devices, modes, day: null, light: null, why: {}, messages: [message], moments: [], roomModes: [], offer: "start_page", timers: {}, wake: null, evening: null, blinds: {}, air: this.airOf(), band: s.features.climate ? { from: s.options.climate.from, to: s.options.climate.to } : null, outside: this.outside(devices), unit: "°C", away: null, guard: null, guests: s.features.guests ? [] : null };
   }
 
   /** As the server says it: what measures in the garden with the weather report beside it, else the report alone */
@@ -300,7 +310,7 @@ export class World extends EventTarget {
   /** Everybody has left, or is back: the light goes off, and TARS begins to watch. */
   private leave(on: boolean) {
     const s = this.settings, now = new Date(), since = now.toISOString(), at = (minute: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, minute).toISOString(), { plan } = this.planOf(now);
-    if (on) for (const d of this.inv.devices) if (isLamp(d, s) && this.draft[this.mainOf(d.id)]!.state === "on") { this.take([this.mainOf(d.id)]); if (d.kind === "light") this.lamp(this.mainOf(d.id), "turn_off", {}); else this.socket(this.mainOf(d.id), false); }
+    if (on) for (const d of this.inv.devices) if (isLamp(d, s) && this.draft[this.mainOf(d.id)]!.state === "on") { this.take([this.mainOf(d.id)]); if (this.bulbs.has(this.mainOf(d.id))) this.lamp(this.mainOf(d.id), "turn_off", {}); else this.socket(this.mainOf(d.id), false); }
     this.tell(on ? { away: { gone: true, since, ...(s.features.simulation ? { simulation: { from: at(plan.evening - 47), until: at(plan.night + 12) } } : {}) }, guard: s.features.guard ? { state: "waiting", since, seen: [] } : null } : { away: null, guard: null });
     if (!on) this.guardSays();
   }
@@ -355,13 +365,44 @@ export class World extends EventTarget {
     const { plan, skip } = this.planOf(today), minute = now.getHours() * 60 + now.getMinutes();
     const mode: Mode = this.on("away") ? "away" : this.on("party") ? "party" : this.on("guests") ? "guests" : this.on("holiday") ? "holiday" : "normal";
     const day = { phase: current.phase, off: current.off, next: row.slice(i + 1).filter((x) => x.at.getTime() <= now.getTime() + 86400_000).slice(0, 6).map((x) => ({ phase: x.phase, at: x.at.toISOString() })) };
-    const light = lightAt(plan, skip, this.settings.house.curve, minute < 180 ? minute + 1440 : minute, mode) ?? null;
-    const w = this.settings.options.wake, morning = this.settings.features.wake && !this.on("away") && w.room && w.lamps.length ? row.find((x) => x.phase === "waking" && x.at > now)?.at.toISOString() : undefined;
-    const wake = morning ? { room: w.room!, at: morning, skip: this.home.wake?.at === morning && this.home.wake.skip, now: false } : null;
+    const light = lightAt(plan, skip, this.settings.house.curve, minute < 180 ? minute + 1440 : minute, mode, this.settings.house.dusk && !skip.includes("evening") ? SUN.set : undefined) ?? null;
+    const wake = this.waking(now), evening = this.evening(now);
+    // whoever looks in the evening finds its lamps on
+    if (!this.lit) { this.lit = true; for (const e of evening ?? []) if (Date.parse(e.from) <= now.getTime()) for (const id of Object.keys(e.lamps)) if (this.draft[this.mainOf(id)]!.state !== "on") this.evenlit(id, true); }
     const picture = this.pictured(minute);
-    if (JSON.stringify([day, light, wake, picture?.sky]) === JSON.stringify([this.home.day, this.home.light, this.home.wake, this.home.picture?.sky])) return;
-    this.tell({ day, light, wake, picture });
+    if (JSON.stringify([day, light, wake, evening, picture?.sky]) === JSON.stringify([this.home.day, this.home.light, this.home.wake, this.home.evening, this.home.picture?.sky])) return;
+    this.tell({ day, light, wake, evening, picture });
   }
+  /** What somebody has chosen for one morning, by date. null: no light */
+  private mornings: Record<string, number | null> = {};
+  private waking(now: Date): Home["wake"] {
+    const w = this.settings.options.wake;
+    if (!this.settings.features.wake || this.on("away") || !w.room || !w.lamps.length) return null;
+    const minute = now.getHours() * 60 + now.getMinutes(), name = (d: Date) => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10);
+    const days = Array.from({ length: 15 }, (_, i) => {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), { plan, skip } = this.planOf(day), date = name(day), usual = skip.includes("waking") ? null : plan.waking;
+      return { date, usual, at: date in this.mornings ? this.mornings[date] : usual };
+    });
+    const ahead = days.filter((_, i) => i > 0 || minute < (days[0].at ?? days[0].usual ?? 0)).slice(0, 14), next = ahead.find((d) => d.at !== null || d.usual !== null) ?? ahead[0], [y, m, d] = next.date.split("-").map(Number);
+    return { room: w.room, at: new Date(y, m - 1, d, 0, next.at ?? next.usual ?? 420).toISOString(), skip: next.at === null, now: false, days: ahead };
+  }
+  private last?: number;
+  private lit = false;
+  private evenlit(id: string, on: boolean) { const main = this.mainOf(id); if (this.bulbs.has(main)) this.lamp(main, on ? "turn_on" : "turn_off", on ? { brightness_pct: this.settings.options.evening.level ?? 70, color_temp_kelvin: 2700 } : {}); else this.socket(main, on); }
+  /** The same for the light of the evening: until when each lamp stays on, by the day it begins and the lamp */
+  private evenings: Record<string, string | null> = {};
+  private evening(now: Date): Home["evening"] {
+    const o = this.settings.options.evening;
+    if (!this.settings.features.evening || !o.on.length) return null;
+    const on = (is: "evening" | "morning", days: number) => {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days), at = (minute: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minute).toISOString(), { plan } = this.planOf(day), m = o.morning;
+      const from = is === "evening" ? (o.when === "dark" ? SUN.set : plan.evening) : m!.from, to = is === "evening" ? (o.until ? (this.settings.house.freeDays.includes(day.getDay()) ? o.until.free : o.until.work) : plan.night) : m!.until === "light" ? SUN.rise : m!.until, lamps = is === "evening" ? o.on : m!.lamps;
+      return { is, from: at(from), to: at(to), most: at(is === "evening" ? to + 300 : to), ...(is === "morning" && m!.until === "light" ? { light: true } : {}), lamps: Object.fromEntries(lamps.map((id) => { const key = `${is} ${at(from)} ${id}`; return [id, key in this.evenings ? this.evenings[key] : at(to)]; })) };
+    };
+    const next = (is: "evening" | "morning") => [-1, 0, 1].map((d) => on(is, d)).find((e) => Math.max(Date.parse(e.to), ...Object.values(e.lamps).map((x) => (x ? Date.parse(x) : 0))) > now.getTime())!;
+    return [next("evening"), ...(o.morning?.lamps.length ? [next("morning")] : [])];
+  }
+
 
   private tell(change: Partial<Home>) {
     this.home = { ...this.home, ...change };
@@ -411,8 +452,8 @@ export class World extends EventTarget {
       if (!e || e.state === "unavailable" || (domain !== "homeassistant" && own !== domain)) continue;
       // a hand in the middle of a light moment takes the lamp out of it
       if (own === "light" || own === "switch") this.take([this.bulbs.get(id)?.of ?? id]);
-      if (own === "light") this.lamp(id, service, data);
-      else if (own === "switch") this.socket(id, service === "toggle" ? e.state !== "on" : service === "turn_on");
+      if (own === "light" && this.bulbs.has(id)) this.lamp(id, service, data);
+      else if (own === "switch" || own === "light") this.socket(id, service === "toggle" ? e.state !== "on" : service === "turn_on");
       else if (own === "scene") this.scene(id);
       else if (own === "cover") this.cover(id, service, data);
       else if (own === "climate") this.climate(id, service === "toggle" ? (e.state === "off" ? "turn_on" : "turn_off") : service, data);
@@ -456,7 +497,8 @@ export class World extends EventTarget {
   }
 
   private socket(id: string, on: boolean) {
-    this.write(id, on ? "on" : "off", this.draft[id]!.attributes);
+    const { color_mode, ...rest } = this.draft[id]!.attributes;
+    this.write(id, on ? "on" : "off", color_mode === undefined ? rest : { ...rest, color_mode: on ? "onoff" : null });
     // a mode changes what TARS tells, and with it the light of the moment
     const mode = (Object.keys(this.home.modes) as ModeName[]).find((m) => this.home.modes[m]!.entity === id);
     if (mode === "guests" && on && this.on("away")) { this.write(id, "off", this.draft[id]!.attributes); return; }
@@ -472,13 +514,28 @@ export class World extends EventTarget {
       const main = this.mainOf(device);
       if (this.draft[main]?.state === "unavailable") continue;
       this.take([main]);
-      if (main.startsWith("switch.")) this.socket(main, !!s.on);
+      if (!this.bulbs.has(main)) this.socket(main, !!s.on);
       else this.lamp(main, s.on ? "turn_on" : "turn_off", { ...(s.bri !== undefined ? { brightness_pct: s.bri } : {}), ...(s.kelvin ? { color_temp_kelvin: s.kelvin } : {}), ...(s.xy ? { xy_color: s.xy } : {}), effect: "off" });
     }
     this.write(id, new Date().toISOString(), this.draft[id]!.attributes);
   }
 
+  /** One that tells its target at once, and takes the wrong way for the right one when it is sent elsewhere in the middle. */
+  private odd = new Map<string, { from: number; to: number; at: number }>();
+  private oddly(id: string, service: string, data: Data) {
+    const told = this.draft[id]!.attributes.current_position as number, run = this.odd.get(id), now = Date.now();
+    const is = run ? run.from + (run.to - run.from) * Math.min(1, Math.max(0, (now - run.at) / Math.max(1, (Math.abs(run.to - run.from) / 100) * SLOW))) : told;
+    clearInterval(this.moving.get(id));
+    const device = id.slice("cover.".length), tells = (run?: Home["blinds"][string]) => { const { [device]: _, ...others } = this.home.blinds; this.tell({ blinds: run ? { ...others, [device]: run } : others }); };
+    if (service === "stop_cover") { this.odd.delete(id); tells({ from: 100 - is, to: 100 - is, seconds: SLOW / 1000, passed: 0, stopped: true }); this.moving.set(id, setTimeout(() => { this.blind(id, Math.round(is)); this.publish(); tells(); }, 900)); return; }
+    const to = service === "open_cover" ? 100 : service === "close_cover" ? 0 : Math.round(data.position);
+    this.odd.set(id, { from: is, to, at: now + 300 });
+    tells({ from: 100 - is, to: 100 - to, seconds: SLOW / 1000, passed: 0 });
+    this.blind(id, to, to > told ? "opening" : "closing");
+    this.moving.set(id, setTimeout(() => { this.odd.delete(id); this.blind(id, to); this.publish(); tells(); }, 300 + (Math.abs(to - is) / 100) * SLOW + 400));
+  }
   private cover(id: string, service: string, data: Data) {
+    if (this.draft[`switch.${id.slice("cover.".length)}_lock`]) return this.oddly(id, service, data);
     const at = () => this.draft[id]!.attributes.current_position as number;
     const halt = () => { clearInterval(this.moving.get(id)); this.moving.delete(id); };
     halt();
@@ -551,6 +608,35 @@ export class World extends EventTarget {
   private refresh() {
     const moments = this.momentsNow();
     if (JSON.stringify(moments) !== JSON.stringify(this.home.moments)) this.tell({ moments });
+    const roomModes = this.roomModesNow();
+    if (JSON.stringify(roomModes) !== JSON.stringify(this.home.roomModes)) this.tell({ roomModes });
+  }
+  // ------------------------------------------------------------------ room modes
+
+  /** Which mode is on in a room, and since when */
+  private readonly spells = new Map<string, { mode: string; since: string }>();
+  private roomModesNow(): HomeRoomMode[] {
+    const here = new Map(this.home.devices.filter((d) => d.light).map((d) => [d.id, d.room]));
+    return this.settings.roomModes.flatMap((m): HomeRoomMode[] => {
+      const light = Object.fromEntries(Object.entries(m.light).filter(([lamp]) => here.get(lamp) === m.room)), now = this.spells.get(m.room);
+      return Object.keys(light).length ? [{ ...m, light, candle: m.candle.filter((lamp) => lamp in light), entity: `switch.tars_${m.id}`, ...(now?.mode === m.id ? { on: now.since } : {}) }] : [];
+    });
+  }
+  /** `tars/home/mode`: the light of a mode, and afterwards the light of the day for whoever ended it */
+  private roomMode(m: Data) {
+    const mode = this.home.roomModes.find((x) => x.id === m.mode);
+    if (!mode || (!m.on && !mode.on)) throw new Error("There is no such thing right now");
+    const glow = this.home.light ?? { level: 60, kelvin: 2700 }, lamps = Object.keys(mode.light);
+    if (m.on) this.spells.set(mode.room, { mode: mode.id, since: new Date().toISOString() }); else this.spells.delete(mode.room);
+    this.take(lamps.map((id) => this.mainOf(id)));
+    setTimeout(() => {
+      for (const lamp of lamps) {
+        const shine = shineOf(mode.light[lamp], glow);
+        this.cue(this.mainOf(lamp), { lamp, at: 0, len: 0, ...(m.on ? shine : { on: true, level: glow.level, kelvin: glow.kelvin }) });
+        if (m.on && mode.candle.includes(lamp)) this.lamp(this.mainOf(lamp), "turn_on", { effect: "candle" });
+      }
+      this.publish();
+    }, LATENCY);
   }
   /** These lamps belong to whoever asks now. */
   private take(ids: string[]) {
@@ -584,7 +670,7 @@ export class World extends EventTarget {
   }
   private cue(id: string, c: Cue) {
     if (this.draft[id]!.state === "unavailable") return;
-    if (id.startsWith("switch.")) return this.socket(id, c.on);
+    if (!this.bulbs.has(id)) return this.socket(id, c.on);
     this.lamp(id, c.on ? "turn_on" : "turn_off", c.on ? { brightness_pct: c.level, ...(c.rgb ? { hs_color: hsOf(c.rgb) } : c.kelvin ? { color_temp_kelvin: c.kelvin } : {}), effect: "off" } : {});
   }
   /** `tars/home/moment`: one moment, or the light of a room */
@@ -614,7 +700,7 @@ export class World extends EventTarget {
     this.publish();
   }
   /** What is listened to over the connection */
-  readonly listen = <T,>(callback: (event: T) => void, message: { type: string; [key: string]: unknown }) => this.eyes.listen(callback, message);
+  readonly listen = <T,>(callback: (event: T) => void, message: { type: string; [key: string]: unknown }) => (message.type === "tars/extras" ? this.shelf.listen(callback as never) : this.eyes.listen(callback, message));
 
   // ------------------------------------------------------------------ what can be asked
 
@@ -629,7 +715,9 @@ export class World extends EventTarget {
   private answer(m: Data): unknown {
     if (typeof m.type === "string" && /^(tars\/camera|camera)\//.test(m.type)) return this.eyes.ask(m);
     if (typeof m.type === "string" && m.type.startsWith("tars/guests/")) return this.hosts.ask(m as { type: string });
+    if (typeof m.type === "string" && m.type.startsWith("tars/extras/")) return this.shelf.ask(m);
     if (m.type === "tars/home/moment") { this.moment(m); return null; }
+    if (m.type === "tars/home/mode") { this.roomMode(m); this.refresh(); return null; }
     if (m.type === "tars/home/tones") {
       const room = this.home.rooms.find((r) => r.id === m.room), tones = m.tones as Place[] | undefined;
       if (!room || !Array.isArray(tones) || tones.length > 8) throw new Error("Unknown room or no row of colours");
@@ -644,8 +732,22 @@ export class World extends EventTarget {
     }
     if (m.type === "tars/start_page") { this.tell({ offer: null }); return { on: m.on, asked: true }; }
     if (m.type === "tars/home/wake") {
-      if (!this.home.wake) throw new Error("There is no such thing right now");
-      this.tell({ wake: { ...this.home.wake, skip: !!m.skip } });
+      const w = this.home.wake, date = (m.date as string | undefined) ?? (w && w.days.find((d) => d.at !== null || d.usual !== null)?.date), day = w?.days.find((d) => d.date === date);
+      if (!day) throw new Error("There is no such thing right now");
+      const at = "skip" in m ? (m.skip ? null : "usual") : (m.at as number | null | "usual");
+      if (at === "usual") { if ("skip" in m && day.usual === null) this.mornings[day.date] = this.last ?? 420; else delete this.mornings[day.date]; } else { if (day.at !== null) this.last = day.at; this.mornings[day.date] = at; }
+      this.clockwork();
+      return null;
+    }
+    if (m.type === "tars/home/evening") {
+      const e = this.home.evening?.find((x) => x.is === m.is), lamps = m.lamps as string[], now = Date.now();
+      if (!e || !lamps.every((id) => id in e.lamps)) throw new Error("There is no such thing right now");
+      for (const id of lamps) {
+        const key = `${e.is} ${e.from} ${id}`;
+        if (m.to === "usual") delete this.evenings[key]; else this.evenings[key] = m.to as string | null;
+        if (Date.parse(e.from) <= now) this.evenlit(id, m.to !== null);
+      }
+      this.clockwork();
       return null;
     }
     if (m.type === "tars/home/guard") {
@@ -664,14 +766,23 @@ export class World extends EventTarget {
     if (m.type === "history/history_during_period" && Array.isArray(m.entity_ids)) {
       const start = m.start_time ? Date.parse(m.start_time) : this.born - 86400_000, end = m.end_time ? Date.parse(m.end_time) : Date.now();
       return Object.fromEntries((m.entity_ids as string[]).flatMap((id) => {
-        const all = this.past(id), from = all.findLastIndex((p) => p.at <= start), points = all.slice(Math.max(0, from)).filter((p) => p.at <= end);
+        const all = this.was(id, start, end), from = all.findLastIndex((p) => p.at <= start), points = all.slice(Math.max(0, from)).filter((p) => p.at <= end);
         if (!points.length) return [];
-        const a = m.no_attributes ? {} : this.draft[id]!.attributes;
+        const a = m.no_attributes ? {} : this.draft[id]?.attributes ?? {};
         return [[id, points.map((p, i) => ({ s: p.s, lu: Math.max(p.at, start) / 1000, ...(i === 0 || !m.minimal_response ? { a: m.no_attributes ? a : { ...a, ...p.a } } : {}) }))]];
+      }));
+    }
+    if (m.type === "recorder/statistics_during_period" && Array.isArray(m.statistic_ids)) {
+      const long = m.period === "day" ? 86400_000 : 3600_000, from = Date.parse(m.start_time);
+      return Object.fromEntries((m.statistic_ids as string[]).map((id) => {
+        const each = new Map<number, number[]>();
+        for (const p of this.was(id, from, Date.now())) { const v = Number(p.s), at = Math.floor(p.at / long) * long; if (p.at >= from && Number.isFinite(v)) each.set(at, [...(each.get(at) ?? []), v]); }
+        return [id, [...each].map(([start, v]) => ({ start, end: start + long, mean: v.reduce((a, b) => a + b, 0) / v.length, min: Math.min(...v), max: Math.max(...v) }))];
       }));
     }
     throw new Error(`Unknown command: ${m.type}`);
   }
+  private was(id: string, from: number, to: number): { at: number; s: string; a?: Data }[] { return this.shelf.past(id, from, to)?.map((p) => ({ at: p.at, s: p.state })) ?? this.past(id); }
 
   /** The last eight days, every ten minutes, ending with what the sensor showed at the start. Invented, but the same every time. */
   private past(id: string): { at: number; s: string; a?: Data }[] {

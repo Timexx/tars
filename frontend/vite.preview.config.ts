@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
 import { parse } from "yaml";
+import { own, ownFolder } from "./scripts/own.mjs";
 
 /** The demo homes are YAML, the preview wants objects. */
 export const yaml: Plugin = {
@@ -32,7 +33,7 @@ const single: Plugin = {
 
 export default defineConfig({
   root: "preview",
-  plugins: [yaml, single],
-  server: { port: 5199, host: "127.0.0.1", strictPort: true, fs: { allow: ["../.."] } },
+  plugins: [yaml, own, single],
+  server: { port: 5199, host: "127.0.0.1", strictPort: true, fs: { allow: ["../..", ...(ownFolder ? [ownFolder] : [])] } },
   build: { outDir: "../../.local/preview", emptyOutDir: true, target: "es2022", assetsInlineLimit: 200_000, modulePreload: false },
 });

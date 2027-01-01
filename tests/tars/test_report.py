@@ -8,6 +8,7 @@ import re
 import sys
 from collections.abc import Iterator
 from types import SimpleNamespace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -176,4 +177,23 @@ async def test_cameras_are_only_counted(home: House) -> None:
     assert report["cameras"] == {"count": 1, "how": {"recorder": 1}, "by": ["UniFi Protect"]}
     assert report["features"]["camera"] == {"on": False}
     assert not [device for device in report["devices"] if device["id"].startswith("camera")]
+    assert SECRET.lower() not in async_text(home.hass, home.tars).lower()
+
+
+async def test_extras_and_room_modes_are_only_counted(home: House, tmp_path: Path) -> None:
+    home.hass.config.config_dir = str(tmp_path)
+    for name, about in ((SECRET.lower(), f"api: 1\nname: {SECRET}\nplaces: {{ overview: }}"), ("broken", f"name: [{SECRET}")):
+        folder = tmp_path / "tars_extras" / name
+        folder.mkdir(parents=True)
+        (folder / "extra.yaml").write_text(about)
+        (folder / "main.js").write_text(f"// {SECRET}")
+    lamp = home.lamp(f"{SECRET}_lamp", "living_room")
+    mode = {"id": "mode_1", "name": SECRET, "icon": "bath", "room": "living_room", "light": {lamp: {"bri": 20, "kelvin": 2200}}}
+    home.settings["roomModes"] = [mode | {"candle": [], "motion": "ignore", "until": 240}]
+    await home.begin()
+    await home.tars.extras.async_look(force=True)
+    await home.tars.extras.async_turn(SECRET.lower(), True)
+    report = async_report(home.hass, home.tars)
+    assert report["extras"] == {"found": 2, "on": 1, "problems": ["unreadable"]}
+    assert report["room_modes"] == [{"room": "room 1", "lamps": 1, "candles": 0, "motion": "ignore", "ends": ["until"]}]
     assert SECRET.lower() not in async_text(home.hass, home.tars).lower()

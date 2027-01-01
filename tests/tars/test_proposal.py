@@ -38,18 +38,27 @@ KINDS = {
     "living_tv_plug": "plug",
     "string_lights": "plug",
     "terrace_string_lights": "plug",
+    "study_printer": "plug",
 }
+# Hue shows its sockets as lights
+HUE_SOCKETS = ("study_printer",)
 
 
 def shared(file: str = "settings.json") -> dict[str, Any]:
     return json.loads((REPO / "tests" / "shared" / file).read_text(encoding="utf-8"))
 
 
+def domain(device: str, kind: str) -> str:
+    """Of its main entity. Only lamps and sockets have to be right."""
+    return "switch" if kind == "plug" and device not in HUE_SOCKETS else "light" if kind in ("light", "plug") else kind
+
+
 def home(settings: dict[str, Any]) -> dict[str, Any]:
     """What Home Assistant would have, for the devices of these settings."""
     devices = [
         {"id": each, "name": each.replace("_", " ").capitalize(),
-         "kind": KINDS.get(each, "motion" if each.endswith("_motion") else "light")}
+         "kind": (kind := KINDS.get(each, "motion" if each.endswith("_motion") else "light")),
+         "entities": {"main": f"{domain(each, kind)}.{each}"}}
         for each in settings["devices"]
     ]  # fmt: skip
     return {"devices": devices, "areas": []}
@@ -612,6 +621,24 @@ def test_names_lamps_and_hidden(settings: dict[str, Any], inventory: dict[str, A
     assert result["devices"]["new_bulb"] == {}
 
 
+def test_a_socket_of_hue_is_a_lamp_until_somebody_says_no(
+    settings: dict[str, Any], inventory: dict[str, Any]
+) -> None:
+    assert settings["devices"]["study_printer"] == {"room": "study", "lamp": False}
+    wish = {"features": {"timer": {"devices": ["study_printer"]}}}
+    assert made(settings, inventory, **wish)["options"]["timer"]["devices"] == ["study_printer"]
+    assert wrong(settings, inventory, features={"follow": {"lamps": ["study_printer"]}})
+    # nobody has said anything yet, as in every home that was set up before TARS knew sockets of Hue
+    del settings["devices"]["study_printer"]["lamp"]
+    assert present(settings, inventory)["lamps"]["study_printer"] is True
+    assert wrong(settings, inventory, **wish)
+    assert made(settings, inventory, features={"follow": {"lamps": ["study_printer"]}})
+    changes = {"tars": 1, "lamps": {"study_printer": False}, **wish}
+    after = apply(settings, inventory, changes)
+    assert after["devices"]["study_printer"] == {"room": "study", "lamp": False}
+    assert "sockets that count as no lamp: Study printer" in words(settings, after, inventory, changes)
+
+
 # ------------------------------------------------------------------ the day
 
 
@@ -930,6 +957,18 @@ def test_the_words_name_what_they_mean(settings: dict[str, Any], inventory: dict
     assert "devices with another name: Beacon" in said
     # what was chosen before begins to work now, so it is said as well
     assert "evening works with turn_on: Beacon" in said and "evening works with turn_off: none" in said
+
+
+def test_other_lamps_for_the_evening_leave_alone_what_an_ai_does_not_know(
+    settings: dict[str, Any], inventory: dict[str, Any]
+) -> None:
+    own = {"level": 40, "until": {"work": 1380, "free": 1440}, "morning": {"from": 360, "until": "light", "lamps": ["desk_lamp"]}}
+    settings["options"]["evening"] = {"on": ["desk_lamp", "arc_lamp"], "off": ["desk_lamp"], "when": "dark"} | own
+    settings["house"]["dusk"] = True
+    result = made(settings, inventory, features={"evening": {"turn_on": ["arc_lamp"], "when": "evening"}})
+    # a lamp of the morning that is none of the evening any more is not asked, until it is one again
+    assert result["options"]["evening"] == {"on": ["arc_lamp"], "off": ["desk_lamp"], "when": "evening"} | own
+    assert result["house"]["dusk"] is True
 
 
 def test_a_renamed_room_keeps_everything(settings: dict[str, Any], inventory: dict[str, Any]) -> None:

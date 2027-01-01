@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import conftest
 import pytest
@@ -609,6 +609,121 @@ async def test_what_the_interface_and_the_takeover_hear(flat: House, clock) -> N
     flat.settings["features"]["wake"] = False
     await flat.save()
     assert not feature.serves({"lamps": [left]}) and feature.shown(lambda _: True) == {}
+
+
+# ------------------------------------------------------------------ another time on a single day
+
+
+def days(house: House) -> dict[str, tuple[int | None, int | None]]:
+    return {day["date"]: (day["at"], day["usual"]) for day in shown(house)["days"]}
+
+
+def june(day: int) -> date:
+    return date(2026, 6, day)
+
+
+async def test_later_on_one_day(flat: House, clock) -> None:
+    await begin(flat)
+    wake = flat.feature("wake")
+    assert len(days(flat)) == 14 and set(days(flat).values()) == {(390, 390)}
+    assert wake.choose(june(10), 480) and coming(flat) == (at(8), False, False)
+    assert days(flat)["2026-06-10"] == (480, 390) and days(flat)["2026-06-11"] == (390, 390)
+    await clock.to(at(7, 39, 59))
+    assert flat.calls == []
+    await clock.to(at(8))
+    assert flat.lit() == set(CHOSEN) and flat.level("reading") == 60
+    await clock.to(at(9))
+    assert flat.lit() == set()
+    # the day after is as usual again, and what is over is gone
+    assert coming(flat) == (at(6, 30, day=11), False, False) and "2026-06-10" not in days(flat)
+    await clock.to(at(6, 10, day=11))
+    assert flat.why("left") == "wake"
+
+
+async def test_once_on_a_day_without_waking(flat: House, clock) -> None:
+    flat.settings["house"]["skip"]["free"] = ["waking"]
+    await begin(flat)
+    wake = flat.feature("wake")
+    assert days(flat)["2026-06-13"] == (None, None)  # Saturday
+    assert wake.choose(june(13), 420) and days(flat)["2026-06-13"] == (420, None)
+    assert wake.choose(june(11), None) and wake.choose(june(12), None)
+    await clock.to(at(7, day=12))
+    assert flat.lit() == set() and coming(flat) == (at(7, day=13), False, False)
+    await clock.to(at(7, day=13))
+    assert flat.lit() == set(CHOSEN)
+    await clock.to(at(12, day=13))
+    assert coming(flat) == (at(6, 30, day=15), False, False)
+    assert wake.choose(june(14), 500) and wake.choose(june(14), "usual")
+    assert days(flat)["2026-06-14"] == (None, None)
+
+
+@pytest.mark.parametrize("start", [at(23)])
+async def test_two_weeks_ahead(flat: House, clock) -> None:
+    flat.settings["house"]["skip"] = {"work": ["waking"], "free": ["waking"]}
+    await begin(flat)
+    wake = flat.feature("wake")
+    assert shown(flat) is None  # there is no alarm time at all
+    assert wake.choose(june(24), 300)
+    assert coming(flat) == (at(5, day=24), False, False) and [*days(flat)][-1] == "2026-06-24"
+    assert not wake.choose(june(25), 300) and not wake.choose(june(10), 300)
+    await clock.to(at(5, day=24))
+    assert flat.lit() == set(CHOSEN)
+
+
+async def test_what_has_passed_can_not_be_chosen(flat: House, clock) -> None:
+    await begin(flat)
+    wake = flat.feature("wake")
+    assert not wake.choose(june(10), 360) and not wake.choose(june(9), 480)
+    await clock.to(at(6, 31))
+    assert not wake.choose(june(10), 480)  # it was today already
+    await flat.mode("away")
+    assert not wake.choose(june(11), 480)
+
+
+@pytest.mark.parametrize(("to", "level"), [(at(6, 35), LEVELS[10]), (at(6, 26), LEVELS[19])])
+async def test_moved_a_little_while_it_gets_brighter(flat: House, clock, to: datetime, level: int) -> None:
+    await begin(flat)
+    await clock.to(at(6, 25))
+    assert flat.feature("wake").choose(june(10), to.hour * 60 + to.minute)
+    await clock.on(seconds=1)
+    assert coming(flat) == (to, False, True) and flat.level("reading") == level and flat.why("left") == "wake"
+    await clock.to(to)
+    assert flat.level("reading") == 60
+    await clock.to(to + timedelta(minutes=59))
+    assert flat.lit() == set(CHOSEN)
+    await clock.to(to + timedelta(hours=1))
+    assert flat.lit() == set()
+
+
+async def test_an_hour_later_while_it_gets_brighter(flat: House, clock) -> None:
+    await begin(flat)
+    await clock.to(at(6, 20, 30))
+    assert flat.feature("wake").choose(june(10), 450)
+    await clock.on(seconds=1)
+    assert flat.lit() == set() and coming(flat) == (at(7, 30), False, False)
+    await clock.to(at(7, 9, 59))
+    assert flat.lit() == set()
+    await clock.to(at(7, 30))
+    assert flat.lit() == set(CHOSEN)
+
+
+async def test_single_days_are_remembered_and_forgotten(flat: House, clock) -> None:
+    await begin(flat)
+    wake = flat.feature("wake")
+    assert wake.choose(june(11), 400) and wake.choose(june(12), None)
+    await flat.restart()
+    assert days(flat)["2026-06-11"] == (400, 390) and days(flat)["2026-06-12"] == (None, 390)
+    await clock.to(at(9, day=14))
+    assert flat.tars.memory.get("wake")["days"] == {}
+
+
+async def test_a_morning_left_out_before_the_update(flat: House, clock) -> None:
+    await begin(flat)
+    flat.tars.memory.async_set("wake", {"done": None, "skip": "2026-06-10", "run": None})
+    await flat.restart()
+    assert coming(flat) == (at(6, 30), True, False)
+    await clock.to(at(7))
+    assert flat.calls == [] and coming(flat) == (at(6, 30, day=11), False, False)
 
 
 async def test_nothing_is_left_behind(hass, flat: House, clock) -> None:

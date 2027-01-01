@@ -37,7 +37,7 @@ devices:
   - { id: living_presence, area: living_room, kind: presence, name: { en: Presence sensor, de: Präsenzmelder }, state: { occupied: true, lux: 38 } }
   - { id: living_air, area: living_room, kind: air, name: { en: Climate sensor, de: Klimasensor }, state: { temperature: 21.2, humidity: 44, battery: 90 } }
   - { id: living_climate, area: living_room, kind: climate, name: { en: Air conditioner, de: Klimaanlage }, state: { mode: 'off', target: 22 } }
-  - { id: living_blind, area: living_room, kind: cover, name: { en: Garden blind, de: Rollo Garten }, state: { position: 70 } }
+  - { id: living_blind, area: living_room, kind: cover, odd: true, name: { en: Garden blind, de: Rollo Garten }, state: { position: 70 } }
   - { id: living_tv, area: living_room, kind: media, name: { en: TV, de: Fernseher }, state: { "on": false } }
   - { id: streaming_box, area: living_room, kind: plug, power: true, name: { en: Streaming box, de: Streaming-Box }, state: { "on": true, watts: 6 } }
   # dining area
@@ -64,6 +64,7 @@ devices:
   - { id: study_ceiling, area: study, via: hue, kind: light, can: color, name: { en: Ceiling light, de: Deckenlampe }, state: { "on": false } }
   # bathroom
   - { id: bathroom_mirror, area: bathroom, kind: light, can: temp, name: { en: Mirror light, de: Spiegellampe }, state: { "on": false } }
+  - { id: bathroom_tub, area: bathroom, via: hue, kind: light, can: color, name: { en: Tub light, de: Wannenlicht }, state: { "on": false } }
   - { id: bathroom_motion, area: bathroom, kind: motion, name: { en: Motion sensor, de: Bewegungsmelder }, state: { motion: false, lux: 3, battery: 18 } }
   - { id: bathroom_air, area: bathroom, kind: air, name: { en: Climate sensor, de: Klimasensor }, state: { temperature: 23.1, humidity: 61, battery: 72 } }
   # landing
@@ -79,6 +80,8 @@ devices:
   # no room yet
   - { id: new_bulb, via: hue, kind: light, can: color, name: { en: New bulb, de: Neue Lampe }, state: { "on": false } }
   - { id: wall_button, via: hue, kind: button, name: { en: Wall button, de: Wandschalter } }
+  # last, so that the numbers of the others on the bridge stay as they are
+  - { id: study_printer, area: study, via: hue, kind: plug, name: { en: Printer, de: Drucker }, state: { "on": true } }
 
 groups:
   - { id: hue_living, source: hue_room, area: living_room, name: { en: Living room, de: Wohnzimmer }, members: [sofa_strip, tv_strip, reading_lamp, arc_lamp, living_spot_1, living_spot_2] }
@@ -86,7 +89,8 @@ groups:
   - { id: hue_kitchen, source: hue_room, area: kitchen, name: { en: Kitchen, de: Küche }, members: [kitchen_spot_1, kitchen_spot_2] }
   - { id: hue_hallway, source: hue_room, area: hallway, name: { en: Hallway, de: Flur }, members: [hallway_ceiling] }
   - { id: hue_bedroom, source: hue_room, area: bedroom, name: { en: Bedroom, de: Schlafzimmer }, members: [bedside_left, bedside_right, bedroom_ceiling] }
-  - { id: hue_study, source: hue_room, area: study, name: { en: Study, de: Arbeitszimmer }, members: [desk_lamp, study_ceiling] }
+  - { id: hue_study, source: hue_room, area: study, name: { en: Study, de: Arbeitszimmer }, members: [desk_lamp, study_ceiling, study_printer] }
+  - { id: hue_bathroom, source: hue_room, area: bathroom, name: { en: Bathroom, de: Bad }, members: [bathroom_tub] }
   - { id: hue_landing, source: hue_room, area: landing, name: { en: Landing, de: Flur oben }, members: [landing_ceiling] }
   - { id: hue_terrace, source: hue_room, area: terrace, name: { en: Terrace, de: Terrasse }, members: [terrace_wall] }
   - { id: zone_sofa, source: hue_zone, name: { en: Sofa corner, de: Sofaecke }, members: [sofa_strip, reading_lamp, arc_lamp] }

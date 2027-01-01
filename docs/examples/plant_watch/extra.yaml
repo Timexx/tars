@@ -1,0 +1,30 @@
+# An extra with a window of its own, a look back, and a hint under "Technology".
+api: 1
+name: { en: Plant, de: Pflanze }
+about: { en: Tells you when it needs water, de: "Sagt Bescheid, wenn sie Wasser braucht" }
+icon: mdi:flower-outline
+by: TARS
+version: 1.0.0
+
+settings:
+  moisture:
+    type: entity
+    domain: sensor
+    device_class: [moisture, humidity]
+    name: { en: Sensor in the soil, de: Sensor in der Erde }
+  dry:
+    type: number
+    name: { en: Too dry below, de: Zu trocken unter }
+    default: 30
+    step: 5
+    unit: "%"
+
+places:
+  climate: { size: card }
+  overview: { size: card }
+  dialog: { wide: false }
+
+gives:
+  warn:
+    when: "{{ states(moisture) | float(100) < dry }}"
+    text: { en: The plant needs water, de: Die Pflanze braucht Wasser }

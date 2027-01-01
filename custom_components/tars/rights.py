@@ -8,6 +8,10 @@ from homeassistant.auth.models import User
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 
 
+# an automation, which has nobody behind it and may see everything but the cameras
+EVERYTHING = User(None, None, is_owner=True, is_active=True, system_generated=True)  # type: ignore[arg-type]
+
+
 def may(user: User, entity_id: str, policy: str = POLICY_READ) -> bool:
     return user.is_admin or user.permissions.check_entity(entity_id, policy)
 

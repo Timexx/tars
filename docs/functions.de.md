@@ -10,14 +10,20 @@ Nehmt, was zu euch passt. Was ihr nicht braucht, bleibt aus. Rechts steht, wie e
 |---|---|---|
 | Du kommst mit vollen Händen heim | Im Flur geht Licht an und später von allein aus | Licht bei Bewegung |
 | Beim Kochen wird es draußen dunkel | Deine Lampen sind schon an und gehen zur Nacht sanft aus | Abendlicht |
+| Im Winter ist es um halb fünf dunkel | Das Licht ist dann schon so gemütlich wie am Abend | Gemütlich, sobald es dunkel wird |
+| Heute wird es später | Das Abendlicht bleibt eine Stunde länger an, nur heute | Abendlicht |
+| Morgens um sechs ist es noch dunkel | Die Lichterkette leuchtet, bis es hell ist | Auch am Morgen |
 | Spätabends ist es hell wie im Büro | Das Licht wird nach und nach wärmer und ruhiger | Licht folgt dem Tag |
 | Der Wecker klingelt im Dunkeln | Schon vorher wird es langsam hell | Sanft aufwachen |
+| Am Sonntag müsst ihr zum Zug | Tippe auf den Tag und zieh die Sonne auf die Uhrzeit, nur für diesen Tag | Sanft aufwachen |
 | Du willst in Ruhe weiterlesen | Die Lampe, die du angemacht hast, bleibt an | Was du von Hand schaltest, bleibt |
 | Das Baby schläft im Wohnzimmer | TARS lässt diesen Raum in Ruhe | Pausieren |
 | Du willst es etwas dunkler | Wisch über den Raum, alle Lampen gehen mit | Räume |
 | Du liegst im Bett, unten ist noch Licht | Ein Tipp, und alles ist aus | Alle Lichter aus |
 | Nach dem Schalter an der Wand blendet die Lampe | Sie bekommt das Licht, das zur Uhrzeit passt | Wenn eine Lampe wieder Strom hat |
 | Der Film fängt an | Die Lampen gehen nacheinander herunter, wie im Kino | Lichtmomente |
+| Du willst baden, bei Kerzenlicht und in Ruhe | Ein Tipp: Das Licht geht runter, und keine Bewegung ändert es | Raum-Modi |
+| Die Küche wird zur Tanzfläche | Farben an, und um vier Uhr früh ist von selbst Schluss | Raum-Modi |
 | Eure Hue-Lampen gehen nacheinander an | Sie beginnen im selben Moment | Hue |
 
 ## Euer Tag
@@ -74,6 +80,9 @@ Aufnahmen von UniFi Protect, Reolink und Frigate nutzt TARS mit. Das ist bisher 
 | Lohnt es sich, jetzt zu lüften? | TARS vergleicht mit draußen und sagt, wie lange | Klima |
 | Die Heizung läuft, und es bleibt kalt | TARS sagt dir, wenn dort ein Fenster offen ist | Klima |
 | Du schläfst vor dem Fernseher ein | Er geht aus, wann du es willst | Abschalt-Timer |
+| Der Drucker ist noch an | Seine Steckdose geht aus, wann du es willst, auch eine von Hue | Abschalt-Timer |
+| Das Rollo fährt noch | Du siehst, wo es gerade ist und wie lange es noch braucht | Rollo |
+| Kleine Hände spielen am Rolloschalter | Du sperrst den Schalter an der Wand, wenn dein Rollo das kann | Wandschalter sperren |
 | Im Flur geht das Licht nicht mehr | Du siehst, was fehlt und welche Batterie schwach ist | Technik |
 
 ## Meldungen und Einstellungen
@@ -88,6 +97,9 @@ Aufnahmen von UniFi Protect, Reolink und Frigate nutzt TARS mit. Das ist bisher 
 | Eure Startseite soll nach euch aussehen | Neun Bilder oder nur euer Licht. Sie gehen mit euren Lampen, der Tageszeit und dem Schnee mit | Titelbild |
 | Eine Lampe ist im falschen Raum gelandet | Ein Tipp macht es rückgängig | Rückgängig |
 | Etwas klappt nicht | Du kopierst einen Bericht ohne Namen und Adressen | Hilfe |
+| Ihr wollt etwas, das es nur bei euch gibt | Du baust es selbst oder mit deiner KI, und kein Update nimmt es weg | Extras, [so geht es](extras.md) |
+| Es sind schon mehrere | Du ziehst sie dorthin, wo du sie sehen willst | Extras |
+| Eins davon ist kaputt | Eine ruhige Karte an seiner Stelle, und ein Tipp zeigt den Fehler | Extras |
 | „Filmabend“, laut gesagt | Eure Sprachbefehle und Automationen können TARS nutzen | [Auf TARS aufbauen](build.md) |
 
 Dir fehlt etwas? [Schreib es hier auf](https://github.com/Timexx/tars/issues/new/choose).

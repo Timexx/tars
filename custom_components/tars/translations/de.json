@@ -100,6 +100,15 @@
     },
     "no_camera_now": {
       "message": "Gerade kann keine Kamera aufnehmen."
+    },
+    "room_mode_not_now": {
+      "message": "„{mode}“ geht gerade nicht."
+    },
+    "unknown_lamp": {
+      "message": "TARS kennt keine Lampe namens {lamp}."
+    },
+    "nothing_on": {
+      "message": "„{name}“ ist nicht an, es gibt also nichts abzuwarten."
     }
   },
   "selector": {
@@ -131,6 +140,10 @@
         "until": {
           "name": "Wie lange",
           "description": "Eine Auswahl oder eine Uhrzeit wie 21:30. Ohne Angabe gilt deine Einstellung."
+        },
+        "while": {
+          "name": "Solange",
+          "description": "Die Räume haben Pause, solange das an ist, zum Beispiel der Fernseher. Statt „Wie lange“."
         }
       }
     },
@@ -167,6 +180,14 @@
         "tag": {
           "name": "Ersetzt",
           "description": "Eine neue Meldung mit demselben Wort ersetzt die alte."
+        },
+        "open": {
+          "name": "Öffnet",
+          "description": "Was ein Tipp darauf öffnet: eine Seite von Home Assistant wie /tars/room/kitchen oder eine Adresse mit https."
+        },
+        "buttons": {
+          "name": "Knöpfe",
+          "description": "Bis zu 3, jeder mit id und title. Wer einen drückt, löst das Ereignis tars_pressed aus."
         }
       }
     },
@@ -201,6 +222,44 @@
           "description": "Ohne Angabe alle, die in TARS gewählt sind."
         }
       }
+    },
+    "light": {
+      "name": "Licht über TARS schalten",
+      "description": "TARS weiß dann, dass du es warst. Was jemand von Hand eingestellt hat, bleibt.",
+      "fields": {
+        "lamps": {
+          "name": "Lampen",
+          "description": "Lampen aus TARS. Entweder diese oder Räume angeben."
+        },
+        "room": {
+          "name": "Räume",
+          "description": "Alle Lampen dieser Räume."
+        },
+        "on": {
+          "name": "An",
+          "description": "Ausgeschaltet geht das Licht aus."
+        },
+        "level": {
+          "name": "Helligkeit",
+          "description": "In Prozent. Ohne Angabe und ohne Farbe gilt das Licht des Tages."
+        },
+        "kelvin": {
+          "name": "Wärme",
+          "description": "Die Farbe von weißem Licht."
+        },
+        "rgb": {
+          "name": "Farbe",
+          "description": "Statt der Wärme."
+        },
+        "seconds": {
+          "name": "Dauer",
+          "description": "So viele Sekunden dauert es."
+        }
+      }
+    },
+    "home": {
+      "name": "Nach dem Zuhause fragen",
+      "description": "Antwortet mit Räumen, Lampen und was gerade los ist, für eigene Automationen."
     }
   }
 }

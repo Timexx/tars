@@ -16,6 +16,8 @@ FEATURES: Final = (
 KINDS: Final = (
     "light", "plug", "cover", "motion", "presence", "contact", "air", "climate", "vacuum", "media", "button", "camera",
 )  # fmt: skip
+# what somebody who moves does while a mode of the room is on, see "Room modes" in docs/features.md
+MOTIONS: Final = ("ignore", "use")
 LANGUAGES: Final = ("en", "de")
 HOLDS: Final = ("hour", "night", "morning")
 # what happens when a lamp has power again, see "Power again" in docs/features.md
@@ -40,6 +42,10 @@ SETTLES: Final = timedelta(seconds=30)
 SERVICE_HOLD: Final = "hold"
 SERVICE_RELEASE: Final = "release"
 SERVICE_NOTIFY: Final = "notify"
+SERVICE_LIGHT: Final = "light"
+SERVICE_HOME: Final = "home"
 
 # told before TARS switches something by itself, with the same context as the change
 EVENT_SWITCHED: Final = "tars_switched"
+# somebody has pressed a button of a message that `tars.notify` has sent
+EVENT_PRESSED: Final = "tars_pressed"

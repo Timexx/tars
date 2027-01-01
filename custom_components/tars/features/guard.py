@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.ulid import ulid_now
 
 from ..const import DOMAIN
-from ..layers.messages import Buttons
+from ..layers.messages import Button, Buttons
 from ..rights import may_control
 from . import Feature, Json
 
@@ -629,7 +629,10 @@ class Guard(Feature):
 
     def _buttons(self) -> Buttons:
         number = self._data["number"]
-        return [(f"{BUTTON}OFF_{number}", self._text("off")), (f"{BUTTON}GOOD_{number}", self._text("good"))]
+        return [
+            Button(f"{BUTTON}OFF_{number}", self._text("off")),
+            Button(f"{BUTTON}GOOD_{number}", self._text("good")),
+        ]
 
     def _text(self, key: str, **values: Any) -> str:
         return TEXTS[key][1 if self.store.language == "de" else 0].format(**values)

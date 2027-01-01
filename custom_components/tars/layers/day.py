@@ -24,8 +24,9 @@ from ..const import DAY_START, MORNING, PHASES
 from ..settings import Settings
 from ..store import Memory, SettingsStore
 from . import Layer
-from .curve import Glow, light_at
+from .curve import DUSK, Glow, light_at
 from .mode import ModeLayer
+from .sun import sunset
 
 # Days looked at before and after today. In every week at least one day has phases, so a week and one is enough.
 REACH = 8
@@ -142,8 +143,10 @@ def moment_at(settings: Settings, holiday: bool, now: datetime) -> Moment:
     )
 
 
-def light_of(curve: Mapping[str, Mapping[str, int]], moment: Moment, at: float, mode: str) -> Glow | None:
-    """The light at a timestamp within a moment.
+def light_of(
+    curve: Mapping[str, Mapping[str, int]], moment: Moment, at: float, mode: str, dusk: float | None = None
+) -> Glow | None:
+    """The light at a timestamp within a moment. `dusk`: when the sun sets, if the light goes by that as well.
 
     curve.light_at knows one plan for all days, but the phase before and the one after may belong to other days with
     other times. It therefore gets a plan of only the two phases that matter: the running one, beginning at minute 0,
@@ -155,7 +158,7 @@ def light_of(curve: Mapping[str, Mapping[str, int]], moment: Moment, at: float, 
         later_in_the_day = PHASES.index(moment.before) > PHASES.index(moment.phase)
         plan[moment.before] = length if later_in_the_day else length - 1440
     skip = [phase for phase in PHASES if phase not in plan]
-    return light_at(plan, skip, curve, (at - moment.since) / 60, mode)
+    return light_at(plan, skip, curve, (at - moment.since) / 60, mode, None if dusk is None else (dusk - moment.since) / 60)
 
 
 class DayLayer(Layer):
@@ -215,7 +218,17 @@ class DayLayer(Layer):
 
     def _light(self, moment: Moment, at: float) -> Glow | None:
         assert self.store.settings is not None
-        return light_of(self.store.settings["house"]["curve"], moment, at, self.mode.light_mode)
+        return light_of(self.store.settings["house"]["curve"], moment, at, self.mode.light_mode, self._dusk(at))
+
+    def _dusk(self, at: float) -> float | None:
+        """When the sun sets on the TARS day of this moment. None if the light only goes by the clock."""
+        settings = self.store.settings
+        if settings is None or not settings["house"]["dusk"]:
+            return None
+        day = tars_date(dt_util.utc_from_timestamp(at))
+        if "evening" in effective_day(settings, self.mode.is_on("holiday"), day).skip:
+            return None  # there is no evening it could turn into
+        return None if (at_sunset := sunset(self.hass, day)) is None else at_sunset.timestamp()
 
     @callback
     def _async_config_changed(self, event: Event) -> None:
@@ -230,8 +243,10 @@ class DayLayer(Layer):
             now = dt_util.utcnow().timestamp()
             light = self._light(moment, now)
             wake = moment.until
-            # the light only glides one way, so once it shows what it will show at the end it stays there
-            if light != self._light(moment, moment.until - 1):
+            if (dusk := self._dusk(now)) is not None and now < dusk - DUSK * 60 < wake:
+                wake = dusk - DUSK * 60  # from here on it glides again
+            # until then the light only glides one way, so once it shows what it will show at the end it stays there
+            if light != self._light(moment, wake - 1):
                 wake = min(wake, (now // 60 + 1) * 60)
             self._timer = async_track_point_in_time(self.hass, self._async_update, dt_util.utc_from_timestamp(wake))
             answer = (moment.phase, moment.day_off, moment.next_phase, moment.next_at, light)

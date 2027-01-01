@@ -81,7 +81,7 @@ watching, what has moved, and when the home looks lived in. Who may see the came
 **Rooms.** All rooms by floor. A card has the name, what is on, a switch and brightness: the card itself is the slider,
 its filling is the brightness in the colour of the light. A tap opens the room.
 
-**A room.** Light moments first, then scenes, in one row on a phone and in two with more space. A moment that takes a while shows until when, with a
+**A room.** Its room modes first, a tile each: off it says what will happen, on it says since when and how it ends. Then light moments, then scenes, in one row on a phone and in two with more space. A moment that takes a while shows until when, with a
 line that ebbs away. The switch of a room with a light moment of its own plays it: the switch shows at once where the light is going, the tiles
 light up one after the other as the lamps do. If the moment can't be played, the lamps go on the usual way. Lamps by group ("Sofa corner"), each a tile with the same slider. A tap marks a lamp, several
 can be marked, the icon switches it. The dock at the bottom works on what is marked, or on the whole room: on and off,
@@ -90,6 +90,13 @@ Then blinds, climate, other devices, the waking light in its room, and one line 
 
 **A device** that may go off by itself (`timer`) has the usual times as buttons and a slider for every other. For something
 that is off it says "Switch on for". While the time runs: when it goes off, a line that ebbs away, longer, leave it on.
+
+**A blind** is a window one pulls it down in. What is drawn is where it really is, a dashed line where it is going, and below how many seconds are left. Two phones show
+the same. Where the blind has a lock, the switch at the wall can be locked there.
+
+**Another time for once.** The row of the waking light and the one of the evening open a sheet, only the switch on them switches. Waking: a house under the sky, the sun is the
+time and can be pulled, below it the next fourteen days, a dot on those that are different. Evening: a string of lights that is the time itself, what shines on it is when the lamps
+shine. "As usual", "Longer", "Not today", and below every lamp by itself. Both lead to the settings for every day.
 
 **Climate.** First what would help right now, at most three things, or one calm line when the air is good everywhere. Then
 outside and every room as a list: temperature, humidity, the line of the last 24 hours, and in words the most important thing
@@ -129,6 +136,32 @@ hidden), one line of tools, and the rest of the window belongs to the list. Besi
   a short cut. "Split up" puts every lamp on its own, "Join" makes one of two, the name is changed where it stands. Times are never lost by any of it.
 - Everything is saved at once and can be taken back. On phones the picture stays on top and the list is as long as it is.
 
+**Room modes** (settings). A list by room, and for a new one ideas that fit what the room has. On the page of one: name, icon, the lamps with a slider each and the warmth,
+what motion does, and the end. "Try it" shows the light in the room, and takes it back.
+
+**Functions** (settings). A card for each. Later on people come here to change something, so a tap on the card opens its page, and only the switch on it switches.
+The same switch is at the top of the page behind it, and the way back leads to where the card was. During the setup the whole card is the switch: the questions follow by themselves.
+
+**The page of a feature** (settings and setup, `setup/box.ts`) is always built alike, whatever it asks:
+
+1. One card with the name, the switch and the picture. The picture begins where the second column does, and stands above the name below 540 px. In the setup there is no switch: people have just switched it on.
+2. Below it cards on two equal columns (one below 760 px), 14 px apart. One card, one question, its heading at the top. Two beside each other belong together, have the same
+   height and both a line below the heading or none, so that their controls begin at the same height.
+3. A card takes both columns (`wide`) when it holds rooms with their lamps, and when it would be alone in its row. No row ends with a hole.
+4. In a card: what it is on the left, what changes it on the right (`line`). Rooms below each other in three columns: the name, the lamps, all of them at once (`roomLine`).
+   If the question is a switch itself, the heading is the switch (`turn`), and what belongs to it follows below while it is on.
+5. Nothing stands loose between the cards, and no card stands in a card.
+
+The cameras follow the same grid. New features get no layout of their own.
+
+**Extras** (settings). What people have built themselves, see [extras.md](extras.md). A card for each with its own picture in it: the extra itself, small, and nothing in it can be pressed.
+The card is a light surface all the way round this picture, so it is seen where it begins and ends. Something new waits on top until somebody has decided. Before it is switched on, one page says what it reads and what it does.
+
+- **Order.** On the page of an extra, and below the list: the page as a small picture, the extras as rows, "Your rooms" as the fixed point. Drag a row, on a phone by its handle, or use
+  the arrow keys. It can be undone.
+- **On the pages** an extra is drawn in an element of its own (`<tars-extra>`), apart from TARS: what goes wrong in it stays there. Cards that follow each other share a row. One that has nothing to say takes no room.
+- **Broken.** A calm card in its place. With a tap administrators see what went wrong, in which file and line, and can copy it. Nobody else is told more than that it takes a break.
+
 **House mode.** The button beside the main button. Only modes this home uses.
 
 ## Cover pictures
@@ -161,4 +194,5 @@ the arc of the day, string lights. Everything is drawn in code (`frontend/src/sc
   interface can be loaded by anybody.
 
 All of them beside each other, without Home Assistant: `npm run preview:dev`, then `/?view=scenery&format=phone&sky=dusk&snow=now`,
-see `preview/scenery.ts`. In the played home: `/?home=house&picture=forest&sky=dark`.
+see `preview/scenery.ts`. In the played home: `/?home=house&picture=forest&sky=dark`. At another time of the day: `&at=2027-01-07T20:40`, with a sheet open: `&open=wake`,
+`&open=evening` or `&open=living_blind`.

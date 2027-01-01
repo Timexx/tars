@@ -7,7 +7,7 @@ import { PHASES, isLamp, nameOf, type Device, type Glow, type Goal, type Moment,
 import { goalOf, lengthOf, stepsOf } from "../core/moment";
 import type { Store } from "../core/store";
 import { say, type Key, type Say } from "../core/texts";
-import { cssOf, rgbOf, type Rgb } from "../core/tone";
+import { hsOf, cssOf, rgbOf, type Rgb } from "../core/tone";
 import { icon, type IconName } from "../ui/icons";
 import { haptic, motion, still } from "../ui/motion";
 import "../ui/slide";
@@ -28,7 +28,6 @@ export interface Live {
 }
 export const MOMENT_ICONS: IconName[] = ["arrive", "film", "dinner", "winddown", "evening", "read", "party", "night", "early", "day", "media", "flash", "guests", "bulb", "moment"];
 const WHITES = [2200, 2700, 4000], AMBER: Rgb = [255, 140, 58], ORANGE: Rgb = [255, 112, 34];
-const hsOf = ([r, g, b]: Rgb) => { const max = Math.max(r, g, b), d = max - Math.min(r, g, b), h = !d ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; return { h: Math.round((h * 60 + 360) % 360), s: max ? Math.round((d / max) * 100) : 0 }; };
 
 export class TarsMoment extends LitElement {
   static properties = { store: { attribute: false }, live: { attribute: false }, mid: {}, _on: { state: true }, _phase: { state: true }, _track: { state: true }, _step: { state: true }, _lamps: { state: true }, _pic: { state: true }, _said: { state: true }, _making: { state: true }, _joining: { state: true }, _draft: { state: true }, _playing: { state: true }, _real: { state: true }, _tried: { state: true }, _wheel: { state: true }, _more: { state: true }, _add: { state: true }, _moved: { state: true } };

@@ -3,6 +3,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { past, type Line } from "../core/history";
 import { deviceOf, roomNamed, type HomeDevice } from "../core/home";
+import { moves, place, sets, stops, USUAL } from "../core/travel";
 import { LOW, lampNow, numberOf, there, type Ent } from "../core/live";
 import type { Lang } from "../core/model";
 import type { Key } from "../core/texts";
@@ -12,6 +13,7 @@ import { motion } from "../ui/motion";
 import { style } from "../ui/style";
 import type { Ctx } from "./ctx";
 import { drag } from "./drag";
+import "./blind";
 import { band, bandStyle } from "./band";
 import { dated, dayOf, hm } from "../core/clock";
 import { percent } from "./parts";
@@ -82,24 +84,41 @@ export const controls = css`
 
 // ---- blinds
 
+/** Whether it is dark outside, as far as the page can tell: by the sky of the picture, by the light of the evening, else by the time. */
+function isDark({ home, now }: Ctx): boolean {
+  const dusk = home.evening?.find((e) => e.is === "evening");
+  return home.picture ? home.picture.sky === "dark" : ["winddown", "night", "early"].includes(home.day?.phase ?? "") || (!!dusk && home.day?.phase === "evening" && Date.parse(dusk.from) <= now.getTime());
+}
+/** What a blind says itself, closed in percent. */
+export function toldOf(e: Ctx["states"][string] | undefined) { const position = real(e?.attributes.current_position); return position === undefined ? undefined : 100 - position; }
 export function coverOf(ctx: Ctx, d: HomeDevice) {
-  const e = ctx.states[d.entities.main], features: number = e?.attributes.supported_features ?? 15, position = real(e?.attributes.current_position);
-  return { e, reach: !gone(e), open: !!(features & 1), close: !!(features & 2), sets: !!(features & 4), stop: !!(features & 8), closed: position === undefined ? undefined : 100 - position };
+  const e = ctx.states[d.entities.main], features: number = e?.attributes.supported_features ?? 15, told = toldOf(e), s = e?.state;
+  const own = told === undefined ? undefined : place(d.entities.main, told, s === "opening" || s === "closing");
+  // whoever is at the wall switch moves it as well. Then the blind itself has to know
+  const way = own?.way ?? (moves(d.entities.main) ? undefined : s === "opening" ? "up" : s === "closing" ? "down" : undefined);
+  return { e, reach: !gone(e), open: !!(features & 1), close: !!(features & 2), sets: !!(features & 4), stop: !!(features & 8), closed: own?.closed, way, left: own?.left, to: own?.to };
+}
+/** Sends a blind somewhere, and remembers from where. `to`: closed in percent */
+export function send(ctx: Ctx, d: HomeDevice, what: "open" | "stop" | "close" | number) {
+  const main = d.entities.main, told = toldOf(ctx.states[main]);
+  if (told !== undefined) { if (what === "stop") stops(main, told); else sets(main, told, what === "open" ? 0 : what === "close" ? 100 : what, d.seconds ?? USUAL); }
+  return typeof what === "number" ? ctx.hand.do("cover.set_cover_position", [main], { position: 100 - what }) : ctx.hand.do(`cover.${what}_cover`, [main]);
 }
 const closedWords = (ctx: Ctx, closed: number) => (closed <= 0 ? ctx.t("dev.cover.full") : closed >= 100 ? ctx.t("dev.cover.shut") : ctx.t("dev.cover.part", percent(Math.round(closed))));
 function coverWords(ctx: Ctx, c: ReturnType<typeof coverOf>): string {
   const s = c.e?.state;
   if (!c.reach) return ctx.t("dev.lost");
-  if (s === "opening" || s === "closing") return ctx.t(`dev.cover.${s}`);
+  if (c.way) return c.left === undefined ? ctx.t(c.way === "up" ? "dev.cover.opening" : "dev.cover.closing") : c.left <= 1 ? ctx.t("blind.left.1") : ctx.t(`blind.going.${c.way}`, c.left);
   return c.closed !== undefined ? closedWords(ctx, c.closed) : s === "closed" ? ctx.t("dev.cover.shut") : s === "open" ? ctx.t("dev.cover.opened") : "";
 }
-function coverButtons(ctx: Ctx, d: HomeDevice) {
-  const c = coverOf(ctx, d), send = (what: "open" | "stop" | "close") => void ctx.hand.do(`cover.${what}_cover`, [d.entities.main], {}, what === "open" ? "opening" : what === "close" ? "closing" : undefined);
-  const one = (what: "open" | "stop" | "close", name: IconName, can: boolean) => (can ? html`<button class="btn" ?disabled=${!c.reach} @click=${() => send(what)}>${icon(name, 18)}${ctx.t(`dev.cover.${what}`)}</button>` : nothing);
+function coverButtons(ctx: Ctx, d: HomeDevice, redraw: () => void = () => {}) {
+  const c = coverOf(ctx, d);
+  const one = (what: "open" | "stop" | "close", name: IconName, can: boolean) => (can ? html`<button class="btn ${what === "stop" && c.way ? "pri" : ""} ${c.way === (what === "open" ? "up" : what === "close" ? "down" : "") ? "goes" : ""}" ?disabled=${!c.reach} @click=${() => { void send(ctx, d, what); redraw(); }}>${icon(name, 18)}${ctx.t(`dev.cover.${what}`)}</button>` : nothing);
   return html`<div class="acts">${one("open", "up", c.open)}${one("stop", "stop", c.stop)}${one("close", "down", c.close)}</div>`;
 }
 const acts = css`
   .acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; } .acts .btn { flex-direction: column; gap: 4px; min-height: 60px; padding: 10px 6px; border-radius: 20px; font-size: 13.5px; line-height: 1.2; text-align: center; }
+  .acts .goes svg { animation: goes 1.1s ease-in-out infinite; } .acts .goes { color: var(--warm); } @keyframes goes { 50% { translate: 0 var(--goes, 3px); } } .acts .btn.pri { box-shadow: 0 0 24px rgba(255, 255, 255, .16); }
 `;
 
 /** A tile that is its own slider, filled from the left. Sends `set` when let go. */
@@ -154,24 +173,43 @@ export class TarsFill extends LitElement {
 if (!customElements.get("tars-fill")) customElements.define("tars-fill", TarsFill);
 
 export class TarsCover extends LitElement {
-  static properties = { ctx: { attribute: false }, device: {}, bare: { type: Boolean } };
+  static properties = { ctx: { attribute: false }, device: {}, bare: { type: Boolean, reflect: true } };
   ctx!: Ctx;
   device = "";
   /** in the sheet, where the name stands above */
   bare = false;
+  private tick?: number;
+  disconnectedCallback() { super.disconnectedCallback(); clearTimeout(this.tick); }
+  /** While it moves, it is drawn again and again: nobody else says where it is. */
+  private again = () => { this.requestUpdate(); };
+  updated() {
+    clearTimeout(this.tick);
+    const d = deviceOf(this.ctx.home, this.device);
+    if (d && moves(d.entities.main)) this.tick = window.setTimeout(this.again, 200);
+  }
   render() {
     const d = deviceOf(this.ctx.home, this.device);
     if (!d) return nothing;
     const c = coverOf(this.ctx, d), words = coverWords(this.ctx, c);
+    if (this.bare && c.sets) return html`<tars-blind .closed=${c.closed ?? (c.e?.state === "closed" ? 100 : 0)} .way=${c.way} .goal=${c.to} .off=${!c.reach} .dark=${isDark(this.ctx)} label=${d.name} .words=${(v: number) => closedWords(this.ctx, v)} .state=${!c.reach ? words : c.way ? this.ctx.t(c.way === "up" ? "dev.cover.opening" : "dev.cover.closing") : words}
+      .note=${c.way ? (c.left === undefined ? "" : c.left <= 1 ? this.ctx.t("blind.left.1") : this.ctx.t("blind.left", c.left)) : this.ctx.t("blind.hint")} .aim=${(v: number) => this.ctx.t("blind.to", closedWords(this.ctx, v))} @set=${(e: CustomEvent<number>) => { void send(this.ctx, d, e.detail); this.again(); }}></tars-blind>${coverButtons(this.ctx, d, this.again)}${this.lock(d)}`;
     // a blind that can't go to a position has only its buttons
     if (!c.sets) return html`${this.bare ? nothing : html`<button class="head" @click=${() => this.ctx.show(d.id)}><b>${d.name}</b><small>${words}</small></button>`}${coverButtons(this.ctx, d)}`;
     const closed = c.closed ?? (c.e?.state === "closed" ? 100 : 0);
-    return html`<tars-fill name=${this.bare ? "" : d.name} symbol=${this.bare ? "" : "cover"} label=${d.name} .value=${closed} .off=${!c.reach} .moves=${c.e?.state === "opening" || c.e?.state === "closing"} .words=${(v: number) => (v === closed ? words : closedWords(this.ctx, v))}
-      .tap=${this.bare ? undefined : () => this.ctx.show(d.id)} @set=${(e: CustomEvent<number>) => void this.ctx.hand.do("cover.set_cover_position", [d.entities.main], { position: 100 - e.detail }, undefined, { current_position: 100 - e.detail })}></tars-fill>`;
+    return html`<tars-fill name=${this.bare ? "" : d.name} symbol=${this.bare ? "" : "cover"} label=${d.name} .value=${closed} .off=${!c.reach} .moves=${!!c.way} .words=${(v: number) => (v === closed ? words : closedWords(this.ctx, v))}
+      .tap=${this.bare ? undefined : () => this.ctx.show(d.id)} @set=${(e: CustomEvent<number>) => { void send(this.ctx, d, e.detail); this.again(); }}></tars-fill>`;
+  }
+  /** The switch at the wall, where the blind can lock it. The wish is shown at once, until the blind has answered. */
+  private lock(d: HomeDevice) {
+    const { t, states, hand } = this.ctx, id = d.entities.lock, e = id ? states[id] : undefined;
+    if (!id || gone(e)) return nothing;
+    const on = e!.state === "on";
+    return html`<button class="r lock ${on ? "on" : ""}" role="switch" aria-checked=${on} aria-label=${t("blind.lock")} @click=${() => void hand.turn([id], !on)}><span class="disc">${icon(on ? "lock" : "unlock")}</span><span class="t"><b>${t(on ? "blind.lock.on" : "blind.lock.off")}</b><small>${t(on ? "blind.lock.on.sub" : "blind.lock.off.sub")}</small></span><i class="sw"></i></button>`;
   }
   static styles = [style, acts, css`
     :host { display: grid; gap: 8px; align-content: start; }
     .head { min-height: 40px; line-height: 1.3; } .head b { display: block; font-weight: 500; overflow-wrap: anywhere; } .head small { display: block; font-size: 12.5px; color: var(--dim); }
+    :host([bare]) { gap: 14px; } .lock { min-height: 64px; border-radius: 20px; background: var(--card); box-shadow: var(--edge); padding-right: 16px; }
   `];
 }
 if (!customElements.get("tars-cover")) customElements.define("tars-cover", TarsCover);
@@ -237,7 +275,7 @@ const HVAC = ["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"];
 /** what TARS can say about why, by the feature that switched */
 const WHY: Record<string, Key> = {
   "motion.on": "dev.why.motion.on", "motion.off": "dev.why.motion.off", "wake.on": "dev.why.wake", "timer.off": "dev.why.timer",
-  "evening.on": "dev.why.evening.on", "night.off": "dev.why.evening.off", "away.off": "dev.why.away",
+  "evening.on": "dev.why.evening.on", "morning.on": "dev.why.morning", "night.off": "dev.why.evening.off", "away.off": "dev.why.away",
   "simulation.on": "dev.why.simulation", "simulation.off": "dev.why.simulation", "choreo.on": "dev.why.choreo.on", "choreo.off": "dev.why.choreo.off",
 };
 
@@ -342,7 +380,7 @@ export class TarsDevice extends LitElement {
     if (gone(e)) return html`<p class="hint">${icon("alert")}<span>${t("dev.lost.hint")}</span></p>${this.battery(d)}`;
     if (d.light) return this.light(d);
     switch (d.kind) {
-      case "cover": return html`<tars-cover bare .ctx=${this.ctx} .device=${d.id}></tars-cover>${coverOf(this.ctx, d).sets ? coverButtons(this.ctx, d) : nothing}`;
+      case "cover": return html`<tars-cover bare .ctx=${this.ctx} .device=${d.id}></tars-cover>`;
       case "media": return this.media(d);
       case "vacuum": return this.vacuum(d);
       case "climate": return this.climate(d, this.lines(d));

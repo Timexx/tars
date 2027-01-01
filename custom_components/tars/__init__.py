@@ -14,11 +14,16 @@ from homeassistant.util.hass_dict import HassKey
 from . import home, hue, panel, services, websocket
 from .cameras import commands, views
 from .const import DOMAIN
+from .extras import async_register_extra
+from .extras import commands as extra_commands
+from .extras import views as extra_views
 from .features import camera
 from .features.guests import PAGE, STORE
 from .guests import door, hosts
 from .runtime import Tars, TarsConfigEntry
 from .store import Memory, SettingsStore
+
+__all__ = ["async_register_extra"]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.SCENE, Platform.SENSOR, Platform.SWITCH]
@@ -26,6 +31,8 @@ PLATFORMS = [Platform.SCENE, Platform.SENSOR, Platform.SWITCH]
 DOOR: HassKey[door.Door] = HassKey(f"{DOMAIN}_door")
 # the same for photos and videos of the cameras
 FILES: HassKey[views.Files] = HassKey(f"{DOMAIN}_camera_files")
+# and for the files of extras
+EXTRAS: HassKey[extra_views.Files] = HassKey(f"{DOMAIN}_extra_files")
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -36,6 +43,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hue.async_register(hass)
     hosts.async_register(hass)
     commands.async_register(hass)
+    extra_commands.async_register(hass)
     files = await hass.async_add_executor_job(door.load_files)
     hass.data[PAGE] = "index" in files and "app" in files
     # None only where there is no web server at all, as in tests
@@ -44,6 +52,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         guest_door.register(hass.http.app)
         hass.data[FILES] = files_of_cameras = views.Files(hass)
         files_of_cameras.register(hass.http.app)
+        hass.data[EXTRAS] = files_of_extras = extra_views.Files(hass)
+        files_of_extras.register(hass.http.app)
     return True
 
 
@@ -59,6 +69,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> bool
     if files := hass.data.get(FILES):
         files.camera = tars.features["camera"]  # type: ignore[assignment]
         entry.async_on_unload(partial(setattr, files, "camera", None))
+    if extras := hass.data.get(EXTRAS):
+        extras.shelf = tars.extras
+        entry.async_on_unload(partial(setattr, extras, "shelf", None))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # who has the home open stays subscribed, and hears that TARS is gone while it is reloaded
     hass.data[home.DATA].follow(tars)
@@ -106,6 +119,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> Non
     panel.async_tell_lost(hass, tars.store, await tars.others.async_give_back())
     await tars.start_page.async_take_back()
     await tars.ai.async_close()
+    await tars.extras.async_remove()
     await tars.hue.async_remove()
     await tars.memory.async_flush()
     await SettingsStore(hass).async_remove()

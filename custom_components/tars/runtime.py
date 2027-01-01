@@ -8,6 +8,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .ai import Ai
+from .blinds import Blinds
+from .extras.shelf import Shelf
 from .features import Feature
 from .features.by_hand import ByHand
 from .features.camera import Camera
@@ -18,6 +20,7 @@ from .features.follow import Follow
 from .features.guard import Guard
 from .features.guests import Guests
 from .features.leaving import Leaving
+from .features.modes import RoomModes
 from .features.motion import Motion
 from .features.simulation import Simulation
 from .features.things import Things
@@ -37,9 +40,9 @@ from .store import Memory, SettingsStore
 from .takeover.others import Others
 
 # by hand comes first: it has to know who used a lamp before anything else reacts to it. Then guests: which rooms
-# belong to a visit has to be known before anything switches.
+# belong to a visit has to be known before anything switches. And then the modes of a room, which keep the others out.
 FEATURES: tuple[type[Feature], ...] = (
-    ByHand, Guests, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate, Camera,
+    ByHand, Guests, RoomModes, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate, Camera,
 )  # fmt: skip
 # which of them does what an automation did, by the kind of `match`, see docs/features.md
 SERVES = {"motion": "motion", "wake": "wake", "phase": "evening", "curve": "follow"}
@@ -63,8 +66,10 @@ class Tars:
     features: dict[str, Feature] = field(default_factory=dict)
     hue: HueLink = field(init=False)
     sky: Sky = field(init=False)
+    blinds: Blinds = field(init=False)
     start_page: StartPage = field(init=False)
     ai: Ai = field(init=False)
+    extras: Shelf = field(init=False)
 
     @classmethod
     async def async_create(cls, hass: HomeAssistant) -> Tars:
@@ -82,10 +87,13 @@ class Tars:
         tars = cls(hass, store, memory, mode, day, hold, automatic, messages, status, others, things)
         tars.hue = HueLink(tars)
         tars.sky = Sky(hass, store, things)
+        tars.blinds = Blinds(hass, things, memory)
         tars.start_page = StartPage(hass, memory)
         await tars.start_page.async_load()
         tars.ai = Ai(hass, store, memory)
         await tars.ai.async_load()
+        tars.extras = Shelf(tars)
+        await tars.extras.async_load()
         tars.features = {feature.key: feature(tars) for feature in FEATURES}
         others.functions = {by: tars.features[key].serves for by, key in SERVES.items() if key in tars.features}
         return tars
@@ -112,13 +120,18 @@ class Tars:
             await feature.async_start()
         await self.others.async_carry_on()
         await self.sky.async_start()
+        await self.blinds.async_start()
         await self.start_page.async_start()
+        # what others have built comes when everything of TARS is there, and can hold nothing of it up
+        await self.extras.async_start()
         # last: nothing may ask before everything is there
         await self.ai.async_start()
 
     async def async_stop(self) -> None:
         await self.ai.async_stop()
+        await self.extras.async_stop()
         await self.start_page.async_stop()
+        await self.blinds.async_stop()
         await self.sky.async_stop()
         for feature in reversed(self.features.values()):
             await feature.async_stop()

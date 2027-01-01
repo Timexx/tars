@@ -10,6 +10,9 @@ import type { Connection } from "./core/sync";
 import type { Visits } from "./guest/types";
 import { say } from "./core/texts";
 import "./home/home";
+import type { Extras } from "./core/extras";
+import { Engine } from "./extras/engine";
+import { kit } from "./extras/kit";
 import { loadFont } from "./ui/font";
 import { style } from "./ui/style";
 
@@ -17,6 +20,7 @@ interface Hass extends Bar {
   connection: Connection;
   language: string;
   states: States;
+  user?: { name: string; is_admin: boolean };
   callService(domain: string, service: string, data: object, target: { entity_id: string[] }, tellOnError: boolean): Promise<unknown>;
 }
 export const navigate = (to: string, replace = false) => { history[replace ? "replaceState" : "pushState"](null, "", to); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace } })); };
@@ -32,16 +36,19 @@ export class TarsApp extends LitElement {
   /** null: there are none, or somebody may not see them */
   private _cameras?: Cameras | null;
   private films?: Promise<() => Promise<void>>;
-  /** the cameras were opened from a page here: closing them goes back to it */
+  /** the dialog of the cameras or of an extra was opened from a page here: closing it goes back to it */
   private deeper = false;
   private _lost = false;
+  /** what people have built themselves. `/tars?extras=off` leaves them out, should one of them be in the way. */
+  private extras = new URLSearchParams(location.search).get("extras") === "off" ? undefined : new Engine(kit);
+  private parts?: Promise<() => Promise<void>>;
   private eyes: string[] = [];
   private stop?: Promise<() => Promise<void>>;
   private link?: Connection;
   private guests?: Promise<() => Promise<void>>;
 
   connectedCallback() { super.connectedCallback(); loadFont(); this.open(); }
-  disconnectedCallback() { super.disconnectedCallback(); void this.stop?.then((s) => s()).catch(() => {}); this.stop = undefined; this.link?.removeEventListener("ready", this.again); this.link = undefined; this.unhost(); this.unfilm(); }
+  disconnectedCallback() { super.disconnectedCallback(); void this.stop?.then((s) => s()).catch(() => {}); this.stop = undefined; this.link?.removeEventListener("ready", this.again); this.link = undefined; this.unhost(); this.unfilm(); this.unbuild(); }
   private open() {
     const link = this.hass?.connection;
     if (!link || this.stop || !this.isConnected) return;
@@ -59,6 +66,14 @@ export class TarsApp extends LitElement {
     const mine = (this.films = link.subscribeMessage<Cameras | null>((c) => { if (this.films === mine) { this._cameras = c; this.look(); } }, { type: "tars/camera" }));
     mine.catch(() => { if (this.films === mine) { this._cameras = null; this.look(); } });
   }
+  /** Extras are asked for apart from the home: whatever happens there, the home is there. */
+  private build() {
+    const link = this.link, engine = this.extras;
+    if (!link || this.parts || !engine) return;
+    const mine = (this.parts = link.subscribeMessage<Extras>((e) => { if (this.parts === mine) engine.hear(e); }, { type: "tars/extras" }));
+    mine.catch(() => { if (this.parts === mine) setTimeout(() => { if (this.parts === mine) { this.parts = undefined; if (this.isConnected) this.build(); } }, 5000); });
+  }
+  private unbuild() { void this.parts?.then((s) => s()).catch(() => {}); this.parts = undefined; }
   private unfilm() { void this.films?.then((s) => s()).catch(() => {}); this.films = undefined; }
   /** After a new start of Home Assistant or of TARS: there may be cameras now. */
   private again = () => { if (this._cameras === null) { this.films = undefined; this._cameras = undefined; this.film(); } };
@@ -74,26 +89,27 @@ export class TarsApp extends LitElement {
     tendBar(this, this.hass, this.narrow);
     if (changed.size !== 1 || !changed.has("hass")) return true;
     const old = changed.get("hass") as Hass | undefined;
-    return !old || !this.hass || old.connection !== this.hass.connection || this.eyes.some((id) => old.states[id] !== this.hass!.states[id]);
+    return !old || !this.hass || old.connection !== this.hass.connection || this.eyes.some((id) => old.states[id] !== this.hass!.states[id]) || !!this.extras?.cares(old.states, this.hass.states);
   }
   willUpdate(changed: Map<string, unknown>) {
-    this.open(); this.film();
+    this.open(); this.film(); this.build();
     // somebody came here from elsewhere: there is no page of ours to go back to
-    if (changed.has("route") && !this.route?.path.startsWith("/camera")) this.deeper = false;
+    if (changed.has("route") && !/^\/(camera|extra)\b/.test(this.route?.path ?? "")) this.deeper = false;
   }
   private goTo(path: string) {
-    const to = path ? `/tars/${path}` : "/tars", here = (this.route?.path ?? "").replace(/^\/|\/$/g, ""), camera = (p: string) => p === "camera" || p.startsWith("camera/");
-    if (camera(path) && !camera(here)) { this.deeper = true; navigate(to); }
-    // closing the cameras is going back, also for the button of the phone that goes back
-    else if (camera(here) && !camera(path)) { if (this.deeper) { this.deeper = false; history.back(); } else navigate(to, true); }
-    else navigate(to);
+    const to = path ? `/tars/${path}` : "/tars", here = (this.route?.path ?? "").replace(/^\/|\/$/g, ""), over = (p: string) => /^(camera|extra)(\/|$)/.test(p);
+    if (over(path) && !over(here)) { this.deeper = true; navigate(to); }
+    // closing a dialog is going back, also for the button of the phone that goes back
+    else if (over(here) && !over(path)) { if (this.deeper) { this.deeper = false; history.back(); } else navigate(to, true); }
+    // to another part of what an extra shows: closing it stays one step
+    else navigate(to, here.startsWith("extra/") && path.startsWith("extra/"));
   }
 
   render() {
     const home = this._home, hass = this.hass, lang: Lang = home?.language ?? (hass?.language?.startsWith("de") ? "de" : "en"), t = say(lang);
     if (!home || !hass) return html`<div class="mid" role="status">${this._lost ? html`<h1 class="h">${t("home.lost")}</h1><p class="lead">${t("home.lost.sub")}</p>` : html`<i class="spin"></i><p>${t("home.wait")}</p>`}</div>`;
     if (!home.started) return html`<div class="mid"><h1 class="h">${t("home.unready")}</h1>${home.admin ? html`<button class="btn pri" @click=${() => navigate("/tars-settings")}>${t("home.setup")}</button>` : html`<p class="lead">${t("home.unready.sub")}</p>`}</div>`;
-    return html`<tars-home .home=${home} .visits=${this._visits} .cameras=${this._cameras} .states=${hass.states} .path=${(this.route?.path ?? "").replace(/^\/|\/$/g, "")}
+    return html`<tars-home .home=${home} .visits=${this._visits} .cameras=${this._cameras} .extras=${this.extras} .user=${{ name: hass.user?.name ?? "", admin: !!hass.user?.is_admin }} .states=${hass.states} .path=${(this.route?.path ?? "").replace(/^\/|\/$/g, "")}
       .listen=${(callback: (event: unknown) => void, m: { type: string }) => this.hass!.connection.subscribeMessage(callback, m, { resubscribe: false })}
       .call=${(domain: string, service: string, data: object, ids: string[]) => this.hass!.callService(domain, service, data, { entity_id: ids }, false)}
       .ask=${(m: { type: string }) => this.hass!.connection.sendMessagePromise(m)} .settings=${home.admin ? (page = "") => navigate(`/tars-settings${page && `/${page}`}`) : undefined}

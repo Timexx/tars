@@ -409,6 +409,27 @@ def test_an_outlet_is_a_plug(home):
     assert "power" not in found
 
 
+@pytest.mark.parametrize(
+    ("model", "platform", "modes", "kind"),
+    [
+        ("Hue smart plug", "hue", ["onoff"], "plug"),
+        ("On/Off plug", "hue", ["onoff"], "plug"),
+        ("Smart outlet", "hue", ["onoff"], "plug"),
+        ("On/Off light", "hue", ["onoff"], "light"),
+        ("Hue plug-in lamp", "hue", ["brightness"], "light"),
+        ("Hue smart plug", "other", ["onoff"], "light"),
+        (None, "hue", ["onoff"], "light"),
+    ],
+)
+def test_a_socket_of_hue_is_a_plug(home, model, platform, modes, kind):
+    """Hue shows it as a light that is only on or off. What the maker calls it tells the two apart."""
+    device = home.device("Printer", domain=platform, model=model)
+    home.entity("light.printer", device, platform=platform, capabilities={"supported_color_modes": modes})
+    found = home.read()["devices"][0]
+    assert (found["kind"], found["entities"]["main"], "can" in found) == (kind, "light.printer", modes != ["onoff"])
+    assert found.get("hue", False) is (platform == "hue")
+
+
 @pytest.mark.parametrize(("measures", "power"), [("power", True), ("energy", False)])
 def test_a_switch_with_a_meter_is_a_plug(home, measures, power):
     device = home.device("Desk")
@@ -516,6 +537,26 @@ def test_each_channel_gets_its_own_power_sensor(home):
 
 
 # ---------------------------------------------------------------- covers, climate, vacuum, media
+
+
+@pytest.mark.parametrize(
+    ("key", "name"),
+    [("child_lock", "Child lock"), (None, "Kindersicherung"), ("button_lock", "Tasten"), (None, "Tastensperre")],
+)
+def test_the_lock_of_a_blind(home, key, name):
+    device = home.device("Blind")
+    home.entity("cover.blind", device, device_class="shutter", state="open")
+    home.entity("switch.lock", device, name=name, state="off", translation_key=key, category="config")
+    home.entity("switch.other", device, name="Calibration", state="off")
+    [blind] = home.read()["devices"]
+    assert blind["entities"] == {"main": "cover.blind", "lock": "switch.lock"}
+
+
+def test_only_a_blind_has_a_lock(home):
+    device = home.device("Plug")
+    home.entity("switch.plug", device, device_class="outlet", state="on")
+    home.entity("switch.lock", device, name="Child lock", translation_key="child_lock", state="off")
+    assert all("lock" not in found["entities"] for found in home.read()["devices"])
 
 
 @pytest.mark.parametrize(

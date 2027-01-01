@@ -9,11 +9,14 @@ import { Glide, Lasting, motion } from "../ui/motion";
 import { style } from "../ui/style";
 import { cameraPair, pairStyle } from "./camera";
 import type { Ctx } from "./ctx";
+import { extrasAt } from "./extras";
+import { modeTile, modesOn } from "./room-mode";
 import { deviceSub, gone } from "./device";
 import { dismiss, messageCard, messageStyle } from "./messages";
 import { grid } from "./parts";
 import "./rooms";
 import { visitRows, visitStyle } from "./visits";
+import { eveningRow, eveningStyle } from "./evening";
 import { wakeIsNear, wakeRow, wakeStyle } from "./watch";
 
 export class TarsOverview extends LitElement {
@@ -34,7 +37,7 @@ export class TarsOverview extends LitElement {
     this.lit = this.rooms.of(home.rooms.filter((r) => roomNow(home, states, r).on)).filter((x) => place.has(x.item.id)).sort((a, b) => place.get(a.item.id)! - place.get(b.item.id)!);
     this.running = this.busy.of(home.devices.filter((d) => busy(d, states) || (home.timers[d.id] && !gone(states[d.entities.main]))));
     this.news = this.told.of(home.messages.filter((m) => m.level !== "quiet" && m !== hot)).sort((a, b) => Date.parse(b.item.at) - Date.parse(a.item.at)).slice(0, 2);
-    this.glide.expect([...this.news.map((x) => `msg:${x.item.id}`), ...(home.guests ?? []).map((g) => `visit:${g.room}`), ...this.lit.map((x) => `room:${x.item.id}`), ...this.running.map((x) => `dev:${x.item.id}`)]);
+    this.glide.expect([...modesOn(this.ctx).map((m) => `mode:${m.id}`), ...this.news.map((x) => `msg:${x.item.id}`), ...(home.guests ?? []).map((g) => `visit:${g.room}`), ...this.lit.map((x) => `room:${x.item.id}`), ...this.running.map((x) => `dev:${x.item.id}`)]);
   }
   /** Once, for whoever decides: from now on Home Assistant could open with this page. */
   private offer() {
@@ -44,9 +47,10 @@ export class TarsOverview extends LitElement {
       <div class="two"><button class="btn pri" ?disabled=${!!this._answer} @click=${() => say(true)}>${t("front.ask.yes")}</button><button class="btn" ?disabled=${!!this._answer} @click=${() => say(false)}>${t("front.ask.no")}</button></div></div></div></section>`;
   }
   render() {
-    const { home, t, hand } = this.ctx, lit = this.lit, running = this.running, told = this.news;
-    const wakes = wakeIsNear(this.ctx) ? html`<section>${wakeRow(this.ctx)}</section>` : nothing;
+    const { home, t, hand } = this.ctx, lit = this.lit, running = this.running, told = this.news, on = modesOn(this.ctx);
+    const near = wakeIsNear(this.ctx), dusk = eveningRow(this.ctx), wakes = near && home.wake?.now ? html`<section>${wakeRow(this.ctx)}</section>` : nothing;
     return html`<div class="wrap cascade">${home.wake?.now ? wakes : nothing}${cameraPair(this.ctx)}${home.away ? html`<tars-watch .ctx=${this.ctx}></tars-watch>` : nothing}
+      ${on.length ? html`<section class="grid">${repeat(on, (m) => m.id, (m) => modeTile(this.ctx, m, true))}</section>` : nothing}${extrasAt(this.ctx, "overview", true)}
       ${told.length ? html`<section class="grid">${repeat(told, (x) => x.item.id, ({ item: m, going }) => messageCard(this.ctx, m, going, () => dismiss(this.ctx, [m.id])))}</section>` : nothing}
       ${home.guests?.length ? html`<section class="grid">${visitRows(this.ctx)}</section>` : nothing}
       ${home.offer === "proposal" ? html`<section><button class="r waits" @click=${() => this.ctx.settings?.("ai")}><span class="disc on">${icon("ai")}</span><span class="t"><b>${t("review.waits")}</b><small>${t("review.waits.sub")}</small></span>${icon("chevron", 18)}</button></section>` : home.offer === "start_page" ? this.offer() : nothing}
@@ -56,9 +60,9 @@ export class TarsOverview extends LitElement {
         : html`<div class="none"><h2>${t("home.empty")}</h2><p class="note">${t("home.empty.sub")}</p></div>`}
       ${running.length ? html`<section><h2 class="lab">${t("home.running")}</h2><div class="grid">${repeat(running, (x) => x.item.id, ({ item: d, going }) => html`<div class="r on run ${going ? "going" : ""}" data-k=${`dev:${d.id}`}><button class="open" @click=${() => this.ctx.show(d.id)}><span class="disc">${icon(d.kind as IconName)}</span><span class="t"><b>${d.name}</b><small>${deviceSub(this.ctx, d.id) || roomNamed(home, d.room)}</small></span></button>
         ${d.kind === "media" ? html`<button class="round" aria-label=${t("dev.pause")} @click=${() => void hand.do("media_player.media_pause", [d.entities.main], {}, "paused")}>${icon("pause", 18)}</button>` : icon("chevron", 18)}</div>`)}</div></section>` : nothing}
-      ${home.wake?.now ? nothing : wakes}</div>`;
+      ${extrasAt(this.ctx, "overview", false)}${(near && !home.wake?.now) || dusk !== nothing ? html`<section class="grid">${dusk}${near && !home.wake?.now ? wakeRow(this.ctx) : nothing}</section>` : nothing}</div>`;
   }
-  static styles = [style, artStyle, grid, messageStyle, motion, wakeStyle, visitStyle, pairStyle, css`
+  static styles = [style, artStyle, grid, messageStyle, motion, wakeStyle, eveningStyle, visitStyle, pairStyle, css`
     :host { display: block; } .wrap { display: grid; gap: 24px; } tars-watch:not([shown]) { display: none; } section > .lab { margin-bottom: 12px; } .top2 { margin-bottom: 4px; }
     .more { display: flex; align-items: center; gap: 2px; min-height: 40px; font-size: 13.5px; color: var(--dim); margin-right: -4px; } .calm { min-height: 68px; background: var(--card); }
     .waits { min-height: 68px; border-radius: 22px; background: linear-gradient(110deg, rgba(255, 183, 101, .24), rgba(255, 170, 90, .1)); box-shadow: var(--edge), 0 0 34px rgba(255, 178, 104, .12); }

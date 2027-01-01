@@ -9,8 +9,6 @@ export const CAMERA_SETUP = {
   "ask.camera.title": ["Which cameras should record?", "Welche Kameras sollen aufnehmen?"],
   "ask.camera.lead": ["A photo at once, a video a moment later. Kept until you say otherwise.", "Sofort ein Foto, kurz darauf ein Video. Beides bleibt, bis ihr etwas anderes sagt."],
 
-  "cameras.title": ["Cameras", "Kameras"],
-  "cameras.lead": ["A photo at once, a video a moment later. Kept until you say otherwise.", "Sofort ein Foto, kurz darauf ein Video. Beides bleibt, bis ihr etwas anderes sagt."],
   "cameras.none": ["No camera yet. Once Home Assistant knows one, it shows up here.", "Noch keine Kamera. Sobald Home Assistant eine kennt, steht sie hier."],
   "cameras.picture": ["Picture of {0}", "Bild von {0}"],
   "cameras.noroom": ["No room yet", "Noch in keinem Raum"],
@@ -48,6 +46,7 @@ export const CAMERA_SETUP = {
   "cameras.who.sub": ["Chosen people can watch and tick off. Deleting and exporting stays with administrators.", "Wer ausgewählt ist, darf ansehen und abhaken. Löschen und Exportieren bleibt bei Administratoren."],
   "cameras.who.none": ["Home Assistant knows no people yet.", "Home Assistant kennt noch keine Personen."],
   "cameras.try": ["Try it out", "Ausprobieren"],
+  "cameras.try.go": ["Record now", "Jetzt aufnehmen"],
   "cameras.try.sub": ["Every chosen camera makes a test recording.", "Jede gewählte Kamera macht eine Probeaufnahme."],
   "cameras.try.done": ["In a moment you find it in TARS under Technology.", "Gleich findest du sie in TARS unter Technik."],
   "cameras.try.failed": ["That didn't work. Try it again in a moment.", "Das hat nicht geklappt. Versuch es gleich noch einmal."],

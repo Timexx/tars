@@ -26,12 +26,17 @@ from homeassistant.const import (
 )
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+)
 from homeassistant.util import dt as dt_util
 from homeassistant.util.color import color_RGB_to_hs, color_temperature_to_hs
 
 from ..const import EVENT_SWITCHED, SETTLES
 from . import Layer
+from .curve import Glow
 
 if TYPE_CHECKING:
     from ..settings import Settings
@@ -43,16 +48,19 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 # what can be asked of a lamp. Home Assistant leaves out what a lamp can't do.
-LIGHT_VALUES = ("brightness_pct", "color_temp_kelvin", "rgb_color")
+LIGHT_VALUES = ("brightness_pct", "color_temp_kelvin", "rgb_color", "effect")
 # seconds in which light comes and goes, if nothing else is asked for
 FADE_ON, FADE_OFF = 1, 3
 # many lamps report their state once more a little later, rounded and without saying who it was: seconds after the end
 # of the fade, percentage points of brightness, and by how much the warmth may differ
 ECHO, ECHO_LEVEL, ECHO_WARMTH = 5, 10, 1.15
+# An effect such as a candle begins with a brightness and a colour of its own, and a colour ends it. So it goes first,
+# alone, and so many seconds later the brightness follows.
+EFFECT_FIRST = 1.0
 # how far two colours may be apart on the wheel, of 100 from its middle to its edge
 ECHO_COLOUR = 30
 # what a device that is no lamp may be, to be switched off by the timer
-ENDABLE = frozenset({"switch", "media_player", "fan"})
+ENDABLE = frozenset({"switch", "media_player", "fan", "light"})
 MEMORY = "automatic"
 # how many runs of automations and scripts are remembered, to know who is behind a change
 RUNS = 500
@@ -63,17 +71,20 @@ type Who = Literal["tars", "echo", "hand", "other", "nobody"]
 SEEN = ("brightness", "color_temp_kelvin", "hs_color", "effect")
 
 
+def counts_as_lamp(entity_id: str, placed: Mapping[str, Any]) -> bool:
+    """Whether what the person has placed is a lamp. What they said about a socket counts first. Otherwise one that
+    Home Assistant shows as a light, as it does with those of Hue, is one, and any other is not."""
+    domain = entity_id.partition(".")[0]
+    return domain in ("light", "switch") and bool(placed.get("lamp", domain == "light"))
+
+
 def lamp_entity(hass: HomeAssistant, settings: Settings, lamp: str) -> str | None:
     """The entity behind a lamp of the settings. None if it is no lamp, or gone from the registry."""
     if (placed := settings["devices"].get(lamp)) is None:
         return None
     entry = er.async_get(hass).async_get(lamp)
     entity_id = entry.entity_id if entry else lamp
-    domain = entity_id.partition(".")[0]
-    # a socket counts only if the person said that there is a lamp in it
-    if domain == "light" or (domain == "switch" and placed.get("lamp")):
-        return entity_id
-    return None
+    return entity_id if counts_as_lamp(entity_id, placed) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +160,8 @@ class AutomaticLayer(Layer):
         self.resting: Callable[[str | None], bool] = nowhere
         # set by features/by_hand.py: rooms with a sensor for motion or presence
         self.sensed: Callable[[str | None], bool] = nowhere
+        # set by features/evening.py: what lamps that are on for this reason make of the light of the day
+        self.shine: dict[str, Callable[[Glow], Glow]] = {}
         self._deeds: dict[str, _Deed] = {}
         self._watching: dict[str, CALLBACK_TYPE] = {}
         self._mine: dict[str, None] = {}
@@ -161,6 +174,8 @@ class AutomaticLayer(Layer):
         self._returns: dict[str, _Return] = {}
         # lamps that shine by themselves since they have power again, and are to stay like this
         self._staying: set[str] = set()
+        # the second half of an effect that has just begun, by the context of the first
+        self._effects: dict[str, CALLBACK_TYPE] = {}
         self._stops: list[CALLBACK_TYPE] = []
 
     async def async_start(self) -> None:
@@ -184,6 +199,8 @@ class AutomaticLayer(Layer):
             self._stops.pop()()
         while self._watching:
             self._watching.popitem()[1]()
+        while self._effects:
+            self._effects.popitem()[1]()
         for lamp in list(self._returns):
             self._end_return(lamp)
         self._gone.clear()
@@ -231,6 +248,18 @@ class AutomaticLayer(Layer):
         """What a lamp that goes with the day gets of it: percent of the brightness, and whether its colour stays."""
         deed = self._deeds.get(lamp)
         return (deed.share, deed.coloured) if deed else (100, False)
+
+    def own_light(self, lamp: str, light: Glow) -> tuple[Glow, bool]:
+        """The light such a lamp gets while that of the day is like this, and whether its colour stays."""
+        deed = self._deeds.get(lamp)
+        return (self._share(deed, light), deed.coloured) if deed else (light, False)
+
+    def _share(self, deed: _Deed, light: Glow) -> Glow:
+        if own := self.shine.get(deed.reason):
+            light = own(light)
+        if deed.share == 100:
+            return light
+        return Glow(min(100, max(1, math.floor(light.level * deed.share / 100 + 0.5))), light.kelvin)
 
     def by_person(self, lamp: str) -> bool:
         """Whether the lamp is on because a person asked TARS for it."""
@@ -327,10 +356,10 @@ class AutomaticLayer(Layer):
         if not self.store.started or settings is None or device not in settings["options"]["timer"]["devices"]:
             return False
         placed = settings["devices"].get(device)
-        if placed and placed.get("lamp"):
-            return False
         entry = er.async_get(self.hass).async_get(device)
         entity_id = entry.entity_id if entry else device
+        if placed and counts_as_lamp(entity_id, placed):
+            return False
         domain = entity_id.partition(".")[0]
         state = self.hass.states.get(entity_id)
         if placed is None or placed.get("hidden") or domain not in ENDABLE or state is None or state.state in NOTHING:
@@ -454,8 +483,30 @@ class AutomaticLayer(Layer):
     async def _async_switch_domain(
         self, domain: str, group: dict[str, str], on: bool, data: dict[str, Any] | None, context: Context
     ) -> list[str]:
-        """One call for all of them. If it fails, one by one, to learn which lamps work."""
+        """One call for all of them, or two if they get an effect. Returns which lamps work."""
         values = data if data and domain == "light" else {}
+        if not on or not (effect := values.get("effect")):
+            return await self._async_call(domain, group, on, values, context)
+        begun = await self._async_call(domain, group, on, {"effect": effect}, context)
+        rest = {key: value for key, value in values.items() if key in ("brightness_pct", "transition")}
+
+        @callback
+        def follow(_: datetime) -> None:
+            self._effects.pop(context.id, None)
+            # whoever has used a lamp in the meantime has it
+            deeds = self._deeds
+            still = {lamp: group[lamp] for lamp in begun if lamp in deeds and deeds[lamp].contexts[0] == context.id}
+            if still:
+                self.hass.async_create_task(self._async_call(domain, still, on, rest, context), "tars effect")
+
+        if begun and "brightness_pct" in rest:
+            self._effects[context.id] = async_call_later(self.hass, EFFECT_FIRST, follow)
+        return begun
+
+    async def _async_call(
+        self, domain: str, group: dict[str, str], on: bool, values: Mapping[str, Any], context: Context
+    ) -> list[str]:
+        """One call for all of them. If it fails, one by one, to learn which lamps work."""
         service = "turn_on" if on else "turn_off"
 
         async def call(entity_ids: list[str]) -> bool:
@@ -733,6 +784,8 @@ class AutomaticLayer(Layer):
         # the night light and a lamp that only goes with the day. If somebody asked for the hold, TARS stays out.
         theirs = deed.hand or not deed.own or deed.reason == "guests"
         urgent = theirs and room is not None and self.hold.is_held(room) and self.hold.is_by_hand(room)
+        # in a room with a mode only its own light comes back
+        urgent = urgent or (deed.reason == "mode" and room is not None and self.hold.taken(room))
         done: list[str] = []
         if (deed.hand or deed.reason == "guests" or not self._rests(lamp)) and (
             entity_id := self._may_switch(lamp, urgent)
@@ -746,7 +799,8 @@ class AutomaticLayer(Layer):
         """With the day if it follows it, otherwise what was asked for, and for the rest how the lamp was."""
         data = dict(deed.asked)
         if deed.follow and (light := self.day.light):
-            data["brightness_pct"] = min(100, max(1, math.floor(light.level * deed.share / 100 + 0.5)))
+            light = self._share(deed, light)
+            data["brightness_pct"] = light.level
             if not deed.coloured:
                 data.pop("rgb_color", None)
                 data["color_temp_kelvin"] = light.kelvin
@@ -779,7 +833,13 @@ class AutomaticLayer(Layer):
             return True
         attributes, asked = state.attributes, deed.asked
         was = deed.was.attributes if deed.was and self._is_fading(deed) else None
-        if (effect := attributes.get("effect")) not in (None, "off", "none", "None"):
+        effect = attributes.get("effect")
+        if wish := asked.get("effect"):
+            if was is not None:
+                return True  # it begins with a brightness of its own
+            if effect != wish:
+                return False
+        elif effect not in (None, "off", "none", "None"):
             return was is not None and effect == was.get("effect")
 
         level, wanted = attributes.get("brightness"), asked.get("brightness_pct")
@@ -792,6 +852,8 @@ class AutomaticLayer(Layer):
                 return False
         if was is not None:
             return True  # on its way, colours may be anything in between
+        if wish:
+            return True  # its colour is the one of the effect
         now, colour = attributes.get("color_temp_kelvin"), attributes.get("hs_color")
         if rgb := asked.get("rgb_color"):
             return colour is None or near(colour, color_RGB_to_hs(*rgb))

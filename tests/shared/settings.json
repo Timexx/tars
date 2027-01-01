@@ -181,6 +181,9 @@
   "bathroom_mirror": {
    "room": "bathroom"
   },
+  "bathroom_tub": {
+   "room": "bathroom"
+  },
   "bathroom_motion": {
    "room": "bathroom"
   },
@@ -200,8 +203,21 @@
    "room": "terrace",
    "lamp": true
   },
+  "hallway_camera": {
+   "room": "hallway"
+  },
+  "landing_camera": {
+   "room": "landing"
+  },
+  "terrace_camera": {
+   "room": "terrace"
+  },
   "new_bulb": {},
-  "wall_button": {}
+  "wall_button": {},
+  "study_printer": {
+   "room": "study",
+   "lamp": false
+  }
  },
  "huePaired": false,
  "house": {
@@ -273,7 +289,8 @@
    "party": false
   },
   "hold": "night",
-  "power": "usual"
+  "power": "usual",
+  "dusk": true
  },
  "messages": {
   "people": {
@@ -353,6 +370,7 @@
     "desk_lamp",
     "study_ceiling",
     "bathroom_mirror",
+    "bathroom_tub",
     "landing_ceiling",
     "terrace_wall"
    ]
@@ -366,7 +384,8 @@
   },
   "timer": {
    "devices": [
-    "streaming_box"
+    "streaming_box",
+    "study_printer"
    ]
   },
   "climate": {
@@ -504,7 +523,24 @@
    "wifi": ""
   },
   "camera": {
-   "cameras": [],
+   "cameras": [
+    {
+     "id": "hallway_camera",
+     "rooms": [
+      "hallway"
+     ]
+    },
+    {
+     "id": "landing_camera",
+     "rooms": [
+      "landing"
+     ]
+    },
+    {
+     "id": "terrace_camera",
+     "rooms": []
+    }
+   ],
    "watch": true,
    "empty": true,
    "sound": false,
@@ -517,5 +553,6 @@
   "picture": "none",
   "animals": true
  },
+ "roomModes": [],
  "backup": true
 }

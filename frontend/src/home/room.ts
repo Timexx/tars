@@ -3,13 +3,15 @@ import { LitElement, css, html, nothing } from "lit";
 import { guard } from "lit/directives/guard.js";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
-import { lampsOf, roomDevices, type HomeDevice, type HomeMoment, type HomeRoom } from "../core/home";
+import { lampsOf, modesOf, roomDevices, type HomeDevice, type HomeMoment, type HomeRoom } from "../core/home";
 import { lampNow, sceneNow, there, type Lamp } from "../core/live";
 import { icon, type IconName } from "../ui/icons";
 import { Glide, bloom, flow, haptic, motion } from "../ui/motion";
 import { style } from "../ui/style";
 import { roomCameras } from "./camera";
 import type { Ctx } from "./ctx";
+import { extrasAt } from "./extras";
+import { modeOn, modeTile } from "./room-mode";
 import { deviceSub } from "./device";
 import "./dock";
 import { drag, stepOf } from "./drag";
@@ -41,7 +43,7 @@ export class TarsRoom extends LitElement {
     const here = new Set(lampsOf(this.ctx.home, this.room.id).map((d) => d.id));
     if (changed.has("ctx") && this._marked.some((id) => !here.has(id))) this._marked = this._marked.filter((id) => here.has(id));
     // a chip that gets its second line grows, and the others glide out of its way
-    this.glide.expect([...this.moments.map((m) => `${m.id}${m.until ? " running" : ""}`), ...this.room.scenes.map((s) => s.id), this._all ? "all" : ""]);
+    this.glide.expect([...modesOf(this.ctx.home, this.room.id).map((m) => `mode:${m.id}`), ...this.moments.map((m) => `${m.id}${m.until ? " running" : ""}`), ...this.room.scenes.map((s) => s.id), this._all ? "all" : ""]);
   }
   private pressed?: HTMLElement;
   updated(changed: Map<string, unknown>) {
@@ -99,23 +101,25 @@ export class TarsRoom extends LitElement {
   }
   private automatic() {
     const { t, ask, told, lang } = this.ctx, r = this.room;
-    if (!r.automatic && !r.hold) return nothing;
+    // a mode of the room is in charge, and says so itself
+    if ((!r.automatic && !r.hold && r.kept === undefined) || modesOf(this.ctx.home, r.id).some(modeOn)) return nothing;
+    const held = !!r.hold || r.kept !== undefined;
     const set = (service: "hold" | "release") => ask({ type: "call_service", domain: "tars", service, service_data: { room: r.id } }).then(() => told(t(service === "hold" ? "room.auto.pause.done" : "room.auto.resume.done", r.name)), () => told(t("home.failed")));
-    return html`<div class="r auto"><span class="disc">${icon(r.hold ? "hand" : "clock")}</span><span class="t"><b>${t(r.hold ? "room.auto.paused" : "room.auto")}</b><small class="num">${r.hold ? t("room.auto.until", hm(r.hold, lang)) : t("room.auto.sub")}</small></span>
-      <button class="btn small" @click=${() => void set(r.hold ? "release" : "hold")}>${t(r.hold ? "room.auto.resume" : "room.auto.pause")}</button></div>`;
+    return html`<div class="r auto"><span class="disc">${icon(held ? "hand" : "clock")}</span><span class="t"><b>${t(held ? "room.auto.paused" : "room.auto")}</b><small class="num">${r.kept !== undefined ? (r.kept ? t("room.auto.while", r.kept) : t("room.auto.other")) : r.hold ? t("room.auto.until", hm(r.hold, lang)) : t("room.auto.sub")}</small></span>
+      <button class="btn small" @click=${() => void set(held ? "release" : "hold")}>${t(held ? "room.auto.resume" : "room.auto.pause")}</button></div>`;
   }
   render() {
     const { t, home, states } = this.ctx, r = this.room, lamps = this.lamps, live = lamps.filter((l) => l.now.reach), on = live.filter((l) => l.now.on), dims = on.filter((l) => l.now.dims);
     const dock = live.some((l) => l.now.dims || l.now.colored || l.now.whites), mean = dims.reduce((a, l) => a + l.now.level, 0) / (dims.length || 1), others = roomDevices(home, r.id).filter((d) => !d.light && d.kind !== "cover" && d.kind !== "button" && (d.kind as string) !== "camera"), covers = roomDevices(home, r.id).filter((d) => d.kind === "cover");
     const groups = r.groups.map((g) => ({ name: g.name, lamps: lamps.filter((l) => g.devices.includes(l.d.id)) })).filter((g) => g.lamps.length), seen = new Set<string>(), parts = groups.map((g) => ({ ...g, lamps: g.lamps.filter((l) => !seen.has(l.d.id) && seen.add(l.d.id)) })).filter((g) => g.lamps.length), rest = lamps.filter((l) => !seen.has(l.d.id));
     const block = (name: string | undefined, list: typeof lamps) => { const ids = list.filter((l) => l.now.reach).map((l) => l.d.id), all = ids.length > 0 && ids.every((id) => this._marked.includes(id)); return html`<div class="part">${name ? dock ? html`<button class="gn" aria-pressed=${all} aria-label=${t("lamp.markall", name)} @click=${() => this.mark(ids)}>${name}<span class="tick">${all ? icon("check", 15) : nothing}</span></button>` : html`<h3 class="gn">${name}</h3>` : nothing}<div class="lamps">${list.map((l) => this.tile(l.d, l.now, mean, dock))}</div></div>`; };
-    const wakes = home.wake?.room === r.id ? wakeRow(this.ctx, true) : nothing;
-    return html`<div class="wrap cascade ${this._marked.length ? "marking" : ""}">${home.wake?.now ? wakes : nothing}${this.scenes()}
+    const wakes = home.wake?.room === r.id ? wakeRow(this.ctx, true) : nothing, modes = modesOf(home, r.id);
+    return html`<div class="wrap cascade ${this._marked.length ? "marking" : ""}">${home.wake?.now ? wakes : nothing}${modes.length ? html`<section class="grid">${repeat(modes, (m) => m.id, (m) => modeTile(this.ctx, m))}</section>` : nothing}${extrasAt(this.ctx, "room", true, r.id)}${this.scenes()}
       ${lamps.length ? html`<section><div class="top2"><h2 class="lab">${t("room.lamps")}</h2><span class="lab num">${t("room.lamps.sub", on.length, lamps.length)}</span></div><div class="parts ${parts.length + (rest.length ? 1 : 0) > 1 ? "two" : ""}">${parts.map((g) => block(g.name, g.lamps))}${rest.length ? block(parts.length ? t("room.others") : undefined, rest) : nothing}</div></section>` : nothing}
       ${roomCameras(this.ctx, r)}
       ${covers.length ? html`<section><h2 class="lab">${t("room.covers")}</h2><div class="grid">${covers.map((d) => html`<tars-cover .ctx=${this.ctx} .device=${d.id}></tars-cover>`)}</div></section>` : nothing}
       ${others.length ? html`<section><h2 class="lab">${t("room.also")}</h2><div class="grid">${others.map((d) => { const e = states[d.entities.main]; return html`<button class="r ${d.kind !== "contact" && there(e) && ["on", "playing", "cooling", "heating", "cool", "heat", "cleaning"].includes(e.state) && ["plug", "media", "climate", "vacuum"].includes(d.kind) ? "on" : ""}" @click=${() => this.ctx.show(d.id)}><span class="disc">${icon(d.kind as IconName)}</span><span class="t"><b>${d.name}</b><small>${there(e) || d.kind === "button" ? deviceSub(this.ctx, d.id, false) : t("room.gone")}</small></span>${icon("chevron", 18)}</button>`; })}</div></section>` : nothing}
-      ${home.wake?.now ? nothing : wakes}${this.automatic()}</div>
+      ${extrasAt(this.ctx, "room", false, r.id)}${home.wake?.now ? nothing : wakes}${this.automatic()}</div>
       ${dock ? html`<div class="foot"><tars-dock .ctx=${this.ctx} .room=${r} .marked=${this._marked} @done=${() => (this._marked = [])}></tars-dock></div>` : nothing}`;
   }
   static styles = [style, grid, tiles, motion, wakeStyle, css`

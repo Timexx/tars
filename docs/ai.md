@@ -53,6 +53,7 @@ One JSON object, made to be written by an AI and read by a person. Names instead
   because `on` switches the feature itself. A list replaces the present one, but keeps what the AI could not see, such as a hidden lamp. Its order says nothing.
   `choreo` and `guests` can only be switched on or off, as a wish: the person sets them up. `simulation`, `guard` and `wake` may
   be proposed like any other.
+- `lamps` says for each socket whether a lamp is in it. One of Hue counts as a lamp until somebody says `false`, any other as none until somebody says `true`.
 - The ids of Home Assistant are 32 characters long. An AI gets, and may use, only as much of the beginning as it takes to tell the devices apart, at least 4.
 - Unknown fields, unknown devices and names that fit twice are **problems**, never guesses. All problems are told at once, each with where it is and what would be right, in
   English, so that the AI can correct itself: `rooms[2].devices[0]: there is no device "abc"`. What only follows from another problem is

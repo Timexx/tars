@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any
 
 import probatio as vol
@@ -11,16 +12,19 @@ from homeassistant.components.light import LightEntityFeature
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from . import proposal, report
 from .ai import NothingWaiting
 from .backup import async_backup
 from .const import DOMAIN, PHASES
 from .features.choreo import Choreo
+from .features.modes import RoomModes
 from .inventory import async_inventory
+from .layers.sun import sunrise, sunset
 from .names import name
 from .runtime import Tars
-from .settings import LONGEST, MOMENT
+from .settings import LONGEST, MOMENT, ROOM_MODE
 from .store import ConflictError
 
 _LOGGER = logging.getLogger(__name__)
@@ -55,6 +59,17 @@ def _saved(tars: Tars) -> dict[str, Any]:
     }
 
 
+@callback
+def _sun(hass: HomeAssistant) -> dict[str, int | None]:
+    """When it rises and sets today, in minutes of the day, so that the settings can say what that means for the light."""
+    today = dt_util.now().date()
+
+    def minute(moment: datetime | None) -> int | None:
+        return None if moment is None else (local := dt_util.as_local(moment)).hour * 60 + local.minute
+
+    return {"rise": minute(sunrise(hass, today)), "set": minute(sunset(hass, today))}
+
+
 @websocket_api.websocket_command({vol.Required("type"): "tars/get"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -63,7 +78,7 @@ async def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     tars = _tars(hass)
     others = await tars.others.async_look(async_inventory(hass))
     # looking took a while: the devices have to be those the proposal speaks of
-    connection.send_result(msg["id"], {"inventory": async_inventory(hass) | others, **_saved(tars)})
+    connection.send_result(msg["id"], {"inventory": async_inventory(hass) | others | {"sun": _sun(hass)}, **_saved(tars)})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "tars/subscribe"})
@@ -392,6 +407,38 @@ def ws_moment_look(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     connection.send_result(msg["id"], _choreo(hass).look(msg["lamps"]))
 
 
+def _modes(hass: HomeAssistant) -> RoomModes:
+    modes = _tars(hass).features["modes"]
+    assert isinstance(modes, RoomModes)
+    return modes
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/mode/try", vol.Required("mode"): dict})
+@websocket_api.require_admin
+@callback
+def ws_mode_try(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The light of a room mode as it is in the settings right now, saved or not. The mode itself stays off."""
+    try:
+        mode = ROOM_MODE(msg["mode"])
+    except vol.Invalid as error:
+        _LOGGER.warning("Room mode refused at %s", "/".join(str(part) for part in error.path[:2]) or "the top")
+        connection.send_error(msg["id"], INVALID, "The room mode does not fit together")
+        return
+    if _modes(hass).try_out(mode, connection.context(msg)):
+        connection.send_result(msg["id"])
+    else:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "There is no lamp to switch right now")
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/mode/back"})
+@websocket_api.require_admin
+@callback
+def ws_mode_back(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """The lamps as they were before the first try."""
+    _modes(hass).back(connection.context(msg))
+    connection.send_result(msg["id"])
+
+
 @callback
 @websocket_api.websocket_command({vol.Required("type"): "tars/report"})
 @websocket_api.require_admin
@@ -405,7 +452,7 @@ def async_register(hass: HomeAssistant) -> None:
     for command in (
         ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_start_page, ws_replace, ws_blink,
         ws_test_message, ws_report,
-        ws_moment_try, ws_moment_back, ws_moment_look,
+        ws_moment_try, ws_moment_back, ws_moment_look, ws_mode_try, ws_mode_back,
         ws_ai, ws_ai_open, ws_ai_close, ws_proposal_paste, ws_proposal_accept, ws_proposal_decline,
     ):  # fmt: skip
         websocket_api.async_register_command(hass, command)

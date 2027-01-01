@@ -1,0 +1,16 @@
+# What this is and what it needs. Everything about it: https://github.com/Timexx/tars/blob/main/docs/extras.md
+api: 1
+name: { en: My extra, de: Mein Extra }
+about: { en: Shows one value from the home, de: Zeigt einen Wert aus dem Zuhause }
+icon: mdi:flower-outline
+by: Me
+version: 1.0.0
+
+# TARS makes the page with the settings out of this
+settings:
+  sensor: { type: entity, domain: sensor, name: { en: Sensor, de: Sensor } }
+
+# where it can be
+places:
+  overview: { size: card }
+  dialog: {}

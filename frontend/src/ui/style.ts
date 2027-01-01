@@ -3,8 +3,8 @@ import { css, unsafeCSS } from "lit";
 /** Windows in which the editor for light moments is a workbench: everything in sight, and only the list of lamps scrolls. */
 export const WORK = unsafeCSS("(min-width: 900px) and (min-height: 560px)");
 
-/** Look of TARS: warm, dark, calm. One large statement, few words, one main button. */
-export const style = css`
+/** Colours, and how plain elements look without a class. All that an extra shares with TARS, see extras/kit.ts. */
+export const base = css`
   :host {
     --bg: #1b1a18; --bg2: #211f1d; --card: #302e2a; --row: #3a3834; --row-hi: #45423c; --disc: #47443f; --sheet: #262522;
     --text: #f2efe9; --dim: rgba(242, 239, 233, .76); --faint: rgba(242, 239, 233, .2); --line: rgba(255, 255, 255, .11);
@@ -23,6 +23,10 @@ export const style = css`
   :focus { outline: none; }
   :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   main:focus-visible, [role="dialog"]:focus-visible { outline: none; } /* they only receive the focus so that screen readers start there */
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+`;
+/** Everything with a name. */
+export const looks = css`
   .h { font-size: clamp(34px, 5.2vw, 46px); font-weight: 420; letter-spacing: -.045em; line-height: 1.04; text-wrap: balance; overflow-wrap: break-word; }
   .lead { font-size: 16px; line-height: 1.45; color: var(--dim); text-wrap: pretty; max-width: 34em; }
   .note { font-size: 13.5px; line-height: 1.45; color: var(--dim); text-wrap: pretty; }
@@ -79,8 +83,9 @@ export const style = css`
   .seg button, .tabs button { --reach: min(0px, calc((100% - 44px) / 2)) 0; }
   @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
   @media (hover: hover) and (pointer: fine) { .chip:not([aria-pressed="true"]):not([aria-checked="true"]):hover, .btn:not(.pri):not(.line):not(:disabled):hover, button.r:hover, .round:not(:disabled):hover { background: var(--row-hi); } }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 `;
+/** Look of TARS: warm, dark, calm. One large statement, few words, one main button. */
+export const style = css`${base}${looks}`;
 
 /** For the phone of a guest, who sees TARS for the first time: everything a little larger. Goes after `style`. */
 export const roomy = css`

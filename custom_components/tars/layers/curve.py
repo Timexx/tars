@@ -13,6 +13,9 @@ from typing import NamedTuple
 from ..const import PHASES
 
 GLIDE = {"early": 15, "active": 10, "day": 45, "evening": 60, "winddown": 30, "night": 15}
+# minutes before sunset in which the light of the day turns into that of the evening, and the phases in which it does
+DUSK = 60
+BEFORE_WINDDOWN = PHASES[: PHASES.index("winddown")]
 
 
 class Glow(NamedTuple):
@@ -40,8 +43,12 @@ def light_at(
     curve: Mapping[str, Mapping[str, int]],
     minute: float,
     mode: str = "normal",
+    sunset: float | None = None,
 ) -> Glow | None:
-    """The light at a minute of the day (03:00 to 03:00, so 180 to 1619). None while everybody is away."""
+    """The light at a minute of the day (03:00 to 03:00, so 180 to 1619). None while everybody is away.
+
+    `sunset`: the minute by which the light is that of the evening, also if the evening begins later.
+    """
     if mode == "away":
         return None
     used = [phase for phase in PHASES if phase not in skip]
@@ -56,8 +63,11 @@ def light_at(
     origin, target = _goal(curve, used[index - 1], mode), _goal(curve, phase, mode)
     glide = min(45, length) if phase == "waking" else min(GLIDE[phase], length / 2)
     k = min(1.0, (minute - start) / glide) if glide > 0 else 1.0
+    level = origin.level + (target.level - origin.level) * k
     mired = 1e6 / origin.kelvin + (1e6 / target.kelvin - 1e6 / origin.kelvin) * k
-    return Glow(
-        math.floor(origin.level + (target.level - origin.level) * k + 0.5),
-        math.floor(1e5 / mired + 0.5) * 10,
-    )
+    if sunset is not None and not before and phase in BEFORE_WINDDOWN:
+        # never brighter or whiter than the evening, and never the other way round
+        dark, cosy = min(1.0, max(0.0, (minute - sunset + DUSK) / DUSK)), _goal(curve, "evening", mode)
+        level += (min(level, cosy.level) - level) * dark
+        mired += (max(mired, 1e6 / cosy.kelvin) - mired) * dark
+    return Glow(math.floor(level + 0.5), math.floor(1e5 / mired + 0.5) * 10)

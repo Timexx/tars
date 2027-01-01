@@ -15,7 +15,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.tars.layers import messages as module
-from custom_components.tars.layers.messages import MessagesLayer, is_quiet, payload
+from custom_components.tars.layers.messages import Button, MessagesLayer, is_quiet, payload
 from custom_components.tars.phones import Phone
 from custom_components.tars.store import Memory, SettingsStore
 
@@ -437,7 +437,7 @@ async def test_log_holds_no_content(home: Home, caplog: pytest.LogCaptureFixture
 # ------------------------------------------------------------------ buttons
 
 
-BUTTONS = [("TARS_OFF_7", "Switch off"), ("TARS_GOOD_7", "All good")]
+BUTTONS = [Button("TARS_OFF_7", "Switch off"), Button("TARS_GOOD_7", "All good")]
 
 
 def test_buttons_on_each_kind_of_phone() -> None:

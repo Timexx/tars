@@ -7,6 +7,7 @@ import { motion } from "../ui/motion";
 import { style } from "../ui/style";
 import { camerasSection, sectionStyle } from "./camera";
 import type { Ctx } from "./ctx";
+import { extrasAt } from "./extras";
 import { gone, powerOf, stateWords, switchPlug, watts, when } from "./device";
 import { grid, percent } from "./parts";
 
@@ -64,11 +65,16 @@ export class TarsTech extends LitElement {
     return this.section(t("tech.battery"), shown.map(({ d, left }) => this.row(d, "battery", left <= LOW ? "amber" : "", "", html`<span class="left num">${percent(Math.round(left))}</span>`)),
       all.length > shown.length ? html`<button class="chip more" @click=${() => (this._batteries = true)}>${t("tech.all")}</button>` : nothing);
   }
+  /** What extras have noticed. */
+  private warnings() {
+    const warn = this.ctx.extras?.data.warn ?? [];
+    return warn.length ? html`<section><div class="grid">${warn.map((w) => html`<div class="r"><span class="disc amber">${icon("alert")}</span><span class="t"><b>${w.text}</b><small>${w.extra}</small></span></div>`)}</div></section>` : nothing;
+  }
   render() {
     const { home, t, settings } = this.ctx;
-    return html`<div class="wrap cascade">${camerasSection(this.ctx)}
-      ${home.devices.length ? html`${this.needs()}${this.openings()}${this.others()}${this.batteries()}` : html`<div class="none"><h2>${t("tech.empty.title")}</h2><p class="note">${t("tech.empty.lead")}</p></div>`}
-      ${settings ? html`<div class="grid"><button class="r settings" @click=${() => settings()}><span class="disc">${icon("cog")}</span><span class="t"><b>${t("settings.title")}</b><small>${t("settings.sub")}</small></span><span class="go">${icon("chevron", 18)}</span></button></div>` : nothing}</div>`;
+    return html`<div class="wrap cascade">${extrasAt(this.ctx, "tech", true)}${camerasSection(this.ctx)}
+      ${home.devices.length ? html`${this.warnings()}${this.needs()}${this.openings()}${this.others()}${this.batteries()}` : html`<div class="none"><h2>${t("tech.empty.title")}</h2><p class="note">${t("tech.empty.lead")}</p></div>`}
+      ${extrasAt(this.ctx, "tech", false)}${settings ? html`<div class="grid"><button class="r settings" @click=${() => settings()}><span class="disc">${icon("cog")}</span><span class="t"><b>${t("settings.title")}</b><small>${t("settings.sub")}</small></span><span class="go">${icon("chevron", 18)}</span></button></div>` : nothing}</div>`;
   }
   static styles = [style, grid, motion, sectionStyle, css`
     :host { display: block; } .wrap { display: grid; gap: 26px; } .wrap .lab { margin-bottom: 12px; } .camhead { margin-bottom: 8px; } .wrap .camhead .lab { margin: 0; } section > .hint { margin-bottom: 10px; } .none h2 { font-size: 20px; font-weight: 450; margin-bottom: 6px; }

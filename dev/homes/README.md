@@ -18,7 +18,7 @@ screenshots in the README. Nobody lives here: every name, time and ID is made up
 |---|---|
 | `light` | one light, `can` lists `dim`, `temp`, `color`, `gradient` (each includes the ones before it) |
 | `plug` | one switch, with `power: true` also a power sensor in watts |
-| `cover` | one cover with position |
+| `cover` | one cover with position, with `odd: true` one that reports its goal as soon as it sets off, and a lock for its switch at the wall |
 | `motion` | motion, illuminance and battery |
 | `presence` | occupancy and illuminance |
 | `contact` | door or window contact and battery |

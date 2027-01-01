@@ -37,7 +37,24 @@ describe("the light through the day", () => {
       }
     }
   });
+  it("is cosy by sunset, and glides there in the hour before", () => {
+    const dark = (minute: number, mode: Mode = "normal", p = plan) => { const g = lightAt(p, [], CURVE, minute, mode, 990); return g && [g.level, g.kelvin]; };
+    expect([929, 930, 990, 1080, 1110, 1289].map((m) => dark(m))).toEqual([[100, 3500], [100, 3500], [70, 2700], [70, 2700], [70, 2700], [70, 2700]]);
+    expect(dark(960)).toEqual([85, 3050]); // half way, as in the evening
+    expect([345, 420, 1320, 1395, 185].map((m) => dark(m))).toEqual([345, 420, 1320, 1395, 185].map((m) => at(m))); // the rest of the day stays as it is
+    expect(dark(990, "away")).toBeUndefined();
+  });
+  it("never gets brighter or whiter by it, whatever the plan", () => {
+    for (const sunset of [200, 560, 960, 1090, 1290, 1500]) {
+      let last = lightAt(plan, [], CURVE, 180, "normal", sunset)!;
+      for (let m = 180; m < 1620; m++) {
+        const g = lightAt(plan, [], CURVE, m, "normal", sunset)!, usual = lightAt(plan, [], CURVE, m)!;
+        expect(g.level <= usual.level && g.kelvin <= usual.kelvin && Math.abs(g.level - last.level) <= 11).toBe(true);
+        last = g;
+      }
+    }
+  });
   it("is what tests/shared/curve.json says", () => {
-    for (const c of shared.cases) expect(lightAt(c.plan as DayPlan, c.skip as Phase[], shared.curve, c.minute, c.mode as Mode) ?? null).toEqual(c.light);
+    for (const c of shared.cases) expect(lightAt(c.plan as DayPlan, c.skip as Phase[], shared.curve, c.minute, c.mode as Mode, (c as { sunset?: number }).sunset) ?? null).toEqual(c.light);
   });
 });

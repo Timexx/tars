@@ -181,6 +181,20 @@ async def test_a_socket_without_a_lamp_and_other_things_are_never_switched(hass:
     assert home.house.calls == []
 
 
+async def test_what_somebody_says_about_a_socket_of_hue_counts(hass: HomeAssistant, home: Home) -> None:
+    """Hue shows it as a light, so it is one. Unless the person says that there is no lamp in it."""
+    home.settings["devices"][home.spot] = {"room": "living_room", "lamp": False}
+    home.settings["options"]["timer"]["devices"] = [home.sofa, home.spot]
+    await home.save()
+    assert await home.switch([home.sofa, home.spot], urgent=True) == [home.sofa]
+    home.house.calls.clear()
+    # and the timer the other way round
+    hass.states.async_set(entity(hass, home.spot), "on")
+    assert not await home.layer.async_end(home.sofa, "timer")
+    assert await home.layer.async_end(home.spot, "timer")
+    assert [(c[0], c[1], c[2], c[3]) for c in home.house.calls] == [("light", "turn_off", [entity(hass, home.spot)], {})]
+
+
 async def test_lamps_that_are_gone(hass: HomeAssistant, home: Home) -> None:
     hass.states.async_set(entity(hass, home.sofa), "unavailable")
     hass.states.async_remove(entity(hass, home.spot))

@@ -7,11 +7,14 @@ import { SELF } from "./texts-self";
 import { CAMERA } from "./texts-camera";
 import { CAMERA_SETUP } from "./texts-camera-setup";
 import { LOOK } from "./texts-look";
+import { MODES } from "./texts-modes";
+import { EXTRAS } from "./texts-extras";
+import { TODAY } from "./texts-today";
 
 // Every text of the interface, [English, German]. The pair makes a missing translation a type error.
 // {0}, {1} are filled in by t(). German speaks to one person as "du" and to the household as "ihr".
 const T = {
-  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS, ...GUESTS, ...CAMERA, ...CAMERA_SETUP, ...LOOK,
+  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS, ...GUESTS, ...CAMERA, ...CAMERA_SETUP, ...LOOK, ...MODES, ...EXTRAS, ...TODAY,
   // frame
   "chapter.start": ["Start", "Start"],
   "chapter.home": ["Rooms and devices", "Räume und Geräte"],
@@ -360,6 +363,9 @@ const T = {
   "house.hold.hour": ["for 1 hour", "1 Stunde lang"],
   "house.hold.night": ["until night", "bis zur Nacht"],
   "house.hold.morning": ["until morning", "bis zum Morgen"],
+  "house.dusk": ["Cosy as soon as it gets dark", "Gemütlich, sobald es dunkel wird"],
+  "house.dusk.sub": ["If the sun sets before your evening, your light is like in the evening by then.", "Geht die Sonne vor eurem Abend unter, ist euer Licht dann schon wie am Abend."],
+  "house.dusk.today": ["Today at {0}.", "Heute um {0}."],
   "house.power": ["When a lamp has power again", "Wenn eine Lampe wieder Strom hat"],
   "house.power.usual": ["as usual", "wie gewohnt"],
   "house.power.stay": ["stays on", "bleibt an"],
@@ -423,6 +429,9 @@ const T = {
   // features
   "features.title": ["What should TARS be able to do?", "Was soll TARS können?"],
   "features.lead": ["Switch on what you like. Everything can be changed later.", "Schalte an, was du magst. Alles lässt sich später ändern."],
+  "features.lead.open": ["Tap a card to set it up. The switch turns it on or off.", "Tippe auf eine Karte, um sie einzustellen. Der Schalter macht an und aus."],
+  "features.on": ["Switched on", "Eingeschaltet"],
+  "features.off": ["Switched off", "Ausgeschaltet"],
   "features.always": ["Always included: light and rooms, your day, messages and a look at the technology.", "Immer dabei: Licht und Räume, euer Tag, Meldungen und ein Blick auf die Technik."],
   "feature.motion": ["Light on motion", "Licht bei Bewegung"],
   "feature.motion.sub": ["On when somebody comes, off by itself.", "An, wenn jemand kommt. Aus von allein."],
@@ -455,7 +464,8 @@ const T = {
   // questions
   "ask.motion.title": ["Where should light come on by itself?", "Wo soll Licht von allein angehen?"],
   "ask.motion.lead": ["TARS found a sensor in these rooms.", "In diesen Räumen hat TARS einen Melder gefunden."],
-  "ask.motion.time": ["Off when nobody has moved for", "Aus, wenn sich niemand mehr bewegt, nach"],
+  "ask.motion.time": ["When does it go off again?", "Wann geht es wieder aus?"],
+  "ask.motion.time.sub": ["When nobody has moved for this long.", "Wenn sich so lange niemand mehr bewegt."],
   "ask.all": ["All", "Alle"],
   "ask.none": ["None", "Keine"],
   "ask.minutes": ["{0} min", "{0} Min."],
@@ -466,17 +476,27 @@ const T = {
   "ask.evening.lead": ["String lights, the lamp in the window, whatever makes it cosy.", "Die Lichterkette, die Lampe am Fenster, alles, was es gemütlich macht."],
   "ask.evening.when": ["When do they come on?", "Wann gehen sie an?"],
   "ask.evening.dark": ["When it gets dark", "Wenn es dunkel wird"],
-  "ask.evening.evening": ["At {0}, your evening", "Um {0}, zu eurem Abend"],
-  "ask.evening.on": ["On in the evening", "Abends an"],
+  "ask.evening.at": ["At {0}", "Um {0}"],
+  "ask.evening.dark.sub": ["A little earlier or later every day.", "Jeden Tag ein wenig früher oder später."],
+  "ask.evening.evening.sub": ["When your evening begins.", "Da beginnt euer Abend."],
   "ask.evening.off": ["Off at {0}", "Um {0} aus"],
   "ask.evening.off.sub": ["When your night begins. What you switched on by hand stays until then.", "Wenn eure Nacht beginnt. Was ihr von Hand anmacht, bleibt bis dahin."],
   "ask.evening.off.none": ["You left out the night. They go off in the early morning.", "Die Nacht habt ihr weggelassen. Sie gehen am frühen Morgen aus."],
+  "ask.evening.off.own": ["When your night begins. The lamps of your evening go off at their own time.", "Wenn eure Nacht beginnt. Die Lampen eures Abends gehen zu ihrer eigenen Zeit aus."],
+  "ask.evening.end": ["When do they go off?", "Wann gehen sie aus?"],
+  "ask.evening.end.night.sub": ["When your night begins.", "Da beginnt eure Nacht."],
+  "ask.evening.end.own.sub": ["Before a day off it may be later.", "Vor einem freien Tag darf es später sein."],
+  "ask.evening.end.own": ["Own time", "Eigene Zeit"],
+  "ask.evening.end.own.short": ["End", "Ende"],
+  "ask.evening.end.work": ["Before a workday", "Vor einem Arbeitstag"],
+  "ask.evening.end.free": ["Before a day off", "Vor einem freien Tag"],
   "ask.evening.part": ["{0}, {1} of {2}", "{0}, {1} von {2}"],
   "ask.follow.title": ["Which lamps should go with the day?", "Welche Lampen sollen mit dem Tag gehen?"],
   "ask.follow.lead": ["No matter who switches them on. If you choose brightness or colour yourself, it stays that way.", "Egal, wer sie anmacht. Wählst du Helligkeit oder Farbe selbst, bleibt es so."],
   "ask.wake.title": ["Where should light wake you?", "Wo soll dich Licht wecken?"],
   "ask.wake.lead": ["It starts very faintly 20 minutes earlier.", "Es beginnt 20 Minuten vorher, ganz schwach."],
   "ask.wake.at": ["When it is fully bright", "Wann es ganz hell ist"],
+  "ask.wake.at.sub": ["Until then it gets brighter bit by bit.", "Bis dahin wird es nach und nach heller."],
   "ask.wake.on": ["Light wakes you", "Licht weckt dich"],
   "ask.wake.off": ["You sleep in", "Du schläfst aus"],
   "ask.wake.lamps": ["With these lamps", "Mit diesen Lampen"],
@@ -485,6 +505,7 @@ const T = {
   "ask.climate.title": ["Where does the air matter to you?", "Wo ist dir gute Luft wichtig?"],
   "ask.climate.lead": ["Good for instruments, plants and books, and against mould.", "Gut für Instrumente, Pflanzen und Bücher, und gegen Schimmel."],
   "ask.climate.band": ["Good between {0} and {1} % humidity", "Gut zwischen {0} und {1} % Feuchte"],
+  "ask.climate.band.sub": ["TARS speaks up if it stays above or below.", "TARS meldet sich, wenn es darüber oder darunter bleibt."],
   "ask.climate.from": ["From", "Von"],
   "ask.climate.to": ["to", "bis"],
   "ask.simulation.title": ["Which lamps can be seen from outside?", "Welche Lampen sieht man von draußen?"],
@@ -492,11 +513,13 @@ const T = {
   "ask.guard.title": ["Which sensors should watch?", "Welche Melder sollen aufpassen?"],
   "ask.guard.lead": ["They start when you are away and the house has gone quiet.", "Sie fangen an, wenn ihr verreist seid und es im Haus ruhig geworden ist."],
   "ask.guard.calm": ["Start after this much quiet", "Beginnen nach so viel Ruhe"],
+  "ask.guard.calm.sub": ["For this long nothing may have moved.", "So lange darf sich nichts mehr bewegt haben."],
   "ask.guard.pets": ["Do you have pets? Then only choose doors and windows.", "Habt ihr Tiere? Dann nimm nur Türen und Fenster."],
   "ask.guard.robot": ["Don't report the robot vacuum", "Saugroboter nicht melden"],
   "ask.guard.robot.sub": ["While it is driving, motion on its floor doesn't count. Doors and windows always do.", "Solange er fährt, zählt Bewegung auf seiner Etage nicht. Türen und Fenster zählen immer."],
   "ask.guests.title": ["Where do your guests sleep?", "Wo schlafen eure Gäste?"],
   "ask.guests.lead": ["They scan a code and control this room, for as long as they stay.", "Sie scannen einen Code und steuern dieses Zimmer, solange sie bei euch sind."],
+  "ask.guests.shared.sub": ["For example in the bathroom and in the hallway.", "Zum Beispiel im Bad und im Flur."],
   "ask.guests.shared": ["They may also switch the light here", "Auch hier dürfen sie das Licht schalten"],
   "ask.guests.door": ["Can your guests close the door?", "Können eure Gäste die Tür zumachen?"],
   "ask.guests.door.yes": ["Yes", "Ja"],
@@ -507,6 +530,7 @@ const T = {
   "ask.guests.wifi.sub": ["Optional. The password belongs in Home Assistant, never here.", "Freiwillig. Das Passwort gehört in Home Assistant, nie hierher."],
   "ask.guests.wifi.open": ["Enter the password", "Passwort eintragen"],
   "ask.guests.check": ["What your network can do", "Was euer Netz schon kann"],
+  "ask.guests.check.sub": ["So that guest access is safe.", "Damit der Gästezugang sicher ist."],
   "ask.guests.https": ["Reachable from outside, encrypted", "Von außen erreichbar, verschlüsselt"],
   "ask.guests.proxy": ["Your home can tell visitors apart", "Euer Zuhause kann Besucher unterscheiden"],
   "ask.guests.wait": ["Until then nobody can use the guest access.", "Bis dahin kann niemand den Gästezugang benutzen."],

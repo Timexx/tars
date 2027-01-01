@@ -22,6 +22,7 @@ import probatio as vol
 
 from .const import DAY_END, DAY_START, MODES, PHASES
 from .guests.access import BLANK
+from .layers.automatic import counts_as_lamp
 from .settings import MAX_ITEMS, MAX_ROOMS, Settings, check
 
 VERSION: Final = 1
@@ -332,9 +333,9 @@ def _visible(
         return "is hidden"
     if placed.get("room") not in (_room_ids(settings) if rooms is None else rooms):
         return NO_ROOM
-    kind, lamp = devices[device]["kind"], bool(placed.get("lamp"))
+    kind, lamp = devices[device]["kind"], counts_as_lamp(devices[device]["entities"]["main"], placed)
     fits = {
-        "lamps": kind == "light" or (kind == "plug" and lamp),
+        "lamps": kind in ("light", "plug") and lamp,
         "timer": kind in ("plug", "media") and not lamp,
         "sensors": kind in ("motion", "presence", "contact"),
     }[what]
@@ -1007,9 +1008,10 @@ def present(settings: Settings, inventory: dict[str, Any]) -> dict[str, Any]:
         "rooms": [_present_room(settings, room, placed) for room in settings["rooms"]],
         "names": {device: values["name"] for device, values in placed.items() if "name" in values},
         "lamps": {
-            device: values["lamp"]
+            device: counts_as_lamp(devices[device]["entities"]["main"], values)
             for device, values in placed.items()
-            if "lamp" in values and devices[device]["kind"] == "plug"
+            # one of Hue is a lamp as long as nobody says something else, and that has to be known
+            if devices[device]["kind"] == "plug" and ("lamp" in values or counts_as_lamp(devices[device]["entities"]["main"], {}))
         },
         "hidden": [device for device, values in placed.items() if values.get("hidden")],
         "day": {
@@ -1060,7 +1062,7 @@ def words(before: Settings, after: Settings, inventory: dict[str, Any], proposal
     """For the AI: a few short phrases. Only about what it may see."""
     found = [
         *_room_words(before, after),
-        *_device_words(before, after, _seen_names(after, inventory)),
+        *_device_words(before, after, _seen_names(after, inventory), inventory),
         *_day_words(before, after),
         *_feature_words(before, after, proposal.get("features", {}), _seen_names(after, inventory)),
     ]
@@ -1092,8 +1094,11 @@ def _room_words(before: Settings, after: Settings) -> list[str]:
     return found
 
 
-def _device_words(before: Settings, after: Settings, names: dict[str, str]) -> list[str]:
+def _device_words(
+    before: Settings, after: Settings, names: dict[str, str], inventory: dict[str, Any]
+) -> list[str]:
     """Which ones, so that a wrong id is noticed."""
+    entities = {device["id"]: device["entities"]["main"] for device in inventory["devices"]}
     rooms = {room["id"]: room["name"] for room in after["rooms"]}
     changes: dict[str, list[str]] = {}
     for device, name in names.items():
@@ -1104,9 +1109,10 @@ def _device_words(before: Settings, after: Settings, names: dict[str, str]) -> l
             ).append(name)
         if old.get("name") != new.get("name"):
             changes.setdefault("devices with another name", []).append(name)
-        if bool(old.get("lamp")) != bool(new.get("lamp")):
+        was, now = (counts_as_lamp(entities.get(device, ""), placed) for placed in (old, new))
+        if was != now:
             changes.setdefault(
-                "sockets that count as a lamp" if new.get("lamp") else "sockets that count as no lamp", []
+                "sockets that count as a lamp" if now else "sockets that count as no lamp", []
             ).append(name)
         if bool(old.get("hidden")) != bool(new.get("hidden")):
             changes.setdefault("hidden from now on" if new.get("hidden") else "shown again", []).append(name)

@@ -19,6 +19,7 @@ export const seen = (level: number) => Math.pow(Math.max(0, level) / 100, 0.45);
 const INK = "#120e0c";
 /** What stands in the room, as a dark shape in front of the light. */
 const things = (room: string) => /sofa|television/.test(room) ? svg`<path d="M92 98q0-9 9-9h118q9 0 9 9v11h8q8 0 8 8v17H76v-17q0-8 8-8h8z"/><path d="M262 134V96m0 0q-13-4-14-17 13 1 14 17zm0-6q13-3 14-15-12 1-14 15z" stroke=${INK} stroke-width="2"/>`
+  : /shower|bath/.test(room) ? svg`<path d="M70 94h180q4 0 4 4t-4 4h-3q-3 26-22 26H95q-19 0-22-26h-3q-4 0-4-4t4-4z"/><path d="M92 127h8l-3 7h-5zM220 127h8v7h-5z"/><path d="M236 94V72q0-8 8-8t8 8v3" fill="none" stroke=${INK} stroke-width="3.4" stroke-linecap="round"/>`
   : /bed/.test(room) ? svg`<path d="M84 74q0-6 6-6h140q6 0 6 6v32H84z"/><path d="M78 108q0-7 7-7h150q7 0 7 7v26H78z"/>`
   : /pot|counter|stove/.test(room) ? svg`<path d="M60 98h200v36H60z"/><path d="M52 92h216v7H52zM140 84h28v8h-28zM168 85h12v2h-12z"/>`
   : /silverware|desk/.test(room) ? svg`<path d="M96 96h128v7H96zM104 103h6v31h-6zM210 103h6v31h-6z"/><path d="M80 82h5v52h-5zM85 106h16v4H85zM235 82h5v52h-5zM219 106h16v4h-16z"/>`

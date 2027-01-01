@@ -5,7 +5,7 @@ import type { Place } from "./store";
 export const ASKS = ["motion", "evening", "follow", "wake", "timer", "climate", "simulation", "guard", "choreo", "guests", "camera"] as const satisfies readonly Feature[];
 export type Ask = (typeof ASKS)[number];
 export type PageId =
-  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "moments" | "cameras" | "others" | "overview" | "picture" | "front" | "help" | "done";
+  | "language" | "why" | "way" | "ai" | "rooms" | "devices" | "hue" | "house" | "messages" | "features" | `ask:${Ask}` | "moments" | "modes" | "extras" | "cameras" | "others" | "overview" | "picture" | "front" | "help" | "done";
 
 export const CHAPTERS = ["start", "home", "rules", "features", "finish"] as const;
 export type Chapter = (typeof CHAPTERS)[number];
@@ -14,7 +14,7 @@ export function chapter(page: PageId): Chapter {
   if (page === "language" || page === "why" || page === "way" || page === "ai") return "start";
   if (page === "rooms" || page === "devices" || page === "hue") return "home";
   if (page === "house" || page === "messages") return "rules";
-  if (page === "features" || page === "moments" || page === "cameras" || page.startsWith("ask:")) return "features";
+  if (page === "features" || page === "moments" || page === "modes" || page === "extras" || page === "cameras" || page.startsWith("ask:")) return "features";
   return "finish";
 }
 
@@ -42,9 +42,11 @@ export const SECTIONS: { id: string; icon: string; pages: PageId[] }[] = [
   { id: "devices", icon: "bulb", pages: ["devices"] },
   { id: "house", icon: "clock", pages: ["house"] },
   { id: "moments", icon: "moment", pages: ["moments"] },
+  { id: "modes", icon: "bath", pages: ["modes"] },
   { id: "cameras", icon: "camera", pages: ["cameras"] },
   { id: "messages", icon: "bell", pages: ["messages"] },
   { id: "features", icon: "grid", pages: ["features"] },
+  { id: "extras", icon: "addon", pages: ["extras"] },
   { id: "others", icon: "swap", pages: ["others"] },
   { id: "hue", icon: "bridge", pages: ["hue"] },
   { id: "front", icon: "dashboard", pages: ["front"] },

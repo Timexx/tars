@@ -167,6 +167,7 @@ export const CLIMATE = {
   "dev.why.timer": ["Off because its time was up", "Aus, weil die Zeit um war"],
   "dev.why.simulation": ["Switched so that your home looks lived in", "Geschaltet, damit euer Zuhause bewohnt aussieht"],
   "dev.why.evening.on": ["On because your evening begins", "An, weil euer Abend beginnt"],
+  "dev.why.morning": ["On before your day begins", "An, bevor euer Tag beginnt"],
   "dev.why.evening.off": ["Off because your night began", "Aus, weil eure Nacht begonnen hat"],
   "dev.why.away": ["Off because everybody left", "Aus, weil alle weg sind"],
   "dev.why.at": ["{0}, at {1}", "{0}, um {1}"],

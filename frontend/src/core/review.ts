@@ -1,6 +1,6 @@
 // What a proposal of an AI changes, in blocks a person can look at. Nothing may go unsaid: a change this file does not know
 // is `unseen`, and what is unseen can't be accepted.
-import { FEATURES, PHASES, forget, isLamp, type Feature, type Inventory, type Phase, type Placed, type Room, type Settings } from "./model";
+import { FEATURES, PHASES, countsAsLamp, forget, isLamp, type Feature, type Inventory, type Phase, type Placed, type Room, type Settings } from "./model";
 
 export const PARTS = ["rooms", "day", "features"] as const;
 export type Part = (typeof PARTS)[number];
@@ -32,13 +32,13 @@ export interface Review {
 }
 
 // The compiler asks for a decision here whenever the settings get something new. "fixed": no AI may touch it.
-const FIELDS: Record<keyof Settings, "shown" | "fixed"> = { version: "fixed", language: "fixed", floors: "fixed", rooms: "shown", devices: "shown", huePaired: "fixed", house: "shown", messages: "shown", features: "shown", options: "shown", others: "fixed", look: "fixed", backup: "fixed" };
-const HOUSE: Record<keyof Settings["house"], "shown" | "fixed"> = { freeDays: "shown", plan: "shown", freeOwn: "shown", curve: "fixed", skip: "shown", modes: "shown", hold: "fixed", power: "fixed" };
+const FIELDS: Record<keyof Settings, "shown" | "fixed"> = { version: "fixed", language: "fixed", floors: "fixed", rooms: "shown", devices: "shown", huePaired: "fixed", house: "shown", messages: "shown", features: "shown", options: "shown", others: "fixed", look: "fixed", roomModes: "fixed", backup: "fixed" };
+const HOUSE: Record<keyof Settings["house"], "shown" | "fixed"> = { freeDays: "shown", plan: "shown", freeOwn: "shown", curve: "fixed", skip: "shown", modes: "shown", hold: "fixed", power: "fixed", dusk: "fixed" };
 const MESSAGES: Record<keyof Settings["messages"], "shown" | "fixed"> = { people: "fixed", quiet: "shown" };
 const PLACED: Record<keyof Placed, "shown" | "fixed"> = { room: "shown", name: "shown", lamp: "shown", at: "fixed", hidden: "shown" };
 const OPTIONS: { [F in keyof Options]: Record<keyof Options[F], Kind | "fixed" | "open"> } = {
   motion: { rooms: "rooms", minutes: "minutes", without: "devices", dark: "rooms" },
-  evening: { on: "devices", off: "devices", when: "when" },
+  evening: { on: "devices", off: "devices", when: "when", level: "fixed", until: "fixed", morning: "fixed" },
   follow: { lamps: "devices" },
   wake: { room: "room", lamps: "devices" },
   timer: { devices: "devices" },
@@ -71,10 +71,12 @@ function rests({ rooms, options: { guests: g } }: Settings): string[] {
   return [...new Set(g.rooms.filter(there).flatMap((r) => g.open[r] ?? []))].filter(there);
 }
 /** Without what makes no difference to anybody: a mark that says no, and the time of a phase this home does without. */
-function bare(s: Settings) {
-  const mark = ({ lamp, hidden, ...p }: Placed) => ({ ...p, ...(lamp ? { lamp } : {}), ...(hidden ? { hidden } : {}) }), h = s.house;
+function bare(inv: Inventory, s: Settings) {
+  // what a socket is as long as nobody has said something
+  const usual = new Map(inv.devices.map((d) => [d.id, countsAsLamp(d)]));
+  const mark = (id: string, { lamp, hidden, ...p }: Placed) => ({ ...p, ...((lamp ?? usual.get(id) ?? false) === (usual.get(id) ?? false) ? {} : { lamp }), ...(hidden ? { hidden } : {}) }), h = s.house;
   const plan = (k: "work" | "free") => Object.fromEntries(PHASES.filter((p) => !h.skip[k].includes(p)).map((p) => [p, h.plan[k][p]]));
-  return { ...s, devices: Object.fromEntries(Object.entries(s.devices).map(([id, p]) => [id, mark(p)] as const).filter(([, p]) => Object.keys(p).length)), house: { ...h, plan: { work: plan("work"), free: plan("free") }, freeDays: [...h.freeDays].sort(), skip: { work: [...h.skip.work].sort(), free: [...h.skip.free].sort() } } };
+  return { ...s, devices: Object.fromEntries(Object.entries(s.devices).map(([id, p]) => [id, mark(id, p)] as const).filter(([, p]) => Object.keys(p).length)), house: { ...h, plan: { work: plan("work"), free: plan("free") }, freeDays: [...h.freeDays].sort(), skip: { work: [...h.skip.work].sort(), free: [...h.skip.free].sort() } } };
 }
 
 export function review(inv: Inventory, a: Settings, b: Settings): Review {
@@ -85,7 +87,7 @@ export function review(inv: Inventory, a: Settings, b: Settings): Review {
   const moved = ids.flatMap((id) => { const from = inRoom(a, id, old), to = inRoom(b, id, now); return from === to ? [] : [{ id, from, to }]; });
   for (const id of ids) unseen.push(...fixed(PLACED, at(a, id), at(b, id)).map((k) => `devices.${k}`));
   // it can lose its room, but whoever gives something to a device this page does not know speaks of another home than the one that is shown
-  const known = new Set(inv.devices.map((d) => d.id)), given = (x: Placed, y: Placed) => (!!y.room && y.room !== x.room) || y.name !== x.name || !!y.lamp !== !!x.lamp || !!y.hidden !== !!x.hidden;
+  const known = new Set(inv.devices.map((d) => d.id)), given = (x: Placed, y: Placed) => (!!y.room && y.room !== x.room) || y.name !== x.name || (y.lamp ?? null) !== (x.lamp ?? null) || !!y.hidden !== !!x.hidden;
   if (ids.some((id) => !known.has(id) && given(at(a, id), at(b, id)))) unseen.push("devices.unknown");
   const changed: RoomChange[] = [];
   for (const room of b.rooms) {
@@ -100,7 +102,9 @@ export function review(inv: Inventory, a: Settings, b: Settings): Review {
     if (!was || came.length || floor || other || kind) changed.push({ room, fresh: !was, was: other, ...(kind ? { kind } : {}), floor, came, stay: ids.filter((id) => inRoom(b, id, now) === room.id && !at(b, id).hidden).length - came.filter((c) => !at(b, c.id).hidden).length });
   }
   const stay = (list: Room[], other: Map<string, Room>) => list.filter((r) => other.has(r.id)).map((r) => r.id);
-  const flag = (k: "lamp" | "hidden", on: boolean) => ids.filter((id) => !!at(b, id)[k] === on && !!at(a, id)[k] !== on);
+  const flag = (k: "hidden", on: boolean) => ids.filter((id) => !!at(b, id)[k] === on && !!at(a, id)[k] !== on);
+  // a socket of Hue is a lamp as long as nobody says something else
+  const devices = new Map(inv.devices.map((d) => [d.id, d])), lampIn = (s: Settings, id: string) => { const d = devices.get(id); return d ? countsAsLamp(d, at(s, id)) : !!at(s, id).lamp; }, lit = (on: boolean) => ids.filter((id) => lampIn(b, id) === on && lampIn(a, id) !== on);
   const guests = without(reach(inv, b), reach(inv, a));
   // exactly what Home Assistant does to the options when a room goes
   const left = { ...a, options: structuredClone(a.options) }; forget(left, ...a.rooms.filter((r) => !now.has(r.id)).map((r) => r.id));
@@ -145,7 +149,7 @@ export function review(inv: Inventory, a: Settings, b: Settings): Review {
     rooms: {
       changed, gone: a.rooms.filter((r) => !now.has(r.id)), order: !same(stay(a.rooms, now), stay(b.rooms, old)),
       names: ids.filter((id) => at(a, id).name !== at(b, id).name).map((id) => ({ id, was: at(a, id).name, is: at(b, id).name })),
-      homeless: moved.filter((m) => !m.to).map(({ id, from }) => ({ id, from })), lamps: flag("lamp", true), sockets: flag("lamp", false), hidden: flag("hidden", true), shown: flag("hidden", false), guests,
+      homeless: moved.filter((m) => !m.to).map(({ id, from }) => ({ id, from })), lamps: lit(true), sockets: lit(false), hidden: flag("hidden", true), shown: flag("hidden", false), guests,
     },
     day: {
       plans: plans.filter((p) => p.times.length), modes,
@@ -155,7 +159,7 @@ export function review(inv: Inventory, a: Settings, b: Settings): Review {
     features, unseen: [],
   };
   // the last net: it is something else, and not a word about it
-  if (!unseen.length && !moves(found) && !same(bare(a), bare(b))) unseen.push("anything");
+  if (!unseen.length && !moves(found) && !same(bare(inv, a), bare(inv, b))) unseen.push("anything");
   return { ...found, unseen: [...new Set(unseen)] };
 }
 /** Whether a block has something to show. */

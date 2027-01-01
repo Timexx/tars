@@ -1,6 +1,6 @@
 // What TARS tells everybody who is signed in: rooms, devices and what is going on. No settings, no people, nothing about
 // other automations. The twin is custom_components/tars/home.py. What the devices are doing comes from `hass.states`.
-import type { Can, Kind, Lang, Level, Phase, Picture } from "./model";
+import type { Can, Goal, Kind, Lang, Level, Phase, Picture } from "./model";
 import type { Place } from "./tone";
 
 export interface HomeDevice {
@@ -14,7 +14,9 @@ export interface HomeDevice {
   can?: Can;
   /** may go off by itself after a while */
   timer?: boolean;
-  entities: { main: string; power?: string; battery?: string; temperature?: string; humidity?: string; lux?: string; occupancy?: string };
+  /** how long a blind takes for the whole way, as soon as TARS has seen it */
+  seconds?: number;
+  entities: { main: string; power?: string; battery?: string; temperature?: string; humidity?: string; lux?: string; occupancy?: string; /** locks the switch of a blind at the wall */ lock?: string };
   /** the lights of a strip with several colours, in order */
   segments?: string[];
 }
@@ -36,11 +38,20 @@ export interface HomeRoom {
   automatic: boolean;
   /** by hand until then */
   hold?: string;
+  /** left alone for as long as this is on. Empty: something this person may not see */
+  kept?: string;
   /** the colours used last here, at most eight, each in its place */
   tones: Place[];
 }
-/** `report`: of the cameras, only for who may see them */
-export interface HomeMessage { id: string; level: Level; title: string | null; message: string; at: string; report?: string }
+/** One of the next fourteen mornings. Minutes of the day, null: no light. `usual`: what the plan of the week says. */
+export interface WakeDay { date: string; at: number | null; usual: number | null }
+/** One evening or morning. `to`: when it usually ends · `most`: how late it can end for once · `light`: because it is light outside then ·
+ *  `lamps`: until when each of them stays on, null: not this time · `stays`: those that do not go off by themselves */
+export interface EveningTime { is: "evening" | "morning"; from: string; to: string; most: string; light?: boolean; stays?: string[]; lamps: Record<string, string | null> }
+/** A blind on its way, in percent closed. `seconds`: for the whole way, `passed`: since it set off */
+export interface BlindRun { from: number; to: number; seconds: number; passed: number; stopped?: boolean }
+/** `report`: of the cameras, only for who may see them. `open` and `buttons`: of an extra or an automation of the person */
+export interface HomeMessage { id: string; level: Level; title: string | null; message: string; at: string; report?: string; open?: string; buttons?: { id: string; title: string }[] }
 export type ModeName = "holiday" | "away" | "guests" | "party";
 export interface Home {
   name: string;
@@ -62,10 +73,16 @@ export interface Home {
   messages: HomeMessage[];
   /** light moments, see docs/moments.md: those that are the light of a room first */
   moments: HomeMoment[];
+  /** the modes of the rooms, in the order of the settings */
+  roomModes: HomeRoomMode[];
   /** when a device goes off by itself, by device */
   timers: Record<string, string>;
   /** the next waking light. `at`: when it is fully bright · `skip`: it is left out once · `now`: it is getting brighter */
-  wake: { room: string; at: string; skip: boolean; now: boolean } | null;
+  wake: { room: string; at: string; skip: boolean; now: boolean; days: WakeDay[] } | null;
+  /** the light of the evening, and of the morning if there is one: the next time of each, until it is over */
+  evening: EveningTime[] | null;
+  /** blinds that somebody has sent somewhere, by device, until they are there */
+  blinds: Record<string, BlindRun>;
   /** rooms in which TARS watches the air: the mean of a day, and what is wrong with it */
   air: Record<string, { mean?: number; bad?: "damp" | "dry"; since?: string }>;
   /** good air, in percent of humidity */
@@ -108,9 +125,26 @@ export interface HomeMoment {
   /** it takes longer than ten seconds and is running until then */
   until?: string;
 }
+/** For a while a room is different, such as for a bath. Only with the lamps this person may see. */
+export interface HomeRoomMode {
+  id: string;
+  name: string;
+  icon: string;
+  room: string;
+  light: Record<string, Goal>;
+  candle: string[];
+  motion: "ignore" | "use";
+  empty?: number;
+  until?: number;
+  /** its switch in Home Assistant */
+  entity?: string;
+  /** it is on, since then */
+  on?: string;
+}
 /** Something moved or opened while everybody was away. */
 export interface HomeSight { id: string; device: string; name: string; room?: string; at: string; until: string }
 
+export const modesOf = (home: Home, room: string) => home.roomModes.filter((m) => m.room === room);
 export const roomDevices = (home: Home, room: string) => home.devices.filter((d) => d.room === room);
 export const lampsOf = (home: Home, room: string) => home.devices.filter((d) => d.light && d.room === room);
 export const deviceOf = (home: Home, id: string) => home.devices.find((d) => d.id === id);

@@ -1,5 +1,5 @@
 // The first proposal for a light moment, from what a room has. Everything in it can be changed afterwards.
-import { nameOf, type Device, type Goal, type Inventory, type Moment, type Settings, type Step, type Phase } from "./model";
+import { isLamp, nameOf, type Device, type Goal, type Inventory, type Moment, type Settings, type Step, type Phase } from "./model";
 import { wayBack } from "./moment";
 import type { Say } from "./texts";
 
@@ -65,7 +65,7 @@ export function parts(devices: Device[], s: Settings, t: Say): Part[] {
 }
 
 export function compose(kind: Template, inv: Inventory, s: Settings, room: string, t: Say, now: Record<string, Goal> = {}): Moment {
-  const devices = inv.devices.filter((d) => s.devices[d.id]?.room === room && !s.devices[d.id]?.hidden && (d.kind === "light" || s.devices[d.id]?.lamp)), name = (d: Device) => nameOf(s, d);
+  const devices = inv.devices.filter((d) => s.devices[d.id]?.room === room && !s.devices[d.id]?.hidden && isLamp(d, s)), name = (d: Device) => nameOf(s, d);
   let list = parts(devices, s, t);
   const steps: Step[] = [], all: Record<string, Goal> = {}, night: Record<string, Goal> = {};
   const look = (p: Part, goal: Goal | ((d: Device) => Goal), into = all) => p.devices.forEach((d) => (into[d.id] = fitting(typeof goal === "function" ? goal(d) : goal, d.can)));

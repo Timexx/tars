@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timedelta
-from typing import Any, Final
+from datetime import date, datetime, timedelta
+from typing import Any, Final, Literal, NamedTuple
 
 from homeassistant.const import STATE_ON
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
+from ..const import PHASES
 from ..layers.day import effective_day, tars_date, wall_time
 from . import Feature, Finding, Json
 
@@ -25,8 +26,8 @@ STAYS: Final = 3600
 DEEP: Final = (255, 118, 38)
 APRICOT: Final = (255, 165, 85)
 WARMEST: Final = 2000
-# days looked at for the next alarm time
-AHEAD: Final = 8
+# mornings that can be chosen one by one. Within so many there is always a next alarm time, if there is one at all.
+AHEAD: Final = 14
 # seconds in which it goes out when somebody asks to sleep on
 FADE: Final = 3
 # points of brightness by which lamps round what they were told
@@ -44,21 +45,39 @@ class _Run:
     """What this feature has switched on."""
 
 
+class _Morning(NamedTuple):
+    """One of the next mornings. Minutes after midnight, None: no light."""
+
+    day: date
+    at: int | None
+    usual: int | None
+    """What the plan says, without what was chosen for this one day."""
+
+    @property
+    def moment(self) -> float | None:
+        """The alarm time, or the one that is left out."""
+        minute = self.usual if self.at is None else self.at
+        return None if minute is None else wall_time(self.day, minute)
+
+
 class Wake(Feature):
     key = "wake"
 
     def begin(self) -> None:
         saved = self.memory.get(MEMORY) or {}
-        # the last day on which it began, and the one that is left out. Both only ever mean that one day.
+        # the last day on which it began
         self._done: str | None = saved.get("done")
-        self._skip: str | None = saved.get("skip")
+        # what somebody has chosen for one day, and for that day only: minutes after midnight, None: no light
+        self._days: dict[str, int | None] = dict(saved.get("days") or {})
+        if left_out := saved.get("skip"):  # as it was written until 1.1
+            self._days.setdefault(left_out, None)
         self._run = _Run(**run) if (run := saved.get("run")) else None
         self._saved = saved
         # a run from before a restart: look once what has become of it, and only ever make its lamps brighter
         self._unseen = self._restarted = self._run is not None
         # lamps that were out of reach for a while
         self._gone: set[str] = set()
-        self._told: tuple[str, float, bool, bool] | None = None
+        self._told: tuple[Any, ...] | None = None
         self.stops.append(self.tars.automatic.async_listen(self._check))
 
     def rooms(self) -> set[str]:
@@ -80,21 +99,41 @@ class Wake(Feature):
         room = self.options.get("room")
         if room is None or self.things.room(room) is None:
             room = self.things.room_of(lamps[0])
-        return {"wake": {"room": room, "at": dt_util.as_local(_moment(at)).isoformat(), "skip": skip, "now": now}}
+        days = [{"date": day.isoformat(), "at": at, "usual": usual} for day, at, usual in self._mornings()]
+        moment = dt_util.as_local(_moment(at)).isoformat()
+        return {"wake": {"room": room, "at": moment, "skip": skip, "now": now, "days": days}}
 
     @callback
     def leave_out(self, skip: bool) -> bool:
         """Leave out the next waking light once, or take that back. False if there is no next one."""
         if not self.active or self.away or (coming := self._coming()) is None:
             return False
-        day, *_ = coming
-        if not skip:
-            if self._skip == day:
-                self._skip = None
+        return self.choose(date.fromisoformat(coming[0]), None if skip else "usual")
+
+    @callback
+    def choose(self, day: date, at: int | Literal["usual"] | None) -> bool:
+        """When light wakes on this one day: a minute of it, None for not at all, or as usual. False if that is over."""
+        if not self.active or self.away or not self._lamps():
+            return False
+        if (morning := next((each for each in self._mornings() if each.day == day), None)) is None:
+            return False
+        at = morning.usual if at == "usual" else at
+        now = dt_util.utcnow().timestamp()
+        if at is not None and wall_time(day, at) <= now:
+            return False
+        name = day.isoformat()
+        if at == morning.usual:
+            self._days.pop(name, None)
         else:
-            self._skip = day
-            if (run := self._run) and run.day == day and dt_util.utcnow().timestamp() < run.at:
-                # asked for in the middle of it: they want to sleep on, so the light goes out, and may come back
+            self._days[name] = at
+        if (run := self._run) and run.day == name and now < run.at:
+            # in the middle of it
+            if at is not None and (moment := wall_time(day, at)) - STEPS * STEP <= now:
+                if moment != run.at:
+                    run.at = moment
+                    self.forget("step")
+            else:
+                # they want to sleep on, so the light goes out, and may come back
                 self._switch_off(run, FADE)
                 self._done = None
         self.async_review()
@@ -112,8 +151,10 @@ class Wake(Feature):
         else:
             if self._run:
                 self._go_on()
-            day, at = self._next() or (None, None)
-            self.at("begin", None if at is None or day == self._skip else _moment(at - STEPS * STEP), self._start)
+            coming = self._next()
+            at = coming.moment if coming else None
+            goes = coming is not None and coming.at is not None
+            self.at("begin", _moment(at - STEPS * STEP) if at is not None and goes else None, self._start)
             # what is shown moves on to the day after, also when this one is left out
             self.at("alarm", None if at is None else _moment(at), self.async_review)
         self._keep()
@@ -129,38 +170,51 @@ class Wake(Feature):
             and not self.tars.automatic.guest_room(device["room"])
         ]
 
-    def _next(self) -> tuple[str, float] | None:
-        """The day and the moment of the next alarm time whose light has not begun."""
-        settings = self.store.settings
-        if settings is None or not self._lamps():
-            return None
+    def _mornings(self) -> list[_Morning]:
+        """The mornings that are still to come. Today's is one of them until its alarm time has passed or its light is
+        over."""
+        if (settings := self.store.settings) is None:
+            return []
         holiday = self.tars.mode.is_on("holiday")
         now = dt_util.utcnow()
-        for offset in range(AHEAD + 1):
-            day = effective_day(settings, holiday, tars_date(now) + timedelta(days=offset))
-            if "waking" in day.skip or day.date.isoformat() == self._done:
+        over = self._done if self._run is None or self._run.day != self._done else None
+        found: list[_Morning] = []
+        for offset in range(AHEAD + 2):
+            plan = effective_day(settings, holiday, tars_date(now) + timedelta(days=offset))
+            if plan.date.isoformat() == over:
                 continue
-            if (at := wall_time(day.date, day.plan["waking"])) > now.timestamp():
-                return day.date.isoformat(), at
-        return None
+            usual = None if "waking" in plan.skip else plan.plan["waking"]
+            morning = _Morning(plan.date, self._days.get(plan.date.isoformat(), usual), usual)
+            # a day without any light can be given some until it begins
+            ends = morning.moment or wall_time(plan.date, min(plan.plan[p] for p in PHASES if p not in plan.skip))
+            if ends > now.timestamp():
+                found.append(morning)
+        return found[:AHEAD]
+
+    def _next(self) -> _Morning | None:
+        """The next morning with an alarm time whose light has not begun. It may be left out."""
+        if not self._lamps():
+            return None
+        return next(
+            (each for each in self._mornings() if each.moment is not None and each.day.isoformat() != self._done), None
+        )
 
     def _coming(self) -> tuple[str, float, bool, bool] | None:
         """What people hear of: day, alarm time, whether it is left out and whether it is getting brighter."""
         if (run := self._run) and dt_util.utcnow().timestamp() < run.at:
             return run.day, run.at, False, True
-        if (found := self._next()) is None:
+        if (found := self._next()) is None or found.moment is None:
             return None
-        day, at = found
-        return day, at, day == self._skip, False
+        return found.day.isoformat(), found.moment, found.at is None, False
 
     # ------------------------------------------------------------------ getting brighter
 
     @callback
     def _start(self) -> None:
-        if not self.active or self.away or (found := self._next()) is None:
+        if not self.active or self.away or (found := self._next()) is None or found.at is None:
             return
-        day, at = found
-        if day == self._skip or dt_util.utcnow().timestamp() < at - STEPS * STEP:
+        day, at = found.day.isoformat(), wall_time(found.day, found.at)
+        if dt_util.utcnow().timestamp() < at - STEPS * STEP:
             return
         self._done = day
         room = self.options.get("room")
@@ -169,7 +223,10 @@ class Wake(Feature):
             lamp for each in {*self.rooms(), room} if each and not theirs(each) for lamp in self.things.lamps(each)
         }
         # a lamp of the room is on: somebody is up
-        if any((state := self.things.state(lamp)) and state.state == STATE_ON for lamp in lamps):
+        if any(
+            (state := self.things.state(lamp)) and state.state == STATE_ON and not self._by_itself(lamp)
+            for lamp in lamps
+        ):
             self.async_review()
             return
         # Switching off the light in the evening holds the room, and that is over now. What somebody asked for is not.
@@ -270,9 +327,13 @@ class Wake(Feature):
             and lamp not in self._gone
             and (state := self.things.state(lamp)) is not None
             and state.state == STATE_ON
-            and not self.tars.automatic.is_on_for(lamp, "wake")
+            and not self._by_itself(lamp)
             for lamp in self._lamps()
         )
+
+    def _by_itself(self, lamp: str) -> bool:
+        """On without anybody being up: because of this light, or because of the one of the evening, in the morning."""
+        return self.tars.automatic.is_on_for(lamp, "wake", "morning")
 
     def _brighter(self, lamp: str, level: int) -> bool:
         """On, and brighter than the waking light would be. Without a brightness to compare, on is brighter."""
@@ -346,11 +407,13 @@ class Wake(Feature):
     @callback
     def _keep(self) -> None:
         """Remember and tell, if anything is different."""
-        saved = {"done": self._done, "skip": self._skip, "run": asdict(self._run) if self._run else None}
+        yesterday = (dt_util.now().date() - timedelta(days=1)).isoformat()
+        self._days = {day: at for day, at in self._days.items() if day >= yesterday}
+        saved = {"done": self._done, "days": dict(self._days), "run": asdict(self._run) if self._run else None}
         if saved != self._saved and (self._saved or any(saved.values())):
             self._saved = saved
             self.memory.async_set(MEMORY, saved)
-        told = self._coming() if self.active and not self.away else None
+        told = (self._coming(), *self._mornings()) if self.active and not self.away else None
         if told != self._told:
             self._told = told
             self.async_tell()

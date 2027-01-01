@@ -24,6 +24,8 @@ export function rgbOf(t: Tone): Rgb {
   const f = (n: number) => { const k = (n + t.h / 60) % 6; return Math.round(255 * (1 - (t.s / 100) * within(Math.min(k, 4 - k), 0, 1))); };
   return [f(5), f(3), f(1)];
 }
+/** The colour of a light as the wheel knows it: where around, and how strong */
+export const hsOf = ([r, g, b]: Rgb): { h: number; s: number } => { const max = Math.max(r, g, b), d = max - Math.min(r, g, b), h = !d ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; return { h: Math.round((h * 60 + 360) % 360), s: max ? Math.round((d / max) * 100) : 0 }; };
 export const cssOf = (c: Rgb) => `rgb(${c.join(" ")})`;
 export const toneCss = (t: Tone) => cssOf(rgbOf(t));
 /** Dark or light writing on this colour. */

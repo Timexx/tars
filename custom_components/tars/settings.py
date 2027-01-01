@@ -9,13 +9,14 @@ from typing import Any
 
 import probatio as vol
 
-from .const import DAY_END, DAY_START, FEATURES, HOLDS, KEPT_MONTHS, LANGUAGES, LEVELS, PHASES, PICTURES, POWERS
+from .const import DAY_END, DAY_START, FEATURES, HOLDS, KEPT_MONTHS, LANGUAGES, LEVELS, MOTIONS, PHASES, PICTURES, POWERS
 
 VERSION = 1
 MAX_ROOMS = 100
 MAX_ITEMS = 3000
 MOST_CAMERAS = 50
 MOST_PEOPLE = 100
+MOST_MODES = 40
 
 type Settings = dict[str, Any]
 
@@ -165,6 +166,35 @@ def _moments(moments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return moments
 
 
+def _room_mode(mode: dict[str, Any]) -> dict[str, Any]:
+    if any("off" in mode["light"].get(lamp, {"off": True}) for lamp in mode["candle"]):
+        raise vol.Invalid("only a lamp that is on can be a candle")
+    return mode
+
+
+# for a while a room is different, see "Room modes" in docs/features.md
+ROOM_MODE = vol.All(
+    {
+        vol.Required("id"): vol.All(str, vol.Match(r"^[a-z0-9_]{1,40}\Z")),
+        vol.Required("name"): NAME,
+        vol.Required("icon"): _text(80),
+        vol.Required("room"): ID,
+        vol.Required("light"): LOOK,
+        vol.Required("candle"): IDS,
+        vol.Required("motion"): vol.In(MOTIONS),
+        # minutes after which an empty room ends it, and the time of day at which it ends at the latest
+        vol.Optional("empty"): _number(1, 240),
+        vol.Optional("until"): MINUTE_OF_DAY,
+    },
+    _room_mode,
+)
+
+
+def _room_modes(modes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    _unique([mode["id"] for mode in modes])
+    return modes
+
+
 def _cameras(cameras: list[dict[str, Any]]) -> list[dict[str, Any]]:
     _unique([camera["id"] for camera in cameras])
     return cameras
@@ -191,6 +221,24 @@ def _no_camera() -> dict[str, Any]:
 PICTURE = {vol.Required("picture"): vol.In(PICTURES), vol.Required("animals"): bool}
 
 
+def _one_after_the_other(morning: dict[str, Any]) -> dict[str, Any]:
+    if morning["until"] != "light" and morning["until"] <= morning["from"]:
+        raise vol.Invalid("the light of the morning ends before it begins")
+    return morning
+
+
+# the light of the evening can go off at a time of its own, and there can be the same in the morning
+LATE = _number(900, DAY_END)
+MORNING_LIGHT = vol.All(
+    {
+        vol.Required("from"): _number(240, 600),
+        vol.Required("until"): vol.Any("light", _number(240, 720)),
+        vol.Required("lamps"): IDS,
+    },
+    _one_after_the_other,
+)
+
+
 def _no_picture() -> dict[str, Any]:
     return {"picture": "none", "animals": True}
 
@@ -206,6 +254,10 @@ OPTIONS = {
         vol.Required("on"): IDS,
         vol.Required("off"): IDS,
         vol.Required("when"): vol.In(("dark", "evening")),
+        # without these three it is as bright as the day wants it, until the night begins, and only in the evening
+        vol.Optional("level"): _number(1, 100),
+        vol.Optional("until"): {vol.Required("work"): LATE, vol.Required("free"): LATE},
+        vol.Optional("morning"): MORNING_LIGHT,
     },
     vol.Required("follow"): {vol.Required("lamps"): IDS},
     vol.Required("wake"): {vol.Optional("room"): ID, vol.Required("lamps"): IDS},
@@ -297,6 +349,9 @@ SCHEMA = vol.Schema(
                 vol.Required("hold"): vol.In(HOLDS),
                 # what was saved before this could be chosen, and a page that is still open, do not have it
                 vol.Optional("power", default=POWERS[0]): vol.In(POWERS),
+                # whether the light turns into that of the evening when the sun sets, also before the evening begins.
+                # Missing in the same way. Nobody's light changes with an update.
+                vol.Optional("dusk", default=False): bool,
             },
             vol.Required("messages"): {
                 vol.Required("people"): vol.All(
@@ -312,6 +367,8 @@ SCHEMA = vol.Schema(
             vol.Required("backup"): bool,
             # missing in the same way as `house.power`
             vol.Optional("look", default=_no_picture): PICTURE,
+            # missing in the same way as `house.power`
+            vol.Optional("roomModes", default=list): vol.All([ROOM_MODE], vol.Length(max=MOST_MODES), _room_modes),
         },
         _belongs_together,
     )
