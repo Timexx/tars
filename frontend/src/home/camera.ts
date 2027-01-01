@@ -126,13 +126,15 @@ export class TarsReportCard extends LitElement {
     .rows { flex: 1; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(60px, 1fr); }
     .line { display: flex; align-items: center; gap: 4px; max-height: 92px; height: 100%; padding-right: 6px; border-radius: 16px; background: var(--row); }
     .see { flex: 1; align-self: stretch; display: flex; align-items: center; gap: 12px; padding: 8px 4px 8px 8px; border-radius: inherit; transition: transform .5s var(--spring); } .see:active { transform: scale(.985); transition-duration: .12s; }
-    .t { flex: 1; line-height: 1.3; } .t b { display: block; font-weight: 500; overflow-wrap: anywhere; } .t small { display: block; font-size: 12.5px; color: var(--dim); }
+    .t { flex: 1; line-height: 1.3; } .t b { display: block; font-weight: 500; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphenate-limit-after: 4; hyphenate-limit-chars: 8 4 4; } .t small { display: block; font-size: 12.5px; color: var(--dim); }
     .tick { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); position: relative; transition: transform .5s var(--spring), background-color .24s var(--out), color .24s; }
     .tick::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(242, 239, 233, .3); }
     .tick:active { transform: scale(.9); background: var(--green-bg); color: var(--green); transition-duration: .12s; }
     .foot { display: flex; gap: 8px; } .foot .btn { flex: 1 1 0; min-height: 44px; padding: 0 12px; white-space: nowrap; background: rgba(255, 255, 255, .1); font-size: 14px; }
     /* alone and with room for it, the reports lie beside each other */
     @container (min-width: 620px) { :host(:not([paired])) .rows { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); } :host(:not([paired])) .foot { justify-content: flex-end; } :host(:not([paired])) .foot .btn { flex: 0 1 220px; } }
+    /* three of them need their width for the words */
+    @container (min-width: 620px) and (max-width: 880px) { :host(:not([paired])) .rows:has(> :nth-child(3)) { .thumb { width: 48px; } .see { gap: 9px; } .line { gap: 0; padding-right: 4px; } } }
     @media (hover: hover) and (pointer: fine) { .see:hover { background: var(--row-hi); } .tick:hover { background: var(--green-bg); color: var(--green); } }
   `];
 }
