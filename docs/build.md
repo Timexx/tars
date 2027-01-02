@@ -10,7 +10,7 @@ tap is an [extra](extras.md). And your own automations can use what TARS knows. 
 | The night, or the day, before its time | `button.tars_night_now`, `button.tars_up_now` |
 | A guest is asleep | `binary_sensor.tars_guests_resting`, with guest access |
 | Modes your home uses | `switch.tars_holiday`, `switch.tars_away`, `switch.tars_guests`, `switch.tars_party` |
-| Actions | `tars.light`, `tars.notify`, `tars.hold`, `tars.release`, `tars.play`, `tars.record`, `tars.day` (`to`: `night`, `up` or `plan`), and `tars.home`, which answers with rooms, lamps and pauses |
+| Actions | `tars.light`, `tars.notify`, `tars.hold`, `tars.release`, `tars.play`, `tars.record`, `tars.day` (`to`: `night`, `up` or `plan`, and `keep_lights`: the night begins, and what is on stays on until its usual time), and `tars.home`, which answers with rooms, lamps and pauses |
 | Your room modes | `switch.tars_…` for each |
 | Light moments that start with a tap, and scenes saved in TARS | a scene `scene.tars_…` for each |
 | TARS has switched something | the event `tars_switched` |

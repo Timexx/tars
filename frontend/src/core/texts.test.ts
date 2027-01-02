@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { TEXTS } from "./texts";
+import { AI } from "./texts-ai";
+import { CLIMATE } from "./texts-climate";
+import { HOME } from "./texts-home";
+import { MOMENTS } from "./texts-moments";
+import { GUESTS } from "./texts-guests";
+import { SELF } from "./texts-self";
+import { CAMERA } from "./texts-camera";
+import { CAMERA_SETUP } from "./texts-camera-setup";
+import { LOOK } from "./texts-look";
+import { MODES } from "./texts-modes";
+import { EXTRAS } from "./texts-extras";
+import { ROOMS } from "./texts-rooms";
+import { SCENES } from "./texts-scenes";
+import { TODAY } from "./texts-today";
 
 // The machine-checkable part of docs/voice.md.
 const all = Object.entries(TEXTS).flatMap(([key, [en, de]]) => [{ key, lang: "en", text: en as string }, { key, lang: "de", text: de as string }]);
@@ -13,6 +27,11 @@ const LIMITS: [RegExp, number][] = [
   [/^(feature|mode|level|phase)\.\w+$/, 26],
 ];
 const BANNED = /!|\u2014|\b(please|bitte|successful(ly)?|erfolgreich|simply|einfach|entity|entities|entität(en)?|config|konfigur\w+|override|area|trigger|token|proxy|error|fehler aufgetreten|ungültig|invalid|OK)\b/i;
+
+it("never has two texts under one name: the later part would cover the earlier one without a word", () => {
+  const parts: Record<string, readonly [string, string]>[] = [AI, CLIMATE, HOME, MOMENTS, GUESTS, SELF, CAMERA, CAMERA_SETUP, LOOK, MODES, EXTRAS, ROOMS, SCENES, TODAY], whole: Record<string, readonly [string, string]> = TEXTS;
+  expect(parts.flatMap((part) => Object.keys(part).filter((key) => whole[key] !== part[key]))).toEqual([]);
+});
 
 describe("texts follow docs/voice.md", () => {
   it("stays within the length limits", () => {

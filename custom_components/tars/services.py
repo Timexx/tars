@@ -97,7 +97,13 @@ PLAY = vol.All(
     ),
     cv.has_at_least_one_key("moment", "room"),
 )
-DAY = vol.Schema({vol.Required("to"): vol.In(("night", "up", "plan"))})
+DAY = vol.Schema(
+    {
+        vol.Required("to"): vol.In(("night", "up", "plan")),
+        # of a night that begins early: what is on stays on until its usual time
+        vol.Optional("keep_lights", default=False): cv.boolean,
+    }
+)
 RECORD = vol.Schema(
     {
         vol.Required("place"): vol.All(cv.string, vol.Length(min=1, max=100)),
@@ -293,7 +299,7 @@ def async_register(hass: HomeAssistant) -> None:
         if not tars.store.started:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_ready")
         # nothing to do is fine: whoever says good night twice does not want to hear about it
-        tars.day.turn(call.data["to"])
+        tars.day.turn(call.data["to"], keep=call.data["keep_lights"])
 
     async def record(call: ServiceCall) -> None:
         user = await _person(hass, call)

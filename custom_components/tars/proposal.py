@@ -194,7 +194,7 @@ FEATURE_HELP: Final[dict[str, tuple[str, dict[str, Option]]]] = {
         {"lamps": Option("lamps", "lamps that do so no matter who switched them on")},
     ),
     "wake": (
-        'Light instead of an alarm: it slowly gets brighter until the time "waking", on workdays and days off.',
+        'Light instead of an alarm: it slowly gets brighter until the time "waking", or from then on, on workdays and days off.',
         {
             "room": Option("room", "the room where somebody is woken"),
             "lamps": Option("lamps", "the lamps that wake"),
@@ -202,7 +202,12 @@ FEATURE_HELP: Final[dict[str, tuple[str, dict[str, Option]]]] = {
                 'which lamp comes later or stays darker: {"<id>": {"after": minutes after the first one (1-19), "most": percent}}. null: like the others',
                 Each("lamps", WAKE_LAMP, keeps=False),
             ),
-            "stays": _finer("minutes after the alarm time until they go off, 5 to 240. null: an hour", Number(5, 240)),
+            "before": _finer(
+                'minutes before the time "waking" at which it begins, 1 to 60, and at "waking" it is fully bright. 0: it only begins '
+                'at "waking" and is fully bright 20 minutes later. null: 20',
+                Number(0, 60),
+            ),
+            "stays": _finer("minutes after it is fully bright until they go off, 5 to 240. null: an hour", Number(5, 240)),
             "home": _finer("true: not while nobody is at home", Flag(mark=True)),
         },
     ),

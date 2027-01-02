@@ -3,7 +3,7 @@
 import { LitElement, css, html, nothing, svg } from "lit";
 import { calendarOf, dayOf, dayWords } from "../core/clock";
 import { roomNamed, type WakeDay } from "../core/home";
-import { clock } from "../core/model";
+import { clock, wakeSpan } from "../core/model";
 import { icon } from "../ui/icons";
 import { motion } from "../ui/motion";
 import { style } from "../ui/style";
@@ -11,7 +11,7 @@ import type { Ctx } from "./ctx";
 import { drag } from "./drag";
 
 /** in minutes of the day: the earliest and the latest, unless somebody usually gets up at another time of the day */
-const FIRST = 240, LAST = 720, START = 180, END = 1435, STEP = 15, BEFORE = 20;
+const FIRST = 240, LAST = 720, START = 180, END = 1435, STEP = 15;
 const numberOfDay = (date: string) => Date.parse(date) / 86400_000;
 
 /** A button that goes on for as long as it is held. */
@@ -98,7 +98,7 @@ export class TarsWake extends LitElement {
         <div class="say"><h2>${this.named(d.date)}</h2>
           <div class="time">${on ? html`<button class="round" aria-label=${t("wake.earlier")} ?disabled=${at <= first} @pointerdown=${held(() => this.put(d, this.at(this.day!)! - STEP))} @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.put(d, at - STEP); } }}>${icon("minus")}</button><b class="huge num" aria-live="polite">${clock(at)}</b>
             <button class="round" aria-label=${t("wake.later")} ?disabled=${at >= last} @pointerdown=${held(() => this.put(d, this.at(this.day!)! + STEP))} @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.put(d, at + STEP); } }}>${icon("plus")}</button>` : html`<b class="huge quiet">${t("wake.mode.off")}</b>`}</div>
-          <p class="note num">${on ? t("wake.begins", clock(at - BEFORE)) : t("wake.dark")}</p></div>
+          <p class="note num">${on ? t("wake.begins", clock(wakeSpan(at, home.wake.before).begins)) : t("wake.dark")}</p></div>
         <div class="seg" role="radiogroup" aria-label=${t("wake.mode")}><button role="radio" aria-checked=${on} @click=${() => { if (!on) this.put(d, this.idea(d), false); }}>${t("wake.mode.on")}</button><button role="radio" aria-checked=${!on} @click=${() => this.put(d, null, false)}>${t("wake.mode.off")}</button></div>
         <div class="back ${other ? "shown" : ""}"><div><button class="chip" tabindex=${other ? 0 : -1} ?inert=${!other} @click=${() => this.put(d, d.usual, false)}>${icon("undo", 16)}${d.usual === null ? t("wake.usual.off") : t("wake.usual", clock(d.usual))}</button></div></div></section>
       <section><h3 class="lab">${t("wake.days")}</h3><div class="days" role="radiogroup" aria-label=${t("wake.days")}>${this.days.map((x) => this.cell(x, x.date === d.date))}</div></section>

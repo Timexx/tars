@@ -35,6 +35,7 @@ def extras(home: dict[str, Any]) -> list[tuple[str, Any]]:
         ("options/wake/room", room),
         ("options/wake/lamps", lamps[:2]),
         ("options/wake/each", {lamps[0]: {"after": 5, "most": 50}}),
+        ("options/wake/before", 0),
         ("options/wake/stays", 45),
         ("options/wake/home", True),
         ("options/motion/rooms", [room, other]),

@@ -73,6 +73,7 @@ export const AI = {
   "fine.evening.offAt": ["Everything off at", "Alles aus um"],
   "fine.wake.each.after": ["Begins later by", "Beginnt später um"],
   "fine.wake.each.most": ["At its brightest", "Höchstens so hell"],
+  "fine.wake.before": ["Begins before the alarm time by", "Beginnt vor der Weckzeit um"],
   "fine.wake.stays": ["Stays on for", "Bleibt an für"],
   "fine.wake.home": ["Only while somebody is at home", "Nur wenn jemand zu Hause ist"],
   "fine.guests.open": ["Dark with guests next door", "Dunkel, wenn nebenan Gäste schlafen"],

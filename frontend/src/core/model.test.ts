@@ -48,7 +48,7 @@ describe("a socket of Hue", () => {
     expect([countsAsLamp({ ...d, hue: false, entities: { main: "light.plug" } }), countsAsLamp({ ...d, entities: { main: "switch.plug" } })]).toEqual([true, false]);
   });
   it("gets a timer if its name says that it is no lamp", () => {
-    for (const [name, lamp] of [["Printer", false], ["TV corner", false], ["Ladegerät", false], ["Hallway", undefined], ["Box lamp", true]] as const) {
+    for (const [name, lamp] of [["Printer", false], ["TV corner", false], ["Ladegerät", false], ["Hallway", undefined], ["Box lamp", true], ["Christmas tree", true], ["Tannenbaum", true], ["Starter pack", undefined]] as const) {
       const s = plug(name);
       expect([name, s.devices.study_printer.lamp, s.options.timer.devices.includes("study_printer"), s.options.follow.lamps.includes("study_printer")]).toEqual([name, lamp, lamp === false, false]);
     }
@@ -107,7 +107,7 @@ describe("what the home already does becomes the suggestion", () => {
   it("takes over times, minutes, lamps and quiet hours", () => {
     expect([s.house.plan.work.waking, s.house.plan.work.night, s.options.motion.minutes, s.messages.quiet.from]).toEqual([375, 1365, 4, 1335]);
     expect(s.features.wake).toBe(true);
-    expect(s.options.wake).toEqual({ room: "bedroom", lamps: ["bedside_left", "bedside_right"], home: true });
+    expect(s.options.wake).toEqual({ room: "bedroom", lamps: ["bedside_left", "bedside_right"], before: 0, home: true });
   });
   it("lets people sleep in where the alarm only rang on workdays", () => {
     expect(s.house.skip).toEqual({ work: [], free: ["waking"] });

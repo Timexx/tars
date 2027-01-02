@@ -30,6 +30,7 @@ AS_BEFORE: dict[str, Any] = {
     "options.evening.morning": None,
     "options.evening.offAt": None,
     "options.wake.each": None,
+    "options.wake.before": None,
     "options.wake.stays": None,
     "options.wake.home": None,
 }

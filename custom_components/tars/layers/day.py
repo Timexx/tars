@@ -63,6 +63,8 @@ class Turn(NamedTuple):
     """Minutes after midnight of `day`."""
     everybody: bool = True
     """False: one of them is up, and others may still sleep."""
+    keep: bool = False
+    """Of a night: what is on stays on until its usual time."""
 
 
 class Start(NamedTuple):
@@ -205,7 +207,11 @@ class DayLayer(Layer):
     async def async_start(self) -> None:
         if (saved := self.memory.get(MEMORY)) and date.fromisoformat(saved["day"]) >= self._today() - timedelta(days=1):
             self._turn = Turn(
-                saved["to"], date.fromisoformat(saved["day"]), saved["minute"], saved.get("everybody", True)
+                saved["to"],
+                date.fromisoformat(saved["day"]),
+                saved["minute"],
+                saved.get("everybody", True),
+                saved.get("keep", False),
             )
         self._unsubscribe = [
             self.store.async_listen(self._async_update),
@@ -291,6 +297,15 @@ class DayLayer(Layer):
         """Whether the night of this day has begun before its time."""
         return self._turn is not None and self._turn.to == "night" and self._turn.day == day
 
+    def keeps_lights(self, day: date) -> bool:
+        """Whether that night only began early, and what is on stays on until its usual time."""
+        return self.is_early(day) and self._turn is not None and self._turn.keep
+
+    def planned_night(self, day: date) -> int:
+        """When everything would go off on this day had the night not begun early, in minutes after midnight."""
+        plan = self.planned(day)
+        return DAY_END if "night" in plan.skip else plan.plan["night"]
+
     def is_up(self, day: date) -> bool:
         """Whether everybody was up before their time on this day."""
         turn = self._turn
@@ -307,8 +322,8 @@ class DayLayer(Layer):
         return to == "night" or self._today() == dt_util.now().date()
 
     @callback
-    def turn(self, to: Literal["night", "up", "plan"], everybody: bool = True) -> bool:
-        """Begin the night or the day now, or go on by the plan. False if there is nothing to do."""
+    def turn(self, to: Literal["night", "up", "plan"], everybody: bool = True, keep: bool = False) -> bool:
+        """Begin the night or the day now, or go on by the plan. False if there is nothing to do. `keep`: see `Turn`."""
         if to == "plan" or (to == "up" and self.turned == "night"):
             if self.turned is None:
                 return False
@@ -317,7 +332,8 @@ class DayLayer(Layer):
             return False
         else:
             today, clock = self._today(), dt_util.now()
-            new = Turn(to, today, (clock.date() - today).days * 1440 + clock.hour * 60 + clock.minute, everybody)
+            minute = (clock.date() - today).days * 1440 + clock.hour * 60 + clock.minute
+            new = Turn(to, today, minute, everybody, keep and to == "night")
         self._turn = new
         saved = new._asdict() | {"day": new.day.isoformat()} if new else None
         self.memory.async_set(MEMORY, saved)

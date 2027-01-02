@@ -179,14 +179,19 @@ class Moods:
         return True
 
     def _comes_back(self, room: str, visit: _Visit, until: datetime) -> bool:
-        options = self.motion.each(room).get("back")
-        if options is None or self.tars.mode.is_on("party") or not self.tars.hold.still(visit.lent):
+        if self.tars.mode.is_on("party") or not self.tars.hold.still(visit.lent):
             return False
-        if until - visit.since > timedelta(minutes=options["minutes"]):
+        return self.worth_it(room, visit.since, until) and any(was.look.on for was in visit.lamps.values())
+
+    def worth_it(self, room: str, since: datetime, until: datetime) -> bool:
+        """Whether light somebody has chosen is still wanted once they have left. They were there from `since` on."""
+        if (options := self.motion.each(room).get("back")) is None:
+            return False
+        if until - since > timedelta(minutes=options["minutes"]):
             return False  # that was no walk through the room
-        if (other := options.get("with")) and not any(self._is_on(lamp) for lamp in self.tars.things.lamps(other)):
-            return False  # nobody is sitting there any more
-        return any(was.look.on for was in visit.lamps.values())
+        # without light there, nobody is sitting there any more
+        other = options.get("with")
+        return not other or any(self._is_on(lamp) for lamp in self.tars.things.lamps(other))
 
     @callback
     def _bring_back(self, visit: _Visit) -> None:

@@ -41,5 +41,7 @@ describe("a lamp that wakes", () => {
   it("gets brighter as the server does it", () => {
     expect([0, 5, 10, 20].map((m) => rises(m, 60))).toEqual([1, 5, 16, 60]);
     expect([4, 5, 20].map((m) => rises(m, 60, { after: 5, most: 50 }))).toEqual([0, 1, 50]);
+    // with less time, a lamp that comes late still comes, in the last minute
+    expect([8, 9, 10].map((m) => rises(m, 60, { after: 15 }, 10))).toEqual([0, 1, 60]);
   });
 });

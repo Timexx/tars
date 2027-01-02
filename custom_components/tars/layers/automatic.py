@@ -227,6 +227,10 @@ class AutomaticLayer(Layer):
             return None  # nobody can see how it is. If it comes back as it was, the reason is still true.
         return {"reason": deed.reason, "on": deed.on, "at": deed.at}
 
+    def left_by_tars(self, lamp: str) -> bool:
+        """Whether the lamp is as TARS has left it by itself, and not because a person asked for it."""
+        return self.why(lamp) is not None and not self._deeds[lamp].hand
+
     def is_on_for(self, lamp: str, *reasons: str) -> bool:
         """Whether the lamp is on because of one of these."""
         return (why := self.why(lamp)) is not None and why["on"] and why["reason"] in reasons

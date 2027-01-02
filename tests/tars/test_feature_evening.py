@@ -560,3 +560,51 @@ async def test_coming_home_to_a_home_that_looked_lived_in(flat: House, clock) ->
     await clock.on(seconds=30)
     assert flat.on("sofa", "shelf")
     assert (flat.why("sofa"), flat.why("shelf")) == ("evening", "evening")
+
+
+# ---------------------------------------------------------------- beside the lamps of people
+
+
+@pytest.mark.parametrize(
+    ("case", "comes"),
+    [
+        ("another lamp", True),
+        ("another lamp since the morning, and this one off by TARS", True),
+        ("this one off by hand yesterday", True),
+        ("this one off by hand", False),
+        ("all of them off by hand", False),
+        ("asked to be left alone", False),
+    ],
+)
+async def test_it_comes_beside_a_lamp_somebody_has_on(hass, flat: House, clock, case: str, comes: bool) -> None:
+    """Whoever sits on the sofa with light on is at home: that is what the light of the evening is for."""
+    await begin(flat, on=("shelf",), when="evening")
+    flat.settings["options"]["evening"]["morning"] = {"from": 400, "until": 500, "lamps": [flat.ids["shelf"]]}
+    await flat.save()
+    if "yesterday" in case:
+        await clock.to(at(6, 10, 19))
+        await flat.set("shelf", "off")
+        await clock.to(at(6, 11, 12))
+    if "morning" in case:
+        await clock.to(at(6, 11, 7))
+    await clock.on(minutes=5)
+    await flat.set("sofa", "on", brightness=80)
+    if "morning" in case:
+        await clock.to(at(6, 11, 12))
+        assert not flat.on("shelf")
+    if case == "this one off by hand":
+        await flat.set("shelf", "on")
+        await clock.on(minutes=5)
+        await flat.set("shelf", "off")
+    if case == "all of them off by hand":
+        await clock.on(minutes=5)
+        await flat.set("sofa", "off")
+    if "alone" in case:
+        await flat.tars.hold.async_hold(["living_room"], at(6, 10, 22).time())
+    await clock.on(minutes=5)
+    assert flat.tars.hold.is_held("living_room")
+    day = 11 if "yesterday" in case or "morning" in case else 10
+    await clock.to(at(6, day, 18, 0, 10))
+    assert flat.on("shelf") is comes
+    # and the sofa stays as it was left
+    assert flat.now("sofa").state == ("off" if "all" in case else "on")

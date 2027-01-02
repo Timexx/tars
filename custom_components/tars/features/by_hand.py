@@ -32,8 +32,11 @@ class ByHand(Feature):
 
     def __init__(self, tars: Tars) -> None:
         super().__init__(tars)
-        # room -> whether somebody was seen in it when its light was chosen last
+        # room -> whether somebody was seen in it when its light was chosen last, and when that was
         self.inside: dict[str, bool] = {}
+        self.chosen_at: dict[str, datetime] = {}
+        # room -> the first touch of those that hold it now
+        self._begun: dict[str, datetime] = {}
         # a lamp may have power again before anything has begun
         tars.automatic.sensed = self._sensed
 
@@ -112,6 +115,8 @@ class ByHand(Feature):
             return
         if new.state == old.state != STATE_ON:
             return
+        if not self._before.get(room) and not self.tars.hold.is_by_hand(room):
+            self._begun[room] = new.last_changed if new.state != old.state else new.last_updated
         self._before.setdefault(room, {}).setdefault(new.entity_id, old)
         self.after(f"look {room}", SETTLE, lambda: self._look(room))
 
@@ -132,6 +137,7 @@ class ByHand(Feature):
         states = [self.things.state(sensor) for sensor in self.things.sensors(room, "motion", "presence")]
         seen = [state for state in states if state]
         self.inside[room] = not seen or any(state.state == STATE_ON for state in seen)
+        self.chosen_at[room] = dt_util.utcnow()
         dark = {other: since for other, since in self._dark.items() if other != room}
         if not lit:
             dark[room] = dt_util.utcnow()
@@ -150,7 +156,19 @@ class ByHand(Feature):
             return
         self._before.pop(room, None)
         self.forget(f"look {room}")
+        if not self.tars.hold.is_by_hand(room):
+            self._begun[room] = dt_util.utcnow()
         self._take(room, lit)
+
+    def spared(self, lamp: str) -> bool:
+        """In a room that is held only because somebody has light on there: whether nobody has touched this lamp since
+        that began. What is known from before a restart is not enough to say so."""
+        room, state = self.things.room_of(lamp), self.things.state(lamp)
+        if room is None or state is None or room in self._dark or not self.tars.hold.is_by_hand(room):
+            return False
+        if self.tars.automatic.left_by_tars(lamp):
+            return True
+        return (begun := self._begun.get(room)) is not None and state.last_changed < begun
 
     # ------------------------------------------------------------------ a dark room that everybody has left
 

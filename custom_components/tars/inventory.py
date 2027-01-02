@@ -35,6 +35,13 @@ COLOR_MODES = frozenset({"hs", "xy", "rgb", "rgbw", "rgbww"})
 LOCKS = re.compile(
     r"(?:child|button|key|keypad|local|wall|switch)[ _-]?lock|kindersicherung|tasten-?sperre|bedien-?sperre", re.IGNORECASE
 )
+# a thermometer inside a machine or behind it, and one that says it is that of the room
+NO_ROOM = re.compile(
+    r"coil|pipe|discharge|exhaust|suction|compressor|condens|evaporat|refrigerant|heat.?sink|water|flow|return|outdoor"
+    r"|outside|external|target|set.?point|wärmetauscher|rohr|verdichter|wasser|vorlauf|rücklauf|au(?:ß|ss)en|soll",
+    re.IGNORECASE,
+)
+ROOM = re.compile(r"indoor|inside|internal|room|ambient|innen|raum|zimmer", re.IGNORECASE)
 # what makers call a socket
 SOCKET = re.compile(r"\b(?:plug|outlet|socket)\b|^LOM\d", re.IGNORECASE)
 COVERS = frozenset({None, "blind", "shutter", "curtain", "shade", "awning", "window"})
@@ -287,6 +294,7 @@ class Reader:
         """What else the same Home Assistant device measures."""
         roles: dict[str, str] = {}
         power: list[Item] = []
+        warmth: list[Item] = []
         for item in self.siblings.get(main.device_id or "", ()):
             device_class = item.device_class
             if item.domain == "sensor":
@@ -297,7 +305,9 @@ class Reader:
                 elif device_class == "power":
                     power.append(item)
                 # a category here means the warmth of the electronics, not of the room
-                elif device_class in ("temperature", "humidity") and not item.category:
+                elif device_class == "temperature" and not item.category:
+                    warmth.append(item)
+                elif device_class == "humidity" and not item.category:
                     roles.setdefault(device_class, item.entity_id)
             elif item.domain == "binary_sensor" and BINARY_KINDS.get(device_class) == "presence" and not item.category:
                 roles.setdefault("occupancy", item.entity_id)
@@ -308,7 +318,26 @@ class Reader:
             power = [item for item in power if self.name_of(item).casefold().startswith(start)]
         if len(power) == 1:
             roles["power"] = power[0].entity_id
+        if air := self.air_of(main, warmth):
+            roles["temperature"] = air.entity_id
         return roles
+
+    def air_of(self, main: Item, found: list[Item]) -> Item | None:
+        """The one of several thermometers that is about the air of the room. An air conditioner has some in its pipes."""
+        if len(found) < 2:
+            return found[0] if found else None
+
+        def says(item: Item, words: re.Pattern[str]) -> bool:
+            entry = item.entry
+            names = (entry.translation_key, entry.original_name, entry.name) if entry else (self.name_of(item),)
+            return any(name and words.search(name) for name in names)
+
+        fitting = [item for item in found if not says(item, NO_ROOM)]
+        if best := next((item for item in fitting if says(item, ROOM)), None):
+            return best
+        if main.domain == "climate":  # it knows by itself how warm the room is
+            return fitting[0] if len(fitting) == 1 else None
+        return (fitting or found)[0]
 
     def is_lock(self, item: Item) -> bool:
         """Whether this switch locks the buttons. Every language calls it something else, the integration does not."""

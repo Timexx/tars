@@ -90,8 +90,8 @@ export interface Home {
   roomModes: HomeRoomMode[];
   /** when a device goes off by itself, by device */
   timers: Record<string, string>;
-  /** the next waking light. `at`: when it is fully bright · `skip`: it is left out once · `now`: it is getting brighter */
-  wake: { room: string; at: string; skip: boolean; now: boolean; days: WakeDay[] } | null;
+  /** the next waking light. `at`: the alarm time · `before`: so many minutes before it begins, see `wakeSpan` · `skip`: it is left out once · `now`: it is getting brighter */
+  wake: { room: string; at: string; before: number; skip: boolean; now: boolean; days: WakeDay[] } | null;
   /** the light of the evening, and of the morning if there is one: the next time of each, until it is over */
   evening: EveningTime[] | null;
   /** blinds that somebody has sent somewhere, by device, until they are there */

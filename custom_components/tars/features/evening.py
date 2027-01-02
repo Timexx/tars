@@ -28,7 +28,7 @@ from ..layers.curve import Glow
 from ..layers.day import EffectiveDay, tars_date, wall_time
 from ..takeover.decide import darkens, lights
 from . import Feature, Finding, Json
-from .by_hand import SETTLE
+from .by_hand import SETTLE, ByHand
 
 if TYPE_CHECKING:
     from .motion import Motion
@@ -178,8 +178,13 @@ class Evening(Feature):
             "color_temp_kelvin": glow.kelvin,
             "transition": FADE_ON if by is None else FADE_ASKED,
         }
-        switch = self.tars.automatic.async_switch
-        self.do(switch(lamps, True, part, data, follow=True, by=by, urgent=by is not None))
+        # Whoever has a lamp on at the sofa when it gets dark is at home, and that is what this light is for.
+        by_hand = cast(ByHand, self.tars.features["by_hand"])
+        free = [lamp for lamp in lamps if by is not None or by_hand.spared(lamp)]
+        for going, urgent in (([lamp for lamp in lamps if lamp not in free], False), (free, True)):
+            if going:
+                switch = self.tars.automatic.async_switch(going, True, part, data, follow=True, by=by, urgent=urgent)
+                self.do(switch)
 
     # ------------------------------------------------------------------ the times of a day
 
@@ -219,12 +224,14 @@ class Evening(Feature):
 
     def _off_at(self, day: date) -> datetime:
         """When everything goes off: with the night, or at a time of its own. Whoever begins the night early means that
-        as well."""
-        night = self._night_at(day)
+        as well, unless they have said that what is on stays on."""
+        early, night = self.tars.day.is_early(day), self._night_at(day)
+        if early and self.tars.day.keeps_lights(day):
+            early, night = False, _moment(day, self.tars.day.planned_night(day))
         if (own := self.options.get("offAt")) is None:
             return night
         at = _moment(day, own["free" if self._day(day).free_evening else "work"])
-        return min(at, night) if self.tars.day.is_early(day) else at
+        return min(at, night) if early else at
 
     def _evening_of(self, day: date) -> _Time | None:
         """None if the sun only sets when it would be over."""

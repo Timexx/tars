@@ -23,7 +23,7 @@ import type { TryMode } from "./room-modes";
 import "./extras";
 import type { ExtraActions } from "./extras";
 import { sensorChips } from "./cameras";
-import { apartRows, apartSheet, apartStyle, wakeRows, wakeSheet, type Desk } from "./apart";
+import { apartRows, apartSheet, apartStyle, wakeRows, wakeSheet, wakeWhen, type Desk } from "./apart";
 import { box, boxStyle, line, lines, roomLine } from "./box";
 import { same } from "../core/review";
 import type { Live } from "../moments/editor";
@@ -184,7 +184,8 @@ export class TarsPage extends LitElement {
   private emit(name: string, detail?: unknown) { this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true })); }
   private go(place: Partial<Place>) { this.emit("go", place); }
   private open(sheet: Sheet, room = "") {
-    this._sheet = sheet; this._finer = new Set();
+    // "More" in a sheet begins closed. What is open on the page below stays, for whoever comes back to it.
+    this._sheet = sheet; this._finer = new Set([...this._finer].filter((key) => key !== "apart"));
     if (room) this._room = room;
     this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".sheet")?.focus({ preventScroll: true }));
   }
@@ -722,7 +723,8 @@ export class TarsPage extends LitElement {
     if (f === "follow") return html`${hero}${box({ ...question, wide: true }, this.byRoom((d) => isLamp(d, s) && !!d.can, o.follow.lamps, (x, ids, on) => (x.options.follow.lamps = some(x.options.follow.lamps, ids, on))))}`;
     if (f === "wake") return html`${hero}${box(question, html`<div class="chips" role="radiogroup" aria-label=${question.title}>${lit.map((r) => this.pick(r.name, o.wake.room === r.id, () => this.store.change((x) => { x.options.wake.room = r.id; x.options.wake.lamps = lampsOf(r.id).map((d) => d.id); }), roomIcon(r.icon, 18)))}</div>`)}
       ${box({ title: t("ask.wake.at"), note: t("ask.wake.at.sub") }, lines((["work", "free"] as const).map((key) => { const on = !s.house.skip[key].includes("waking"), day = t(`house.${key}`); return line(day, html`<span class="ctl">${on ? this.time(s.house.plan[key].waking, (v) => this.setPhase("waking", v, key), day, limits("waking")) : nothing}<button class="swb" role="switch" aria-checked=${on} aria-label=${`${day}: ${t("ask.wake.on")}`} @click=${() => this.skipPhase("waking", key)}><span class="sw"></span></button></span>`, t(on ? "ask.wake.on" : "ask.wake.off")); })))}
-      ${o.wake.room ? box({ title: t("ask.wake.lamps"), wide: true }, html`<div class="chips">${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}</div>${this.taken(woke && woke.lamps.length === o.wake.lamps.length && woke.lamps.every((id) => o.wake.lamps.includes(id)) ? woke.from : undefined)}`) : nothing}
+      ${wakeWhen(this.desk, !o.wake.room)}
+      ${o.wake.room ? box({ title: t("ask.wake.lamps") }, html`<div class="chips">${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}</div>${this.taken(woke && woke.lamps.length === o.wake.lamps.length && woke.lamps.every((id) => o.wake.lamps.includes(id)) ? woke.from : undefined)}`) : nothing}
       ${this.inSettings ? this.finer("wake", t("more.wake"), !!o.wake.each || o.wake.stays !== undefined, () => html`${this.inv.devices.filter((d) => o.wake.lamps.includes(d.id) && d.can).length > 1 ? box({ title: t("wake.order"), note: t("wake.order.sub"), wide: true }, wakeRows(this.desk, (lamp) => { this._about = lamp; this.open("waking"); })) : nothing}
       ${box({ title: t("wake.stays"), note: t("wake.stays.sub") }, this.segment(t("wake.stays"), [...new Set([30, 45, 60, 90, o.wake.stays ?? 60])].sort((a, b) => a - b).map((n) => [n, t("ask.minutes", n)] as [number, string]), o.wake.stays ?? 60, (v) => this.store.change((x) => { if (v === 60) delete x.options.wake.stays; else x.options.wake.stays = v; })))}
       ${box({ title: t("wake.home"), note: t(this.inv.people.length ? "wake.home.sub" : "wake.home.none"), turn: { on: !!o.wake.home, disabled: !this.inv.people.length, flip: () => this.store.change((x) => { if (x.options.wake.home) delete x.options.wake.home; else x.options.wake.home = true; }) } })}`) : nothing}`;

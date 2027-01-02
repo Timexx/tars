@@ -4,7 +4,7 @@ docs/features.md."""
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -256,6 +256,32 @@ async def test_night_now_is_the_night_for_everything(flat: House, clock: Any) ->
     assert flat.tars.day.phase != "night"
 
 
+async def test_the_night_can_begin_without_switching_off(flat: House, clock: Any) -> None:
+    """One of them goes to bed with a film, the other one still sits in the light."""
+    await begin(flat)
+    await clock.to(at(10, 22, 10))
+    lit = flat.lit()
+    assert flat.tars.day.turn("night", keep=True) and flat.tars.day.phase == "night"
+    await clock.to(at(10, 23, 50))
+    assert flat.lit() == lit and len(lit) > 1
+    await clock.to(at(11, 0, 1))
+    assert flat.lit() == {"bed"}
+
+
+async def test_without_a_time_of_its_own_everything_goes_off_with_the_night_of_the_plan(flat: House, clock: Any) -> None:
+    await begin(flat)
+    del flat.settings["options"]["evening"]["offAt"]
+    await flat.save()
+    await clock.to(at(10, 22, 10))
+    lit = flat.lit()
+    flat.tars.day.turn("night", keep=True)
+    await flat.restart()
+    await clock.to(at(10, 22, 59))
+    assert flat.lit() == lit
+    await clock.to(at(10, 23, 1))
+    assert flat.lit() < lit
+
+
 @pytest.fixture
 def can_act(hass: HomeAssistant, flat: House, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     services.async_register(hass)
@@ -270,6 +296,9 @@ async def test_the_action(flat: House, clock: Any, can_act: None) -> None:
         assert flat.tars.day.turned == "night"
     await act(flat, "day", to="plan")
     assert flat.tars.day.turned is None and flat.tars.day.phase != "night"
+    await act(flat, "day", to="night", keep_lights=True)
+    assert flat.tars.day.keeps_lights(date(2026, 6, 10))
+    await act(flat, "day", to="plan")
     await flat.hass.auth.async_create_user("Owner", group_ids=["system-admin"])
     with pytest.raises(Unauthorized):  # may only use one lamp
         await act(flat, "day", await person(flat, "sofa"), to="night")

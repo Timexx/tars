@@ -9,7 +9,7 @@ and off. Whoever takes over from an automation ([takeover.md](takeover.md)) gets
 | `motion` | Light on motion | on when somebody comes, off when the room has been empty for a while |
 | `evening` | Evening light | on when it gets dark or when the evening begins, off when the night begins or at a time of its own. Also in the morning, for those who like it |
 | `follow` | Light follows the day | lamps that are on get warmer and calmer with the day |
-| `wake` | Waking up gently | light that slowly gets brighter until the alarm time |
+| `wake` | Waking up gently | light that slowly gets brighter until the alarm time, or from then on |
 | `timer` | Switch-off timer | a device goes off after the time somebody chose |
 | `climate` | Room air | says when a room has been too damp or too dry for long |
 | `simulation` | Looks lived in | light at believable times while away |
@@ -143,7 +143,7 @@ dark in daytime as well).
 | `after` | seconds until the light goes off, 5 to 14400. Also counts for room modes and the night rest of guests: `motion.behind(room)` is the one answer |
 | `lux` | below this it is dark, instead of 40 |
 | `bright` | above this, measured for ten minutes, the light goes off although somebody is there. If it then gets dark within two minutes, TARS has measured its own light: on again, and not once more during this visit. Only light TARS has switched on itself |
-| `empty` | what somebody has chosen by hand ends as soon as the room is empty |
+| `empty` | what somebody has chosen by hand ends as soon as the room is empty. Switched on before anybody is there, such as with the phone, it waits ten minutes for them |
 | `back` | the light from before, see below |
 | `away` | light on motion also while everybody is away, but not while a robot vacuum is on its way |
 
@@ -156,6 +156,9 @@ dark in daytime as well).
 - Away for less than 60 seconds is the same visit.
 - Whoever changes something in between has decided anew: nothing comes back.
 - After more than `minutes` it does not come back, nor if there is no light left in the room `with`. Then the room is like any other that is empty.
+- The same holds for light somebody chooses while they are there: after more than `minutes` since then it goes off when they leave. They have cooked or eaten there, and nobody wants it on until the night.
+- Whoever only switches off has chosen nothing that could stay: what TARS had on by itself goes off as always.
+- When the last light in the room `with` goes off, the light from before goes off as well, half a minute later. Not if it was chosen while that room was dark already.
 - A restart changes nothing.
 
 ## Evening light
@@ -168,7 +171,8 @@ begins, and only in the evening: `level` (percent), `until` (`work` and `free`, 
   winter is as cosy as in the evening, whatever the day is like, and one that stays on after the night has begun does not get as dark as the night. `level` is always
   the same brightness, warmer it gets all the same. Changing it shows at once.
 - **On** once a day: `dark` at sunset, `evening` when the phase begins (without the phase at sunset). Only lamps that are off, with
-  this light and `follow`, fading in over 5 seconds. Not in a held room. Not if it would be over already.
+  this light and `follow`, fading in over 5 seconds. In a room that is held because somebody has light on there, those that nobody has touched since: whoever sits on the sofa is at home, and that is what
+  this light is for. Not where somebody has switched everything off or asked for a pause. Not if it would be over already.
 - **Off** when `night` begins (on days without it at 03:00, when the day of TARS ends): every
   lamp in `off` that is on, fading out over 20 seconds. In a held room when the hold ends, as long as it is still night. During a party when the party
   ends, as long as it is still night. With `until` all lamps in `on` go off at that time instead, whether they are in `off` or not, and
@@ -202,20 +206,22 @@ begins, and only in the evening: `level` (percent), `until` (`work` and `free`, 
 
 `options.wake`: `room`, `lamps`. The time is the beginning of `waking` in the plan of the day. Whoever sleeps in has left it out.
 
-- Begins 20 minutes earlier with 1 % and is fully bright at the alarm time. A step every 60 seconds with a fade of 60 seconds. Slowly at
+- **When it begins** is the choice of whoever is woken, `before`: 1 to 60 minutes before the alarm time, and then it is fully bright at that time. 20 if nothing is set. `0`: it begins at the
+  alarm time and is fully bright 20 minutes later. What is going on ends as it began, a change counts from the next morning on. An automation that wakes begins at its time, so TARS goes on with `0` when it takes over.
+- It begins with 1 %. A step every 60 seconds with a fade of 60 seconds. Slowly at
   first: the eye sees twice as much light as one step, so brightness follows a curve (`(t ** 2)`), not a line.
 - Lamps with colour go from deep orange (255, 118, 38) to warm apricot (255, 165, 85). White comes later in the day, never here.
   Lamps with white tones only stay at their warmest. The goal is the brightness of `waking`.
 - If a lamp of the room is already on when it begins, somebody is up: nothing happens today.
 - If somebody touches one of the lamps, today's waking light ends, and what they did stays.
-- 60 minutes after the alarm time the lamps go off, fading over 60 seconds, if they are still on because of it. Until then they stay
-  as they are: the light of the day is only just getting brighter by then, and following it would make them dark again. If the room
-  is held at that moment or a lamp is out of reach, it goes off as soon as that is over.
+- 60 minutes after it is fully bright the lamps go off, fading over 60 seconds, if they are still on because of it. Until then they stay
+  as they are: the light of the day is only just getting brighter by then, and following it would make them dark again. If somebody
+  has asked for a pause or a lamp is out of reach, it goes off as soon as that is over. Another lamp of the room that somebody has switched on does not keep these on.
 - The hold that comes from switching off the light in the evening ends when it begins. A hold somebody asked for stays: no waking light then.
 - **On one day at another time, or not at all:** `tars/home/wake` with `date` (one of the next 14 mornings) and `at`: a minute of that day, `null` to sleep in, or `usual`.
   It works on days without `waking` too. That is remembered with the date, never for longer. The plan of the day stays as it is, only the light comes at another time.
 - While it gets brighter: a little later or earlier goes on from there. Much later or not at all: the light goes off, and comes again when it is time.
-- **One lamp after the other:** `each[lamp]` with `after` (begins so many minutes later, 1 to 19) and `most` (never brighter than this). First the floor, last the lamp beside the bed.
+- **One lamp after the other:** `each[lamp]` with `after` (begins so many minutes later, 1 to 19, at the latest a minute before the end) and `most` (never brighter than this). First the floor, last the lamp beside the bed.
 - `stays`: minutes until it goes off, instead of 60.
 - `home: true`: not while TARS is certain that nobody is there, so when every person is known to be somewhere else. Suggested for new homes.
 - `skip: true` leaves out the next one, `skip: false` takes that back.
@@ -228,6 +234,7 @@ begins, and only in the evening: `level` (percent), `until` (`work` and `free`, 
 
 - **Night now:** the sheet behind the mode button, `button.tars_night_now`, or the action `tars.day` with `to: night`. The phase `night` begins, and whatever goes off at night goes off. One tap takes it
   back (`to: plan`), as long as the night would not have begun anyway.
+- **The night begins, and the light stays:** `keep_lights: true` with `to: night`. New light is that of the night, and what is on stays on until its usual time: for a film in bed while somebody else is still up.
 - **We are up:** the same in the morning, `button.tars_up_now` or `to: up`. The day begins for the whole home, and the waking light does not come.
 - **Whoever is in the bathroom early is up** (`house.up`: `rooms`, `from`): two minutes there, not before `from`, and the day begins. This only ends the night for the rooms. Whoever
   is still asleep is woken as planned.
@@ -366,7 +373,7 @@ lamps of a new room as `without`, so that TARS lights exactly what was lit befor
 /** when a device goes off, by device */
 timers: Record<string, string>
 /** the next waking light. `skip`: it is left out once. `days`: the next 14 mornings, in minutes of the day, null: no light */
-wake: { room: string; at: string; skip: boolean; now: boolean; days: { date: string; at: number | null; usual: number | null }[] } | null
+wake: { room: string; at: string; before: number; skip: boolean; now: boolean; days: { date: string; at: number | null; usual: number | null }[] } | null
 /** the next evening, and the next morning if there is one. `to`: as usual, `most`: the latest for once, `lamps`: until when each of them, null: not this time */
 evening: { is: "evening" | "morning"; from: string; to: string; most: string; light?: boolean; stays?: string[]; lamps: Record<string, string | null> }[] | null
 /** blinds on their way, in percent closed. `seconds`: for the whole way, `passed`: since it set off */

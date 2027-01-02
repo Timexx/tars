@@ -393,7 +393,7 @@ export class World extends EventTarget {
       return { date, usual, at: date in this.mornings ? this.mornings[date] : usual };
     });
     const ahead = days.filter((_, i) => i > 0 || minute < (days[0].at ?? days[0].usual ?? 0)).slice(0, 14), next = ahead.find((d) => d.at !== null || d.usual !== null) ?? ahead[0], [y, m, d] = next.date.split("-").map(Number);
-    return { room: w.room, at: new Date(y, m - 1, d, 0, next.at ?? next.usual ?? 420).toISOString(), skip: next.at === null, now: false, days: ahead };
+    return { room: w.room, at: new Date(y, m - 1, d, 0, next.at ?? next.usual ?? 420).toISOString(), before: w.before ?? 20, skip: next.at === null, now: false, days: ahead };
   }
   private last?: number;
   private lit = false;

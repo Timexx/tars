@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -785,3 +788,22 @@ async def test_a_night_light_in_a_room_held_by_hand_comes_back_too(
     await night_light_without_power(house, clock, "on", 1, False)
     await clock.on(seconds=35)
     assert house.level("sofa") == 5
+
+
+async def test_the_answer_in_the_docs_is_all_a_phone_gets(
+    hass: HomeAssistant, settings: dict[str, Any], clock: Clock
+) -> None:
+    """People decide by docs/guests.md whether they trust this. So what stands there has to be the whole truth."""
+    docs = (Path(__file__).parents[2] / "docs" / "guests.md").read_text(encoding="utf-8")
+    told = docs[docs.index("### What travels") : docs.index("### How long a phone has rights")]
+    shown = re.search(r"```json\n(.*?)\n```", told, re.DOTALL)
+    assert shown
+    house = await guest_home(hass, settings)
+    grant = await connect(house, await invite(house, "Robin"))
+    answer = await do(house, grant, "scene", "cosy")
+    assert json.loads(shown[1]) == answer
+    # every field is explained, also those only some rooms have
+    explained = {
+        word for row in re.findall(r"^\| (`.*?) \|", told, re.MULTILINE) for word in re.findall(r"`(\w+)`", row)
+    }
+    assert explained == answer.keys() - {"state"} | {"blind", "rest"}

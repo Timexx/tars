@@ -48,7 +48,7 @@ const OPTIONS: { [F in keyof Options]: Record<keyof Options[F], How> } = {
   motion: { rooms: "rooms", minutes: "minutes", without: "devices", dark: "rooms", each: "finer" },
   evening: { on: "devices", off: "devices", when: "when", level: "finer", until: "finer", morning: "finer", offAt: "finer" },
   follow: { lamps: "devices" },
-  wake: { room: "room", lamps: "devices", each: "finer", stays: "finer", home: "finer" },
+  wake: { room: "room", lamps: "devices", each: "finer", before: "finer", stays: "finer", home: "finer" },
   timer: { devices: "devices" },
   climate: { rooms: "rooms", from: "percent", to: "percent" },
   simulation: { lamps: "devices" },

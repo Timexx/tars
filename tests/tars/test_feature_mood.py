@@ -221,6 +221,108 @@ async def test_whoever_is_in_the_room_keeps_what_they_choose(hass: HomeAssistant
     assert (flat.on("spots"), flat.level("pendant")) == (False, 10)
 
 
+@pytest.mark.parametrize(("stays", "sofa", "lit"), [(10, True, True), (55, True, False), (10, False, False)])
+async def test_who_chooses_light_in_the_room_and_stays_was_busy_there(
+    hass: HomeAssistant, flat: House, clock: Any, stays: int, sofa: bool, lit: bool
+) -> None:
+    """Dimmed for dinner: whoever gets up after an hour does not leave it on until the night."""
+    await begin(flat, **BACK)
+    if sofa:
+        await flat.set("sofa", "on", by=PERSON, brightness=77)
+    await flat.set("eye", "on")
+    await clock.on(minutes=30)
+    await flat.set("spots", "off", by=PERSON)
+    await flat.set("pendant", "on", by=PERSON, brightness=51)
+    await clock.on(minutes=stays)
+    assert flat.on("pendant")
+    await flat.set("eye", "off")
+    await clock.on(seconds=45)
+    assert flat.on("pendant") is lit
+    assert flat.tars.hold.is_by_hand("kitchen") is lit
+
+
+async def test_one_lamp_by_hand_does_not_keep_the_others_on(hass: HomeAssistant, flat: House, clock: Any) -> None:
+    """Another app switches off all lamps but the one it does not know."""
+    await begin(flat, **BACK)
+    await flat.set("eye", "on")
+    await clock.on(minutes=2)
+    assert flat.on("spots", "pendant")
+    await flat.set("spots", "off")
+    await clock.on(minutes=2)
+    await flat.set("eye", "off")
+    await clock.on(seconds=45)
+    assert flat.lit() == set()
+
+
+async def test_who_only_switches_off_leaves_nothing_on(hass: HomeAssistant, flat: House, clock: Any) -> None:
+    """One lamp off, and the rest was on because of TARS. With light next door it would stay until the night."""
+    await begin(flat, **BACK)
+    await flat.set("sofa", "on", by=PERSON, brightness=77)
+    await flat.set("eye", "on")
+    await clock.on(minutes=2)
+    assert flat.on("spots", "pendant")
+    await flat.set("spots", "off", by=PERSON)
+    await clock.on(minutes=2)
+    assert flat.on("pendant") and flat.tars.hold.is_by_hand("kitchen")
+    await flat.set("eye", "off")
+    await clock.on(seconds=45)
+    assert flat.lit() == {"sofa"}
+
+
+async def test_without_a_room_next_door_only_the_time_counts(hass: HomeAssistant, flat: House, clock: Any) -> None:
+    await begin(flat, after=30, back={"minutes": 20})
+    for minutes, lit in ((10, True), (25, False)):
+        await flat.set("eye", "on")
+        await flat.set("pendant", "on", by=PERSON, brightness=51)
+        await clock.on(minutes=minutes)
+        await flat.set("eye", "off")
+        await clock.on(minutes=5)
+        assert flat.on("pendant") is lit
+
+
+async def test_who_only_walks_through_later_does_not_end_it(
+    hass: HomeAssistant, flat: House, clock: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The time since it was chosen does not count, only how long they stay. Also while it is too bright for a visit."""
+    report = light_sensor(hass, flat, monkeypatch)
+    await report(900)
+    await begin(flat, **BACK)
+    await evening(hass, flat)
+    for _ in range(3):
+        await clock.on(minutes=40)
+        await walk(flat, clock, 30)
+        await clock.on(minutes=1)
+        assert mood(flat) == MOOD
+
+
+@pytest.mark.parametrize("walked", [False, True])
+async def test_it_goes_with_the_light_next_door(hass: HomeAssistant, flat: House, clock: Any, walked: bool) -> None:
+    await begin(flat, **BACK)
+    await evening(hass, flat)
+    await clock.on(minutes=5)
+    if walked:
+        await walk(flat, clock, 20)
+        await clock.on(minutes=5)
+    # one scene after the other: for a moment it is dark there
+    await flat.set("sofa", "off", by=PERSON)
+    await clock.on(seconds=10)
+    await flat.set("sofa", "on", by=PERSON, brightness=30)
+    await clock.on(minutes=5)
+    assert mood(flat) == MOOD
+    await flat.set("sofa", "off", by=PERSON)
+    await clock.on(seconds=20)
+    assert mood(flat) == MOOD
+    await clock.on(seconds=20)
+    assert flat.lit() == set() and not flat.tars.hold.is_by_hand("kitchen")
+
+
+async def test_chosen_while_it_is_dark_next_door_it_stays(hass: HomeAssistant, flat: House, clock: Any) -> None:
+    await begin(flat, **BACK)
+    await flat.set("pendant", "on", by=PERSON, brightness=51)
+    await clock.on(minutes=30)
+    assert flat.on("pendant")
+
+
 async def test_chosen_from_next_door_right_after_leaving(hass: HomeAssistant, flat: House, clock: Any) -> None:
     await begin(flat, **BACK)
     await walk(flat, clock, 20)
@@ -425,6 +527,20 @@ async def test_by_hand_until_the_room_is_empty(hass: HomeAssistant, flat: House,
     assert flat.lit() == set() and not flat.tars.hold.is_held("kitchen")
     await flat.set("eye", "on")
     assert flat.level("spots") > 10
+
+
+async def test_switched_on_for_who_is_on_the_way(hass: HomeAssistant, flat: House, clock: Any) -> None:
+    """With the phone, before they get there. Seconds later it would be dark again."""
+    await begin(flat, after=5, empty=True)
+    await flat.set("pendant", "on", by=PERSON, brightness=51)
+    await clock.on(minutes=9)
+    assert flat.on("pendant")
+    await walk(flat, clock, 60)
+    await clock.on(seconds=10)
+    assert flat.lit() == set()
+    await flat.set("pendant", "on", by=PERSON, brightness=51)
+    await clock.on(minutes=11)
+    assert flat.lit() == set()  # nobody has come
 
 
 async def test_dark_by_hand_until_the_room_is_empty(hass: HomeAssistant, flat: House, clock: Any) -> None:

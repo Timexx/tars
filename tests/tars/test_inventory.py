@@ -730,6 +730,35 @@ def test_on_another_device_the_values_belong_to_that_device(home, entity_id, inf
     assert (entities["temperature"], entities["humidity"]) == ("sensor.thing_temperature", "sensor.thing_humidity")
 
 
+MACHINE = {
+    "coil": "Indoor coil temperature",
+    "pipe": "Discharge pipe temperature",
+    "outside": "Outdoor temperature",
+}
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "more", "air"),
+    [
+        # an air conditioner that tells all it knows
+        ("climate.thing", {"inside": "Indoor temperature"}, "inside"),
+        ("climate.thing", {"own": "Temperature"}, "own"),
+        # it knows the warmth of the room by itself, so none is better than that of a pipe
+        ("climate.thing", {}, None),
+        ("climate.thing", {"one": "Zone A", "two": "Zone B"}, None),
+        ("switch.thing", {"own": "Temperature"}, "own"),
+        ("switch.thing", {}, "coil"),
+    ],
+)
+def test_the_warmth_of_a_pipe_is_not_that_of_the_room(home, entity_id, more, air):
+    device = home.device("Thing")
+    home.entity(entity_id, device)
+    for key, name in (MACHINE | more).items():
+        home.entity(f"sensor.{key}", device, device_class="temperature", name=name)
+    found = next(d for d in home.read()["devices"] if d["entities"]["main"] == entity_id)
+    assert found["entities"].get("temperature") == (f"sensor.{air}" if air else None)
+
+
 def test_weather_and_system_values_are_not_a_room(home):
     climate_sensor(home, "forecast", service=True)
     station = climate_sensor(home, "station")

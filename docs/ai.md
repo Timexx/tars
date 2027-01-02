@@ -8,6 +8,89 @@ People can talk to the AI they already use, and it fills in what they would othe
 | Directly | The AI speaks to TARS through the MCP server of Home Assistant, at `/api/mcp/tars` |
 | By copying | TARS gives a text to paste into any AI, the person pastes the answer back. Always works, also without any connection |
 
+## How safe is it
+
+What is light comes from outside, what is in the dark field happens in your Home Assistant. Through TARS, the only way from an AI to your settings is your yes, in
+orange. The dotted line goes around TARS, more about it below.
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "fontSize": "15px", "lineColor": "#938b7f", "textColor": "#f2efe9", "titleColor": "#f2efe9", "primaryColor": "#3a3834", "primaryTextColor": "#f2efe9", "primaryBorderColor": "#6f695f", "edgeLabelBackground": "#1d1b18"}, "flowchart": {"rankSpacing": 40, "nodeSpacing": 28, "padding": 14, "wrappingWidth": 330, "subGraphTitleMargin": {"top": 8, "bottom": 14}}}}%%
+flowchart TB
+  accTitle: The way of a proposal from an AI
+  accDescr: An AI comes in with your sign-in and gets three tools, or you paste its answer. TARS checks the proposal, it waits, and only your yes saves it.
+  ai["<b>Directly</b><br>your AI app, with your sign-in"]:::outside
+  copy["<b>By copying</b><br>any AI, without a sign-in"]:::outside
+
+  subgraph home[" "]
+    login["<b>Sign-in of Home Assistant</b><br>only administrators"]:::step
+    gate["<b>TARS asks again at every call</b><br>an administrator? through the open entrance?"]:::step
+    tools["<b>Three tools, no more</b><br>read the home, check a proposal, hand it over"]:::step
+    fits["<b>Does everything fit?</b><br>what TARS does not know is refused"]:::step
+    waits["<b>The proposal waits</b><br>nothing has changed"]:::step
+    yes["<b>You read it and say yes</b>"]:::person
+    saved["<b>TARS saves it</b><br>and you can undo it"]:::step
+  end
+  rest["<b>The rest of Home Assistant</b><br>TARS can't guard this"]:::no
+
+  ai --> login --> gate --> tools --> fits
+  copy --> fits
+  fits --> waits --> yes --> saved
+  ai -.-> rest
+  class home field
+
+  classDef outside fill:#e9dcc8,stroke:#cdb993,color:#241a10,rx:12,ry:12
+  classDef step fill:#3a3834,stroke:#6f695f,color:#f2efe9,rx:12,ry:12
+  classDef person fill:#ffc58f,stroke:#ffc58f,color:#241a10,rx:12,ry:12
+  classDef no fill:#1d1b18,stroke:#938b7f,color:#f2efe9,stroke-dasharray:5 4,rx:12,ry:12
+  classDef field fill:#1d1b18,stroke:#4a463f,color:#f2efe9,rx:18,ry:18
+```
+
+The same from a wish to the yes:
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "textColor": "#f2efe9", "actorBkg": "#3a3834", "actorBorder": "#6f695f", "actorTextColor": "#f2efe9", "actorLineColor": "#5b554c", "signalColor": "#c9c1b4", "signalTextColor": "#f2efe9", "noteBkgColor": "#ffc58f", "noteTextColor": "#241a10", "noteBorderColor": "#ffc58f", "labelBoxBkgColor": "#3a3834", "labelBoxBorderColor": "#6f695f", "labelTextColor": "#f2efe9", "loopTextColor": "#f2efe9"}, "sequence": {"mirrorActors": false, "actorMargin": 70, "width": 160, "height": 46, "messageMargin": 30, "boxMargin": 12}}}%%
+sequenceDiagram
+  accTitle: From a wish to a yes
+  accDescr: You tell your AI what you want. It reads the home and hands over a proposal, which waits. You open it in TARS, see what will change and say yes. If the result is no longer the one you saw, nothing is saved.
+  box rgb(29, 27, 24)
+    participant You
+    participant AI as Your AI
+    participant TARS
+  end
+  You->>AI: The kitchen light should go off sooner
+  AI->>TARS: Read the home
+  TARS-->>AI: Names of rooms and devices, settings
+  AI->>TARS: A proposal
+  TARS-->>AI: It waits. Nothing has changed
+  Note over You,TARS: From here on, only you
+  You->>TARS: Open it, leave out what you don't want
+  TARS-->>You: Exactly what will change
+  You->>TARS: Yes, to exactly this
+  alt The result is still the same
+    TARS-->>You: Saved. You can undo it
+  else Something has changed since
+    TARS-->>You: Not saved. Look at it again
+  end
+```
+
+**What is left for you to decide:**
+
+- Directly, your AI app signs in to Home Assistant as you. TARS gives it three tools, but with this sign-in the app itself could do more, outside of TARS. Connect only an app you trust. By
+  copying, it needs no sign-in at all.
+- What an AI reads goes to whoever makes it: the names of your rooms and devices, and how TARS is set up. People, guests and cameras only once you allow it.
+- An AI can be wrong. Read before you say yes. Afterwards you can undo it.
+
+**Check it yourself:**
+
+| What we say | In the code | Tried in |
+|---|---|---|
+| Three tools, and every call asks again who is there | [ai.py](../custom_components/tars/ai.py) | [test_ai.py](../tests/tars/test_ai.py) |
+| What it must not see is in no answer | [proposal.py](../custom_components/tars/proposal.py) | [test_proposal.py](../tests/tars/test_proposal.py) |
+| The yes only counts for exactly what you have seen | [ai.py](../custom_components/tars/ai.py) | [test_ai.py](../tests/tars/test_ai.py) |
+| Only an administrator can say yes | [websocket.py](../custom_components/tars/websocket.py) | [test_real_strangers.py](../tests/dev/test_real_strangers.py) |
+
+Found a way around it? [Tell us privately](../SECURITY.md).
+
 ## What an AI can and can't do
 
 - **It can only propose.** There is no tool that switches, starts, saves, accepts or removes anything. A proposal is stored next to the settings and changes nothing.

@@ -98,3 +98,34 @@ describe("when a lamp has power again", () => {
     }
   });
 });
+
+describe("the page of waking up", () => {
+  const wake = () => { const x = open((s) => { s.options.wake = { room: "bedroom", lamps: ["bedside_left", "bedside_right"] }; s.house.plan.work.waking = 390; }); x.el.page = "ask:wake"; return x; };
+  it("lets light begin before the alarm time or with it, and asks for how long only then", () => {
+    const { el, store } = wake(), shown = () => text(el.ask("wake"));
+    expect(shown()).toContain(t("wake.when.sub", "06:10", "06:30"));
+    button(el.ask("wake"), t("wake.when.at"))!();
+    expect(store.s.options.wake.before).toBe(0);
+    expect(shown()).toContain(t("wake.when.sub", "06:30", "06:50"));
+    button(el.ask("wake"), t("wake.when.before"))!();
+    expect("before" in store.s.options.wake).toBe(false);
+    button(el.ask("wake"), t("ask.minutes", 10))!();
+    expect(store.s.options.wake.before).toBe(10);
+    expect(shown()).toContain(t("wake.when.sub", "06:20", "06:30"));
+  });
+  it("keeps More open while a lamp is looked at, and after it", () => {
+    const { el } = wake();
+    button(el.ask("wake"), t("more.title"))!();
+    expect(text(el.ask("wake"))).toContain(t("wake.stays"));
+    el.open("waking");
+    expect(text(el.ask("wake"))).toContain(t("wake.stays"));
+    el.close();
+    expect(text(el.ask("wake"))).toContain(t("wake.stays"));
+  });
+  it("begins the finer part of a sheet closed each time", () => {
+    const { el } = wake();
+    el._finer = new Set(["motion", "apart"]);
+    el.open("apart", "landing");
+    expect([...el._finer]).toEqual(["motion"]);
+  });
+});

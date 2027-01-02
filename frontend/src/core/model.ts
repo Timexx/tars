@@ -158,6 +158,9 @@ export interface Placed {
  *  to the normal one while somebody is there, and comes back afterwards: not after more than `minutes`, and only while there is light in
  *  the room `with` · `away`: also while nobody is at home */
 export interface MotionRoom { after?: number; lux?: number; bright?: number; empty?: true; back?: { minutes: number; with?: string }; away?: true }
+/** When the waking light begins and when it is fully bright, for an alarm time: until then, or from then on if there is no time before. As in features/wake.py. */
+export const WAKE_BEFORE = 20, WAKE_RISE = 20;
+export const wakeSpan = (at: number, before = WAKE_BEFORE) => ({ begins: at - before, full: before ? at : at + WAKE_RISE, rise: before || WAKE_RISE });
 /** One of the lamps that wake: it begins so many minutes later, and never gets brighter than `most` percent */
 export interface WakeLamp { after?: number; most?: number }
 /** Darker than this is dark, in lux, in a room without a point of its own */
@@ -227,7 +230,8 @@ export interface Settings {
     /** the time is that of "waking", on every kind of day that has it */
     /** `each`: how a lamp is different · `stays`: minutes after the alarm time until it goes off, missing: an hour · `home`: not while
      *  nobody is at home */
-    wake: { room?: string; lamps: string[]; each?: Record<string, WakeLamp>; stays?: number; home?: true };
+    /** `before`: minutes before the alarm time at which it begins, 20 if missing, see `wakeSpan` */
+    wake: { room?: string; lamps: string[]; each?: Record<string, WakeLamp>; before?: number; stays?: number; home?: true };
     timer: { devices: string[] };
     climate: { rooms: string[]; from: number; to: number };
     simulation: { lamps: string[] };
@@ -292,7 +296,7 @@ export function movePhase(plan: DayPlan, { phase, to }: Move): DayPlan {
  */
 export const replay = (start: DayPlan, moves: Move[]): DayPlan => moves.reduce(movePhase, start);
 
-const LAMP_WORDS = /lamp|light|leuchte|licht/i;
+const LAMP_WORDS = /lamp|light|leuchte|licht|christmas|xmas|weihnacht|tannenbaum|christbaum|girlande|garland/i;
 /** What nobody would call a lamp, in the name of a socket of Hue */
 const NO_LAMP_WORDS = /\btv\b|fernseh|television|\bbox\b|media|stream|receiver|verstärker|amplifier|speaker|lautsprecher|subwoofer|radio|konsole|console|playstation|xbox|\bpc\b|computer|laptop|monitor|drucker|printer|server|\bnas\b|router|ladeger|charger|kaffee|coffee|espresso|wasserkocher|kettle|toaster|heiz|heater|ventilator|\bfan\b|kühl|fridge|freezer|gefrier|wasch|washer|trockner|dryer|pumpe|pump|aquarium|luftreiniger|purifier|befeuchter|humidifier/i;
 /** Lights for the eye, which many people have on every evening */
@@ -394,7 +398,8 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       motion: { rooms: moving, minutes: after.length ? Math.max(...after) : 3, without: [], dark: moving.filter((id) => WINDOWLESS.test(list.find((r) => r.id === id)?.icon ?? "")), each: {} },
       evening: { on: deco, off: [...deco], when: "dark" },
       follow: { lamps: lamps.filter((d) => d.can).map((d) => d.id) },
-      wake: { room: wakeRoom, lamps: wakeLamps.length ? wakeLamps : lampsIn(wakeRoom).map((d) => d.id), home: true },
+      // an automation that wakes begins at its time, and so does TARS when it goes on with it
+      wake: { room: wakeRoom, lamps: wakeLamps.length ? wakeLamps : lampsIn(wakeRoom).map((d) => d.id), ...(wakeLamps.length ? { before: 0 } : {}), home: true },
       timer: { devices: inv.devices.filter((d) => d.kind === "plug" && !countsAsLamp(d, devices[d.id]) && devices[d.id].room).map((d) => d.id) },
       climate: { rooms: [...new Set(has("air").map((d) => devices[d.id].room!))], from: 40, to: 60 },
       // a few of each room in which people live: a home with light in one room only looks forgotten, not lived in
@@ -513,7 +518,7 @@ export function takeOver(inv: Inventory, s: Settings, f: Found, alone = false) {
       Object.assign(got, { feature: by, before: structuredClone(o[by]) });
       s.features[by] = true;
       if (m.by === "motion") { o.motion.rooms = []; o.motion.without = []; }
-      else if (m.by === "wake") o.wake = { lamps: [] };
+      else if (m.by === "wake") o.wake = { lamps: [], before: 0 };
       else if (m.by === "curve") o.follow = { lamps: [] };
       else o.evening = { on: [], off: [], when: m.sun ? "dark" : "evening" };
     }

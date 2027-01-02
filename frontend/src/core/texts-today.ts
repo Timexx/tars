@@ -13,7 +13,7 @@ export const TODAY = {
   "wake.dark": ["It stays dark", "Es bleibt dunkel"],
   "wake.usual": ["As usual: {0}", "Wie immer: {0}"],
   "wake.usual.off": ["As usual: sleep in", "Wie immer: ausschlafen"],
-  "wake.time": ["When it is fully bright", "Wann es ganz hell ist"],
+  "wake.time": ["Alarm time", "Weckzeit"],
   "wake.earlier": ["15 minutes earlier", "15 Minuten früher"],
   "wake.later": ["15 minutes later", "15 Minuten später"],
   "wake.days": ["The next two weeks", "Die nächsten zwei Wochen"],

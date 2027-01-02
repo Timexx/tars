@@ -72,6 +72,9 @@ day:
       required: true
       example: night
       selector: { select: { options: [night, up, plan], translation_key: day } }
+    keep_lights:
+      default: false
+      selector: { boolean: }
 home:
 record:
   fields:

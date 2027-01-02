@@ -8,12 +8,11 @@ import { Glide, motion } from "../ui/motion";
 import { style } from "../ui/style";
 import type { Ctx } from "./ctx";
 import { dated, dayOf, hm } from "../core/clock";
-import { clock } from "../core/model";
+import { clock, wakeSpan } from "../core/model";
 
 const SHOWN = 4;
 /** The waking light is worth a place on the overview from the evening until it is over. */
 const NEAR = 14 * 3600_000;
-const BEFORE = 20 * 60_000;
 
 /** "at 06:30", "tomorrow at 06:30", "on Monday at 06:30" */
 export function whenAt(ctx: Ctx, iso: string): string {
@@ -28,12 +27,12 @@ const dateOf = (iso: string) => new Date(dayOf(iso) * 86400_000).toISOString().s
 export function wakeRow(ctx: Ctx, here = false) {
   const { t, home, lang } = ctx, w = home.wake;
   if (!w) return nothing;
-  const room = roomNamed(home, w.room), at = whenAt(ctx, w.at), begins = hm(new Date(Date.parse(w.at) - BEFORE), lang), cut = (text: string) => { const x = here ? text.replace(`${room}, `, "") : text; return x.charAt(0).toLocaleUpperCase(lang) + x.slice(1); };
+  const room = roomNamed(home, w.room), at = whenAt(ctx, w.at), span = wakeSpan(0, w.before), moment = (minute: number) => hm(new Date(Date.parse(w.at) + minute * 60_000), lang), cut = (text: string) => { const x = here ? text.replace(`${room}, `, "") : text; return x.charAt(0).toLocaleUpperCase(lang) + x.slice(1); };
   // the day it speaks of, what is usual then, and what it was before somebody left it out
   const day = w.days.find((d) => d.date === dateOf(w.at)), ask = (to: number | null | "usual") => ctx.ask({ type: "tars/home/wake", date: day?.date, at: to }), was = day && (day.at === day.usual ? "usual" : day.at);
   const set = (skip: boolean) => (day ? ask(skip ? null : "usual") : Promise.reject(new Error())).then(() => ctx.told(t(skip ? "wake.done.skip" : "wake.done.on", at), () => ask(was!)), () => ctx.told(t("home.failed")));
-  if (w.now && !w.skip) return html`<div class="r wakes now"><span class="disc on">${icon("early")}</span><span class="t"><b>${t("wake.now")}</b><small class="num">${cut(t("wake.now.sub", room, hm(w.at, lang)))}</small></span><button class="btn small" @click=${() => void set(true)}>${t("wake.now.stop")}</button></div>`;
-  const once = day && !w.skip && day.at !== day.usual, sub = w.skip ? t("wake.skip.sub", at) : once ? (day.usual === null ? t("wake.only.none") : t("wake.only", clock(day.usual))) : cut(t("wake.on.sub", room, begins));
+  if (w.now && !w.skip) return html`<div class="r wakes now"><span class="disc on">${icon("early")}</span><span class="t"><b>${t("wake.now")}</b><small class="num">${cut(t("wake.now.sub", room, moment(span.full)))}</small></span><button class="btn small" @click=${() => void set(true)}>${t("wake.now.stop")}</button></div>`;
+  const once = day && !w.skip && day.at !== day.usual, sub = w.skip ? t("wake.skip.sub", at) : once ? (day.usual === null ? t("wake.only.none") : t("wake.only", clock(day.usual))) : cut(w.before ? t("wake.on.sub", room, moment(span.begins)) : t("wake.now.sub", room, moment(span.full)));
   const title = t(w.skip ? "wake.skip" : "wake.on", at);
   return html`<div class="r wakes ${w.skip ? "" : "on"}"><button class="open" @click=${() => ctx.today("wake")}><span class="disc ${w.skip ? "" : "on"}">${icon(w.skip ? "sleep" : "waking")}</span>
     <span class="t">${keyed(title, html`<b class="swap">${title}</b>`)}<small class="num">${sub}</small></span></button><button class="swb" role="switch" aria-checked=${!w.skip} aria-label=${t("wake.mode.on")} @click=${() => void set(!w.skip)}><i class="sw"></i></button></div>`;

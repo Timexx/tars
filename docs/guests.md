@@ -4,8 +4,291 @@ Somebody stays overnight, scans a code, and their phone becomes the remote for t
 app. In the code `guests`, people read "Secure guest access" / "Gesicherter Gästezugang", never "remote for guests". Built on
 [features.md](features.md) and [architecture.md](architecture.md), all of their rules apply.
 
-This is the only part of TARS that answers without a Home Assistant login. So the first rule is: **when in doubt, no**, and the second:
+Apart from the files its page is made of, this is the only part of TARS that answers without a Home Assistant login. So the first rule is: **when in doubt, no**, and the second:
 **who is not invited can't even tell that it exists.**
+
+## How safe is it
+
+Everything a phone asks for goes this way, every single time. What is light comes from outside, what is in the dark field happens in your Home Assistant.
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "fontSize": "15px", "lineColor": "#938b7f", "textColor": "#f2efe9", "titleColor": "#f2efe9", "primaryColor": "#3a3834", "primaryTextColor": "#f2efe9", "primaryBorderColor": "#6f695f", "edgeLabelBackground": "#1d1b18"}, "flowchart": {"rankSpacing": 40, "nodeSpacing": 28, "padding": 14, "wrappingWidth": 330, "subGraphTitleMargin": {"top": 8, "bottom": 14}}}}%%
+flowchart TB
+  accTitle: What happens to every single request
+  accDescr: First TARS looks whether there is a door at all. If not, it answers like an address that does not exist. Then it looks whether this phone may do this right now. If not, it says no. Only then it looks up which lamps are meant.
+  ask["<b>Somebody asks for something</b><br>from anywhere in the world"]:::outside
+
+  subgraph home[" "]
+    first["<b>Is there a door at all?</b><br>Guest access is on, with an HTTPS address<br>It was asked under the address of this home<br>The phone is known, or a code was just shown"]:::step
+    then["<b>May this phone do this, right now?</b><br>It was sent by the guest page<br>The visit is running, by the clock<br>Not more than 80 times in 20 seconds<br>It is on the short list for guests"]:::step
+    does["<b>TARS looks up which lamps are meant</b><br>a guest can't name any"]:::step
+  end
+  gone["<b>Nothing here</b><br>like an address that<br>does not exist"]:::no
+  refused["<b>No</b><br>without saying why"]:::no
+
+  ask --> first -- yes --> then -- yes --> does
+  first -.-> gone
+  then -.-> refused
+  class home field
+
+  classDef outside fill:#e9dcc8,stroke:#cdb993,color:#241a10,rx:12,ry:12
+  classDef step fill:#3a3834,stroke:#6f695f,color:#f2efe9,rx:12,ry:12
+  classDef person fill:#ffc58f,stroke:#ffc58f,color:#241a10,rx:12,ry:12
+  classDef no fill:#1d1b18,stroke:#938b7f,color:#f2efe9,stroke-dasharray:5 4,rx:12,ry:12
+  classDef field fill:#1d1b18,stroke:#4a463f,color:#f2efe9,rx:18,ry:18
+```
+
+Whoever fails at the first question can't tell that there is anything at all. In detail: [the parts](#the-parts), [connecting a phone](#connecting-a-phone),
+[one tap, there and back](#one-tap-there-and-back), [every check in its order](#every-check-in-its-order), [what travels in both directions](#what-travels-in-both-directions),
+[how long a phone has rights](#how-long-a-phone-has-rights), [what nobody can prevent](#what-nobody-can-prevent), and [where to check it yourself](#check-it-yourself).
+
+### The parts
+
+A phone never talks to Home Assistant itself. Between it and your lamps stand four parts of TARS, and each of them answers only one question.
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "fontSize": "15px", "lineColor": "#938b7f", "textColor": "#f2efe9", "titleColor": "#f2efe9", "primaryColor": "#3a3834", "primaryTextColor": "#f2efe9", "primaryBorderColor": "#6f695f", "edgeLabelBackground": "#1d1b18"}, "flowchart": {"rankSpacing": 40, "nodeSpacing": 28, "padding": 14, "wrappingWidth": 330, "subGraphTitleMargin": {"top": 8, "bottom": 14}}}}%%
+flowchart TB
+  accTitle: The parts between a phone and your lamps
+  accDescr: The phone only talks to the door. The door asks who it is and what can be asked for, and only then passes the wish on to the room, which knows the lamps. The answer goes back the same way. You invite and end visits with your sign-in.
+  you["<b>You</b><br>with your sign-in"]:::person
+  phone["<b>Phone of your guest</b><br>the page, and a key no script can read"]:::outside
+
+  subgraph home[" "]
+    hosts["<b>Inviting</b><br>codes, days, rooms, the end"]:::step
+    door["<b>The door</b><br>the only way in"]:::step
+    who["<b>Who?</b><br>whose key, until when"]:::step
+    room["<b>The room</b><br>knows which lamps are meant"]:::step
+    what["<b>What?</b><br>the short list"]:::step
+    book[("<b>Kept</b><br>names, times, fingerprints")]:::step
+    lamps["<b>Lamps of this room</b><br>switched by Home Assistant"]:::step
+  end
+
+  you --> hosts --> who
+  phone <--> door
+  door -. asks .-> who
+  door <--> room
+  door -. asks .-> what
+  who --- book
+  room <--> lamps
+  class home field
+
+  classDef outside fill:#e9dcc8,stroke:#cdb993,color:#241a10,rx:12,ry:12
+  classDef step fill:#3a3834,stroke:#6f695f,color:#f2efe9,rx:12,ry:12
+  classDef person fill:#ffc58f,stroke:#ffc58f,color:#241a10,rx:12,ry:12
+  classDef no fill:#1d1b18,stroke:#938b7f,color:#f2efe9,stroke-dasharray:5 4,rx:12,ry:12
+  classDef field fill:#1d1b18,stroke:#4a463f,color:#f2efe9,rx:18,ry:18
+```
+
+| Part | Its question | In the code |
+|---|---|---|
+| The door | Is there anybody at home, and does this come from our own page? | [door.py](../custom_components/tars/guests/door.py) |
+| Who? | Whose key is this, and is their visit running right now? | [access.py](../custom_components/tars/guests/access.py) |
+| What? | Is this wish on the short list, with a value that makes sense? | [actions.py](../custom_components/tars/guests/actions.py) |
+| The room | Which lamps are meant, and how are they now? | [guests.py](../custom_components/tars/features/guests.py) |
+
+The short list is light, scenes, the blind, going to sleep and waking up, the rooms you gave them, and asking for help. Nothing else exists for a guest: no camera, no
+setting, not who is at home.
+
+### Connecting a phone
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "textColor": "#f2efe9", "actorBkg": "#3a3834", "actorBorder": "#6f695f", "actorTextColor": "#f2efe9", "actorLineColor": "#5b554c", "signalColor": "#c9c1b4", "signalTextColor": "#f2efe9", "noteBkgColor": "#ffc58f", "noteTextColor": "#241a10", "noteBorderColor": "#ffc58f", "labelBoxBkgColor": "#3a3834", "labelBoxBorderColor": "#6f695f", "labelTextColor": "#f2efe9", "loopTextColor": "#f2efe9"}, "sequence": {"mirrorActors": false, "actorMargin": 70, "width": 160, "height": 46, "messageMargin": 30, "boxMargin": 12}}}%%
+sequenceDiagram
+  accTitle: Connecting a phone
+  accDescr: You get an address with a code. The guest scans it, and the phone gets a neutral page. With the code it learns the names, with a name it gets a key. Only then it gets the remote itself. You get a message.
+  box rgb(29, 27, 24)
+    participant You
+    participant TARS
+    participant Phone as Phone of your guest
+  end
+  You->>TARS: Invite Robin, the study, two days
+  TARS-->>You: An address with a code in it
+  Note over TARS: keeps its fingerprint<br/>for 15 minutes
+  You-->>Phone: Robin scans it from your screen
+  Phone->>TARS: The address, without the code
+  TARS-->>Phone: A neutral page, no name, no home
+  Phone->>TARS: The code
+  TARS-->>Phone: Hello, Robin
+  Phone->>TARS: The code, and: yes, that is me
+  Note over TARS: makes a key, keeps<br/>only its fingerprint
+  TARS-->>Phone: The key, in a cookie
+  TARS-->>You: A message: Robin's phone is connected
+  Phone->>TARS: The key
+  TARS-->>Phone: The remote, and how the study is
+```
+
+- **The code stands behind the `#` of the address.** A browser keeps that part to itself. So no server on the way has the code in its list of addresses. The page sends it afterwards, encrypted with HTTPS.
+- **Code and key are 256 bits of chance each,** too many to guess. TARS keeps only their SHA-256 value, a fingerprint. Nobody can make the key out of it, not even TARS.
+- **The key lies in a cookie** that goes only to this address and only with HTTPS. No script can read it, and no answer holds it in its text.
+- **The remote itself comes last.** Before a phone is connected, it gets a page that says neither whose home this is nor what it is for.
+- **Ten wrong codes in ten minutes,** and whoever tries from this address has to wait 15 minutes.
+- **The icon on an iPhone** keeps cookies of its own. So it gets a ticket, good once and for 24 hours, and brings back a key of its own for it.
+
+### One tap, there and back
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "textColor": "#f2efe9", "actorBkg": "#3a3834", "actorBorder": "#6f695f", "actorTextColor": "#f2efe9", "actorLineColor": "#5b554c", "signalColor": "#c9c1b4", "signalTextColor": "#f2efe9", "noteBkgColor": "#ffc58f", "noteTextColor": "#241a10", "noteBorderColor": "#ffc58f", "labelBoxBkgColor": "#3a3834", "labelBoxBorderColor": "#6f695f", "labelTextColor": "#f2efe9", "loopTextColor": "#f2efe9"}, "sequence": {"mirrorActors": false, "actorMargin": 70, "width": 160, "height": 46, "messageMargin": 30, "boxMargin": 12}}}%%
+sequenceDiagram
+  accTitle: One tap, there and back
+  accDescr: The phone sends the word cosy and its key. The door asks whose key it is and whether the word is on the list. The room turns the word into light for its own lamps. The answer only tells how this room is. Every 2.5 seconds the phone asks again and goes through the same checks.
+  box rgb(29, 27, 24)
+    participant Phone
+    participant Door as The door
+    participant Checks as Who? What?
+    participant Room as The room
+  end
+  Phone->>Door: The wish "cosy", and the key
+  Door->>Checks: Whose key is this?
+  Checks-->>Door: Robin, study, until Sunday 18:00
+  Door->>Checks: Is "cosy" on the list?
+  Checks-->>Door: Yes
+  Door->>Room: Cosy, for the study
+  Room->>Checks: Still, right now?
+  Checks-->>Room: Yes
+  Note over Room: switches its lamps<br/>to 45 %, warm
+  Room-->>Door: How the study is now
+  Door-->>Phone: How the study is now
+  loop Every 2.5 seconds, through the same checks
+    Phone->>Door: How is it? And the key
+    Door-->>Phone: How the study is now
+  end
+```
+
+- **The phone says what it wishes, never which lamp.** Only the room knows its lamps. So a changed page or a made-up request can't reach another one: there is no place to name it.
+- **The answer is made anew every time,** from this room and for this visit. It is not a part of something bigger that the page then hides.
+- **Your home never calls the phone.** The phone asks, and only while somebody looks at the page. Every question goes through the same checks, so a visit that ends is over within seconds on the page, and at once for every tap.
+
+### Every check, in its order
+
+This is what happens to a tap. The first one that fails ends it.
+
+| | TARS asks | It compares | If not |
+|---|---|---|---|
+| 1 | Is guest access on, and has the home an address with HTTPS? | the settings | nothing there |
+| 2 | Was it asked under this address? | `Host` | nothing there |
+| 3 | Is the phone known, or was a code just shown? | the fingerprint of the key with those that are kept | nothing there |
+| 4 | Does it come from the guest page, not from another website? | `Origin`, a header of our own, JSON | no |
+| 5 | Is it small and complete? | at most 2 KB, within 10 seconds, not packed | no |
+| 6 | Is there nothing in it that doesn't belong there? | the fields that are allowed | no |
+| 7 | Is the visit of this key running? | the clock, and whether the room is still one for guests | no |
+| 8 | Is it not too fast? | 80 taps in 20 seconds, for each phone | wait |
+| 9 | Is the wish on the short list? | the list, and every value, such as 1 to 100 for brightness | no |
+| 10 | May this visit do that? | the rooms you gave them, and whether there is a blind at all | no |
+| 11 | Is all of that still true, right before the light changes? | visit, person and phone once more | no |
+| 12 | Is it a lamp of this room that TARS may switch? | your settings, hidden lamps are left out | that lamp stays as it is |
+
+- **"Nothing there"** is the same answer as for an address that does not exist (404). **"No"** is one word (403), **"wait"** as well (429). The reason is never told, it only goes to the debug log, without names or keys.
+- A phone you have removed passes the third check until Home Assistant restarts, only to hear at the seventh that it is no longer connected.
+- "How is it?" goes through the first seven.
+
+### What travels, in both directions
+
+**From the phone to your home.** This is a whole tap:
+
+```http
+POST /guest/api/do
+Origin: https://home.example.org
+X-Guest-Page: 1
+Content-Type: application/json
+Cookie: __Host-tars-guest=…
+
+{"what": "scene", "value": "cosy"}
+```
+
+| When | What the phone sends |
+|---|---|
+| Every time | its key, in the cookie. The browser adds it by itself |
+| Connecting | the code, which name was tapped, whether the phone speaks German, and what kind it is: iPhone, iPad, Android or other |
+| A tap | one wish [of the list](#the-door) with its value |
+| While the page is open | an empty question, every 2.5 seconds |
+
+The network address of a phone is used for counting wrong codes, and to see whether the phone is in your Wi-Fi. TARS never writes it down.
+
+**From your home to the phone.** This is a whole answer, from an invented home:
+
+```json
+{
+  "state": "active", "me": "Robin", "home": false, "helped": false, "dead": false,
+  "room": {"id": "study", "name": "Study", "icon": "mdi:desk"},
+  "now": "2026-06-10T12:00:00+02:00", "until": "2026-06-12T18:00:00+02:00",
+  "light": {"on": true, "level": 45, "scene": "cosy", "colour": null},
+  "off": {"on": true, "at": "01:00", "once": false, "by": ""},
+  "wake": {
+    "on": false, "at": "08:00", "once": true, "by": "", "kind": "bright",
+    "again": null, "skip": false, "lead": 20, "lasts": {"bright": 60, "begin": 45}
+  },
+  "waking": false, "waking_until": null, "rising": false,
+  "rooms": [{"id": "kitchen", "name": "Kitchen", "icon": "mdi:pot-steam-outline", "on": false}],
+  "wifi": null
+}
+```
+
+| In the answer | What it is |
+|---|---|
+| `me`, `room`, `until` | their own name, the name of their room, the end of the visit |
+| `light`, `dead` | on or off, how bright, which scene and colour, and whether the lamps have no power |
+| `off`, `wake`, `waking`, `waking_until`, `rising` | when the light goes off and wakes them. `by` is the name of the guest who set it, if several share the room |
+| `rooms` | the rooms you gave them, and whether there is light |
+| `wifi` | name and password of the Wi-Fi, if you have entered one, and whether the phone is in it |
+| `home`, `helped`, `now` | whether the icon is on the home screen, whether one of you is helping right now, the time at your home |
+| `blind`, `rest` | only if the room has a blind or an open room next to it |
+
+**What never travels:** names and addresses of devices, rooms you have not given them, your settings, who is at home, your own names, and the key in the text of an answer.
+
+### How long a phone has rights
+
+```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "fontSize": "15px", "lineColor": "#938b7f", "textColor": "#f2efe9", "titleColor": "#f2efe9", "primaryColor": "#3a3834", "primaryTextColor": "#f2efe9", "primaryBorderColor": "#6f695f", "edgeLabelBackground": "#1d1b18"}, "flowchart": {"rankSpacing": 40, "nodeSpacing": 28, "padding": 14, "wrappingWidth": 330, "subGraphTitleMargin": {"top": 8, "bottom": 14}}}}%%
+flowchart LR
+  accTitle: How long a phone has rights
+  accDescr: An unknown phone gets nothing. With a code and a name it is a guest. At 18:00 on the last day, or when you end the visit, it is only known. When you invite the person again it is a guest at once. Forgotten, or after 400 days, it is unknown again.
+  subgraph home[" "]
+    direction LR
+    unknown["<b>Unknown</b><br>gets nothing"]:::no
+    guest["<b>Guest</b><br>the light of their room"]:::outside
+    known["<b>Known</b><br>no rights, only hears<br>that the visit is over"]:::step
+  end
+
+  unknown -- "code and name" --> guest
+  guest -- "18:00 on the last day,<br>or you end it" --> known
+  known -- "you invite them again" --> guest
+  guest -- "you remove the phone" --> unknown
+  known -- "you forget them,<br>or 400 days" --> unknown
+  class home field
+
+  classDef outside fill:#e9dcc8,stroke:#cdb993,color:#241a10,rx:12,ry:12
+  classDef step fill:#3a3834,stroke:#6f695f,color:#f2efe9,rx:12,ry:12
+  classDef person fill:#ffc58f,stroke:#ffc58f,color:#241a10,rx:12,ry:12
+  classDef no fill:#1d1b18,stroke:#938b7f,color:#f2efe9,stroke-dasharray:5 4,rx:12,ry:12
+  classDef field fill:#1d1b18,stroke:#4a463f,color:#f2efe9,rx:18,ry:18
+```
+
+Nothing has to run for a visit to end. Every request compares the clock, so it is over at 18:00 even if something else is stuck. What TARS keeps about a phone is under [The data](#the-data).
+
+### What nobody can prevent
+
+So that you can decide for yourself:
+
+- While a code is being shown, and up to a day while an iPhone moves to its home screen, somebody who tries the address sees a page that says "Not connected yet". It names neither you, nor the home, nor TARS.
+- For 15 minutes the code lets in whoever scans it, also from a photo. TARS sends a message for every new phone, the page of the visit counts them, and you can take them away.
+- Whoever holds the unlocked phone of a guest can do what the guest can, until the visit ends.
+- Whoever takes care of HTTPS for you, such as a proxy of your own, can read along. That is so for everything in your Home Assistant.
+- A Wi-Fi password somebody was given stays known. TARS can't change it, so use a Wi-Fi of its own for guests.
+- Your Home Assistant has to be reachable from outside. What protects its sign-in is up to Home Assistant.
+- Whoever signs in as an administrator, or can read the files of your Home Assistant, gets further than any guest. The Wi-Fi password is in there too.
+
+### Check it yourself
+
+| What we say | Tried in |
+|---|---|
+| Strangers learn nothing, whatever they try | [test_guests_door.py](../tests/tars/test_guests_door.py) |
+| Codes and visits end by the clock, and only fingerprints of keys are kept | [test_guests_access.py](../tests/tars/test_guests_access.py) |
+| Only what is on the short list can be asked for | [test_guests_actions.py](../tests/tars/test_guests_actions.py) |
+| The answer above is all a phone gets | [test_guests_stay.py](../tests/tars/test_guests_stay.py) |
+| All of it, in a running Home Assistant | [test_real_guests.py](../tests/dev/test_real_guests.py) |
+
+Found a way around it? [Tell us privately](../SECURITY.md).
 
 ## How it goes
 

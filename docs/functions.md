@@ -14,7 +14,7 @@ Take what fits you. What you don't need stays off. On the right is the name you 
 | It is getting later today | The evening light stays on for another hour, only today | Evening light |
 | At six in the morning it is still dark | The string lights shine until it is light | In the morning as well |
 | Late at night it is as bright as an office | The light gets warmer and calmer bit by bit | Light follows the day |
-| The alarm goes off in the dark | It slowly gets light before that | Waking up gently |
+| The alarm goes off in the dark | It slowly gets light before that, or from the alarm on, as you like | Waking up gently |
 | You have a train to catch on Sunday | Tap the day and pull the sun to the time, only for that day | Waking up gently |
 | There is cosy light in the kitchen, and you only fetch some water | It gets bright, and afterwards the cosy light is back | It makes way and comes back |
 | The hallway should go dark sooner than the bathroom | Every room can have a time of its own | Should a room be different? |

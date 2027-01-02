@@ -315,7 +315,10 @@ OPTIONS = {
         vol.Optional("room"): ID,
         vol.Required("lamps"): IDS,
         vol.Optional("each"): vol.All({ID: WAKE_LAMP}, vol.Length(max=MAX_ITEMS)),
-        # minutes after the alarm time until it goes off. Missing: an hour
+        # minutes before the alarm time at which it begins, to be fully bright by then. 0: it begins at the alarm time and
+        # gets brighter from there. Missing: 20
+        vol.Optional("before"): _number(0, 60),
+        # minutes after it is fully bright until it goes off. Missing: an hour
         vol.Optional("stays"): _number(5, 240),
         # not while TARS knows that nobody is at home
         vol.Optional("home"): TRUE,

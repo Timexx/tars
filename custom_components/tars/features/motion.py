@@ -16,9 +16,9 @@ from homeassistant.util import dt as dt_util
 
 from ..const import DARK_LUX
 from . import Feature, Finding, Json
-from .by_hand import SETTLE
+from .by_hand import SETTLE, ByHand
 from .choreo import Choreo
-from .mood import Moods
+from .mood import GAP, Moods
 
 MEMORY: Final = "motion"
 SENSORS: Final = ("motion", "presence")
@@ -31,6 +31,10 @@ LOW_SUN: Final = 5
 LUX_LASTS: Final = timedelta(hours=1)
 # when no sensor of a room answers any more
 SILENT: Final = timedelta(minutes=30)
+# whoever switches light on in an empty room is on the way there
+ON_THE_WAY: Final = timedelta(minutes=10)
+# one scene follows the other, and for a moment nothing is on
+ALONE: Final = timedelta(seconds=30)
 # seconds for which the sun has to be enough until the light goes off, and then goes off in
 SUNNY, SUN_FADE = 600, 5.0
 # if it is dark again this soon after that, the light that went off was what made it bright
@@ -55,6 +59,12 @@ class Motion(Feature):
         self._deceived: set[str] = set()
         # room -> its minutes do not begin before this
         self._since: dict[str, datetime] = {}
+        # room -> when somebody came last, and what counts for those nobody knows that of
+        self._came: dict[str, datetime] = {}
+        self._began = dt_util.utcnow()
+        # lamps next door that chosen light stays on for -> those rooms, and room -> when the last of them went off
+        self._next_door: dict[str, set[str]] = {}
+        self._alone: dict[str, datetime] = {}
         # room -> whether it was held and which lamps were its own, to notice what comes back
         self._looked: dict[str, tuple[bool, set[str]]] = {}
         # room -> the last light value that counted, and until when it did
@@ -79,15 +89,20 @@ class Motion(Feature):
         def suns(data: Mapping[str, Any]) -> bool:
             return data[ATTR_ENTITY_ID] in self._suns
 
+        @callback
+        def next_door(data: Mapping[str, Any]) -> bool:
+            return data[ATTR_ENTITY_ID] in self._next_door
+
         self.stops += [
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._sensor_changed, event_filter=sensors),
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._lamp_changed, event_filter=lamps),
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._sun_changed, event_filter=suns),
+            self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._next_door_changed, event_filter=next_door),
         ]
 
     async def async_stop(self) -> None:
         await super().async_stop()
-        self._suns, self._enough = {}, {}
+        self._suns, self._enough, self._next_door = {}, {}, {}
 
     # ------------------------------------------------------------------ a room of its own
 
@@ -174,6 +189,11 @@ class Motion(Feature):
             for device, placed in self.things.devices.items()
             if placed["room"] == room and (entity_id := self.things.entity(device, "lux"))
         }
+        self._next_door = {}
+        for room in rooms:
+            for lamp in self.things.lamps(other) if (other := self.each(room).get("back", {}).get("with")) else ():
+                if entity_id := self.things.entity(lamp):
+                    self._next_door.setdefault(entity_id, set()).add(room)
         self.moods.review([room for room in rooms if "back" in self.each(room)] if not self.away else ())
         for room in rooms:
             held, own = self._held(room), set(self._own_lamps(room))
@@ -203,6 +223,8 @@ class Motion(Feature):
             if left is not None:  # another visit, and the sun may be enough anew
                 self._enough.pop(room, None)
                 self._deceived.discard(room)
+                if dt_util.utcnow() - left >= GAP:
+                    self._came[room] = dt_util.utcnow()
             self._arrived(room, left)
         self._plan(room)
         self._look_outside(room)
@@ -229,6 +251,17 @@ class Motion(Feature):
             self._measured(room, before=old)  # the last moment without the light of this lamp
         self._plan(room)
         self._look_outside(room)
+
+    @callback
+    def _next_door_changed(self, event: Event[Any]) -> None:
+        """Light that stays only while there is some next door ends with it."""
+        for room in self._next_door.get(event.data[ATTR_ENTITY_ID], set()).copy():
+            lit = any(self.hass.states.is_state(each, STATE_ON) for each, there in self._next_door.items() if room in there)
+            if lit:
+                self._alone.pop(room, None)
+            else:
+                self._alone.setdefault(room, dt_util.utcnow())
+            self._plan(room)
 
     def _just_used(self, room: str) -> bool:
         """Somebody has used a lamp here and "by hand" has not made up its mind yet."""
@@ -379,7 +412,24 @@ class Motion(Feature):
     def _ends(self, room: str) -> bool:
         """Whether what somebody has set by hand here ends with the last one who leaves."""
         each = self.each(room)
-        return "empty" in each and "back" not in each and self.tars.hold.is_by_hand(room)
+        if not self.tars.hold.is_by_hand(room):
+            return False
+        if "back" not in each:
+            return "empty" in each
+        # Where light comes back it stays, for whoever walks through. Who was there for longer was busy there.
+        # Whoever only switches off has chosen nothing that could stay: what TARS had on goes off as always.
+        lit = [lamp for lamp in self.things.lamps(room) if (state := self.things.state(lamp)) and state.state == STATE_ON]
+        if lit and all(self.tars.automatic.is_on_for(lamp, "motion") for lamp in lit):
+            return True
+        chosen, left = self._chosen_at(room), self._seen_until(room)
+        begun = max(self._came.get(room, self._began), chosen)
+        if left <= begun:  # only chosen from next door: for as long as somebody is there
+            return self._alone.get(room, chosen) > chosen
+        return not self.moods.worth_it(room, begun, left)
+
+    def _chosen_at(self, room: str) -> datetime:
+        """When somebody has chosen the light of this room."""
+        return cast(ByHand, self.tars.features["by_hand"]).chosen_at.get(room, self._began)
 
     def _due(self, room: str) -> tuple[datetime, list[str]] | None:
         """When which lamps go off, as things are. None: not as long as they stay like this."""
@@ -407,7 +457,14 @@ class Motion(Feature):
             return since + SILENT, lamps
         # a lamp that somebody switches on in a room long empty gets its minutes too
         went_on = [state.last_changed for lamp in lamps if (state := self.things.state(lamp))]
-        return max([since, *went_on]) + self.behind(room), lamps
+        behind = self.behind(room)
+        if ends and lamps and self._seen_until(room) < self._chosen_at(room):
+            behind = max(behind, ON_THE_WAY)
+        due = max([since, *went_on]) + behind
+        if ends and (alone := self._alone.get(room)):
+            # who has switched it on from next door is not on the way any more, but there and gone
+            due = max(since + self.behind(room), alone + ALONE)
+        return due, lamps
 
     @callback
     def _plan(self, room: str) -> None:

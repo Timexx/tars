@@ -21,7 +21,7 @@ const UP: Shapes<NonNullable<Settings["house"]["up"]>> = { rooms: "rooms", from:
 export const FINER = {
   motion: { each: each("room", MOTION_ROOM) },
   evening: { level: "percent", until: each("evening", "clock"), morning: MORNING, offAt: each("evening", "clock") },
-  wake: { each: each("device", WAKE_LAMP), stays: "minutes", home: "flag" },
+  wake: { each: each("device", WAKE_LAMP), before: "minutes", stays: "minutes", home: "flag" },
   guests: { open: each("room", "rooms"), wifi: "text" },
   camera: { cameras: each("device", "where"), watch: "flag", empty: "flag", sound: "flag", people: "people", months: "months" },
   house: { curve: each("phase", GLOW), hold: "hold", power: "power", dusk: "flag", up: UP },

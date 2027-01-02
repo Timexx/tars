@@ -333,18 +333,31 @@ async def test_the_light_that_was_switched_off_in_the_evening(flat: House, clock
     assert bool(flat.calls) is not asked_for
 
 
+async def test_another_lamp_of_the_room_does_not_keep_it_on_all_day(flat: House, clock) -> None:
+    """Whoever switches on the lamp beside the bed holds the room until the night. The waking light ends as planned."""
+    flat.settings["house"]["hold"] = "night"
+    flat.lamp("bedside", "bedroom")
+    await begin(flat, "left", "right")
+    await clock.to(at(6, 50))
+    await flat.set("bedside", "on", brightness=80)
+    await clock.to(at(7, 20))
+    assert flat.tars.hold.is_by_hand("bedroom") and flat.lit() == {"left", "right", "bedside"}
+    await clock.to(at(7, 31))
+    assert flat.lit() == {"bedside"}
+
+
 @pytest.mark.parametrize("case", ["in use", "out of reach"])
 async def test_what_can_not_go_off_after_an_hour_goes_off_later(flat: House, clock, case: str) -> None:
     await begin(flat, "left", "right")
     await clock.to(at(7, 20))
-    if case == "in use":
-        flat.tars.hold.hold_by_hand("bedroom")
+    if case == "in use":  # somebody has asked TARS to leave the room alone
+        await flat.tars.hold.async_hold(["bedroom"], at(9).time())
     else:
         await flat.set("left", "unavailable")
     await clock.to(at(7, 40))
     assert flat.lit() == ({"left", "right"} if case == "in use" else set())
     if case == "in use":
-        flat.tars.hold.release_by_hand("bedroom")
+        await flat.tars.hold.async_release(["bedroom"])
     else:
         await flat.set("left", "on", brightness=153, color_mode="rgb", rgb_color=(255, 165, 85), hs_color=(28, 67))
     await clock.on(seconds=2)
@@ -814,3 +827,121 @@ async def test_only_while_somebody_is_at_home(flat: House, clock, people, chosen
     assert flat.on("ceiling") is wakes
     # the morning after is another one
     assert coming(flat)[0] > alarm or wakes
+
+
+# ---------------------------------------------------------------- before the alarm time, or with it
+
+
+async def chosen(flat: House, before: int | None, *names: str, **more) -> datetime:
+    options = {"lamps": [flat.ids[name] for name in names or ("left", "string")], **more}
+    await flat.begin("wake", wake=options | ({} if before is None else {"before": before}))
+    return coming(flat)[0]
+
+
+@pytest.mark.parametrize(("before", "first", "full"), [(None, -20, 0), (20, -20, 0), (10, -10, 0), (29, -29, 0), (0, 0, 20)])
+async def test_when_it_begins_is_a_choice(flat: House, clock, before: int | None, first: int, full: int) -> None:
+    alarm = await chosen(flat, before)
+    assert shown(flat)["before"] == (20 if before is None else before)
+    goal = flat.settings["house"]["curve"]["waking"]["level"]
+    await clock.to(alarm + timedelta(minutes=first, seconds=-2))
+    assert flat.lit() == set()
+    await clock.to(alarm + timedelta(minutes=first, seconds=2))
+    assert flat.on("left") and flat.level("left") == 1 and coming(flat) == (alarm, False, True)
+    # what can only be on or off comes at the alarm time, whenever the others have begun
+    assert flat.on("string") is (before == 0)
+    await clock.to(alarm + timedelta(minutes=full, seconds=-62))
+    assert flat.level("left") < goal
+    await clock.to(alarm + timedelta(minutes=full, seconds=2))
+    assert flat.on("string") and flat.level("left") == goal and levels(flat, "left") == sorted(levels(flat, "left"))
+    assert not coming(flat)[2] and coming(flat)[0] == alarm + timedelta(days=1)
+    await clock.to(alarm + timedelta(minutes=full + 60, seconds=-2))
+    assert flat.on("left")
+    await clock.to(alarm + timedelta(minutes=full + 61))
+    assert flat.lit() == set()
+
+
+async def test_with_the_alarm_time_one_after_the_other(flat: House, clock) -> None:
+    alarm = await chosen(flat, 0, "left", "right", each={flat.ids["right"]: {"after": 5, "most": 30}}, stays=35)
+    await clock.to(alarm + timedelta(minutes=4, seconds=58))
+    assert flat.lit() == {"left"}
+    await clock.to(alarm + timedelta(minutes=5, seconds=2))
+    assert flat.lit() == {"left", "right"}
+    await clock.to(alarm + timedelta(minutes=20, seconds=2))
+    assert flat.level("right") == 30
+    await clock.to(alarm + timedelta(minutes=56))
+    assert flat.lit() == set()
+
+
+async def test_a_lamp_that_comes_later_than_there_is_time(flat: House, clock) -> None:
+    """Fifteen minutes later was chosen while there were twenty. With ten it comes in the last one."""
+    alarm = await chosen(flat, 10, "left", "right", each={flat.ids["right"]: {"after": 15}})
+    await clock.to(alarm - timedelta(seconds=58))
+    assert flat.on("right") and flat.level("right") == 1
+    await clock.to(alarm + timedelta(seconds=2))
+    assert flat.level("right") == flat.level("left")
+
+
+async def test_sleeping_on_after_the_alarm_time(flat: House, clock) -> None:
+    """It has only just begun, and they want to sleep. Then it is dark, and can come back or come later."""
+    alarm = await chosen(flat, 0)
+    wake = flat.feature("wake")
+    await clock.to(alarm + timedelta(minutes=6))
+    assert wake.leave_out(True)
+    await flat.hass.async_block_till_done()
+    assert flat.lit() == set() and coming(flat) == (alarm, True, False)
+    assert wake.leave_out(False)
+    await clock.on(seconds=2)
+    assert flat.on("left") and coming(flat) == (alarm, False, True)
+    later = alarm + timedelta(minutes=30)
+    assert wake.choose(later.date(), later.hour * 60 + later.minute)
+    await flat.hass.async_block_till_done()
+    assert flat.lit() == set()
+    await clock.to(later + timedelta(seconds=2))
+    assert flat.on("left") and flat.level("left") == 1
+
+
+async def test_left_out_and_nothing_before_the_next_day(flat: House, clock) -> None:
+    alarm = await chosen(flat, 0)
+    assert flat.feature("wake").leave_out(True)
+    await clock.to(alarm + timedelta(minutes=21))
+    assert flat.calls == [] and coming(flat) == (alarm + timedelta(days=1), False, False)
+
+
+async def test_a_restart_after_the_alarm_time_goes_on(flat: House, clock) -> None:
+    alarm = await chosen(flat, 0)
+    await clock.to(alarm + timedelta(minutes=8))
+    level = flat.level("left")
+    await flat.restart()
+    await clock.to(alarm + timedelta(minutes=12))
+    assert flat.level("left") > level and coming(flat) == (alarm, False, True)
+    await clock.to(alarm + timedelta(minutes=82))
+    assert flat.lit() == set()
+
+
+async def test_chosen_in_the_middle_it_counts_from_the_next_morning(flat: House, clock) -> None:
+    alarm = await chosen(flat, None)
+    await clock.to(alarm - timedelta(minutes=10))
+    level = flat.level("left")
+    flat.settings["options"]["wake"]["before"] = 0
+    await flat.save()
+    await clock.to(alarm - timedelta(minutes=5))
+    assert flat.level("left") > level and shown(flat)["before"] == 20
+    await clock.to(alarm + timedelta(seconds=2))
+    assert shown(flat)["before"] == 0
+    flat.calls.clear()
+    await clock.to(alarm + timedelta(days=1, seconds=-2))
+    assert asked(flat, "left") == []
+    await clock.to(alarm + timedelta(days=1, seconds=2))
+    assert flat.level("left") == 1
+
+
+async def test_a_light_that_had_begun_before_the_update(flat: House, clock) -> None:
+    """What was written down by 1.3 does not say how long before."""
+    alarm = await chosen(flat, None)
+    await clock.to(alarm - timedelta(minutes=10))
+    saved = flat.tars.memory.get("wake")
+    del saved["run"]["before"]
+    flat.tars.memory.async_set("wake", saved)
+    await flat.restart()
+    await clock.to(alarm + timedelta(seconds=2))
+    assert flat.level("left") == flat.settings["house"]["curve"]["waking"]["level"]

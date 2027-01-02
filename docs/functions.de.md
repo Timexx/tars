@@ -14,7 +14,7 @@ Nehmt, was zu euch passt. Was ihr nicht braucht, bleibt aus. Rechts steht, wie e
 | Heute wird es später | Das Abendlicht bleibt eine Stunde länger an, nur heute | Abendlicht |
 | Morgens um sechs ist es noch dunkel | Die Lichterkette leuchtet, bis es hell ist | Auch am Morgen |
 | Spätabends ist es hell wie im Büro | Das Licht wird nach und nach wärmer und ruhiger | Licht folgt dem Tag |
-| Der Wecker klingelt im Dunkeln | Schon vorher wird es langsam hell | Sanft aufwachen |
+| Der Wecker klingelt im Dunkeln | Schon vorher wird es langsam hell, oder erst mit dem Wecker, wie du magst | Sanft aufwachen |
 | Am Sonntag müsst ihr zum Zug | Tippe auf den Tag und zieh die Sonne auf die Uhrzeit, nur für diesen Tag | Sanft aufwachen |
 | In der Küche leuchtet Stimmungslicht, du holst nur Wasser | Es wird hell, und danach ist die Stimmung wieder da | Es macht Platz und kommt wieder |
 | Im Flur soll es schneller ausgehen als im Bad | Jeder Raum kann seine eigene Zeit haben | Soll ein Raum anders sein? |

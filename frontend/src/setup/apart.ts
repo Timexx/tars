@@ -1,11 +1,11 @@
 // One room that is different from the others, and one lamp that wakes differently: each has a line in a card, and a sheet behind it
 // with one question after the other. See "One room of its own" and "Waking up" in docs/features.md.
 import { css, html, nothing, svg, type TemplateResult } from "lit";
-import { clock, devicesIn, isLamp, nameOf, type Inventory, type MotionRoom, type Room, type Settings, type WakeLamp } from "../core/model";
+import { clock, devicesIn, isLamp, nameOf, type Inventory, type MotionRoom, type Room, type Settings, type WakeLamp, wakeSpan, WAKE_BEFORE, WAKE_RISE } from "../core/model";
 import type { Say } from "../core/texts";
 import { told } from "../moments/line";
 import { icon, roomIcon } from "../ui/icons";
-import { lines, line } from "./box";
+import { box, lines, line } from "./box";
 
 /** What the page lends to these parts. */
 export interface Desk {
@@ -97,21 +97,33 @@ function finer(d: Desk, room: Room, e: MotionRoom, set: (what: (e: MotionRoom) =
 
 // ---------------------------------------------------------------- lamps that wake
 
-const RISES = 20;
-/** How bright a lamp gets in the twenty minutes before, as features/wake.py works it out. */
-export const rises = (minute: number, goal: number, own: WakeLamp = {}): number => {
-  const begins = own.after ?? 0, top = Math.min(goal, own.most ?? 100);
-  return minute < begins ? 0 : Math.round(1 + (top - 1) * ((minute - begins) / (RISES - begins)) ** 2);
+/** How bright a lamp is so many minutes after the first light, as features/wake.py works it out. `rise`: until the brightest */
+export const rises = (minute: number, goal: number, own: WakeLamp = {}, rise = WAKE_RISE): number => {
+  const begins = Math.min(own.after ?? 0, rise - 1), top = Math.min(goal, own.most ?? 100);
+  return minute < begins ? 0 : Math.round(1 + (top - 1) * ((minute - begins) / (rise - begins)) ** 2);
 };
-const ramp = (goal: number, own: WakeLamp) => {
-  const y = (m: number) => (28 - (26 * rises(m, goal, own)) / goal).toFixed(1), from = own.after ?? 0, points = Array.from({ length: RISES - from + 1 }, (_, i) => `${((from + i) * 4.4).toFixed(1)} ${y(from + i)}`);
-  return svg`<svg class="ramp" viewBox="0 0 88 28" preserveAspectRatio="none" aria-hidden="true"><path class="fl" d=${`M${from * 4.4} 28 L${points.join(" L")} L88 28Z`}/><path class="ln" d=${`M${points.join(" L")}`}/></svg>`;
+const ramp = (goal: number, own: WakeLamp, rise: number) => {
+  const wide = 88 / rise, y = (m: number) => (28 - (26 * rises(m, goal, own, rise)) / goal).toFixed(1), from = Math.min(own.after ?? 0, rise - 1), points = Array.from({ length: rise - from + 1 }, (_, i) => `${((from + i) * wide).toFixed(1)} ${y(from + i)}`);
+  return svg`<svg class="ramp" viewBox="0 0 88 28" preserveAspectRatio="none" aria-hidden="true"><path class="fl" d=${`M${(from * wide).toFixed(1)} 28 L${points.join(" L")} L88 28Z`}/><path class="ln" d=${`M${points.join(" L")}`}/></svg>`;
 };
-const begins = (d: Desk, own: WakeLamp) => d.s.house.plan[d.s.house.skip.work.includes("waking") ? "free" : "work"].waking - RISES + (own.after ?? 0);
+/** The alarm time that serves as the example: that of a workday, if there is one. */
+const alarm = (d: Desk) => d.s.house.plan[d.s.house.skip.work.includes("waking") ? "free" : "work"].waking;
+const span = (d: Desk) => wakeSpan(alarm(d), d.s.options.wake.before);
+const begins = (d: Desk, own: WakeLamp) => span(d).begins + Math.min(own.after ?? 0, span(d).rise - 1);
+
+const LEADS = [10, 20, 30];
+/** Before the alarm time or with it. How long before is only asked of whoever wants that. `wide`: nothing stands beside it. */
+export function wakeWhen(d: Desk, wide: boolean) {
+  const { t, s } = d, before = s.options.wake.before ?? WAKE_BEFORE, { begins, full } = span(d), lead = before || WAKE_BEFORE;
+  const set = (n: number) => d.change((x) => { if (n === WAKE_BEFORE) delete x.options.wake.before; else x.options.wake.before = n; });
+  return box({ title: t("wake.when"), note: t("wake.when.sub", clock(begins), clock(full)), wide }, html`<div>
+    ${d.segment(t("wake.when"), [["before", t("wake.when.before")], ["at", t("wake.when.at")]], before ? "before" : "at", (v) => { if ((v === "at") !== !before) set(v === "at" ? 0 : WAKE_BEFORE); })}
+    <div class="lead ${before ? "shown" : ""}" ?inert=${!before}><div><h3 class="lab">${t("wake.when.lead")}</h3>${d.segment(t("wake.when.lead"), [...new Set([...LEADS, lead])].sort((a, b) => a - b).map((n) => [n, t("ask.minutes", n)] as [number, string]), lead, set)}</div></div></div>`);
+}
 export function wakeRows(d: Desk, open: (lamp: string) => void) {
-  const w = d.s.options.wake, goal = d.s.house.curve.waking.level, list = d.inv.devices.filter((x) => w.lamps.includes(x.id)).map((x) => ({ x, own: w.each?.[x.id] ?? {} })).sort((a, b) => (a.own.after ?? 0) - (b.own.after ?? 0));
+  const w = d.s.options.wake, goal = d.s.house.curve.waking.level, { rise } = span(d), list = d.inv.devices.filter((x) => w.lamps.includes(x.id)).map((x) => ({ x, own: w.each?.[x.id] ?? {} })).sort((a, b) => (a.own.after ?? 0) - (b.own.after ?? 0));
   // what can only be on or off waits for the alarm time anyway
-  return html`<div class="doorsteps">${list.filter(({ x }) => x.can).map(({ x, own }) => html`<button class="r step bare" @click=${() => open(x.id)}><span class="t"><b>${nameOf(d.s, x)}</b><small>${d.t("wake.order.from", clock(begins(d, own)), Math.min(goal, own.most ?? 100))}</small></span>${ramp(goal, own)}${icon("chevron", 18)}</button>`)}</div>`;
+  return html`<div class="doorsteps">${list.filter(({ x }) => x.can).map(({ x, own }) => html`<button class="r step bare" @click=${() => open(x.id)}><span class="t"><b>${nameOf(d.s, x)}</b><small>${d.t("wake.order.from", clock(begins(d, own)), Math.min(goal, own.most ?? 100))}</small></span>${ramp(goal, own, rise)}${icon("chevron", 18)}</button>`)}</div>`;
 }
 /** Changes how one lamp wakes. What is like in the others is not written down. */
 export function wakes(s: Settings, lamp: string, what: (e: WakeLamp) => void): void {
@@ -126,10 +138,10 @@ export function wakes(s: Settings, lamp: string, what: (e: WakeLamp) => void): v
 export function wakeSheet(d: Desk, lamp: string, head: (title: string, sub: string) => TemplateResult, close: () => void) {
   const { t, s } = d, x = d.inv.devices.find((y) => y.id === lamp);
   if (!x) return nothing;
-  const own = s.options.wake.each?.[lamp] ?? {}, goal = s.house.curve.waking.level, most = Math.min(goal, own.most ?? 100), after = own.after ?? 0, set = (what: (e: WakeLamp) => void) => d.change((y) => wakes(y, lamp, what));
+  const own = s.options.wake.each?.[lamp] ?? {}, goal = s.house.curve.waking.level, most = Math.min(goal, own.most ?? 100), { rise, full } = span(d), after = Math.min(own.after ?? 0, rise - 1), set = (what: (e: WakeLamp) => void) => d.change((y) => wakes(y, lamp, what));
   return html`${head(nameOf(s, x), t("feature.wake"))}
-    <div class="card rampbox">${ramp(goal, own)}<span class="num">${clock(begins(d, {}))}</span><span class="num">${clock(begins(d, {}) + RISES)}</span></div>
-    <section class="ask1">${lines(line(t("wake.begins"), stepper(d, t("wake.begins"), clock(begins(d, own)), after > 0 ? () => set((e) => (e.after = after - 1)) : undefined, after < RISES - 1 ? () => set((e) => (e.after = after + 1)) : undefined)))}
+    <div class="card rampbox">${ramp(goal, own, rise)}<span class="num">${clock(begins(d, {}))}</span><span class="num">${clock(full)}</span></div>
+    <section class="ask1">${lines(line(t("wake.order.begins"), stepper(d, t("wake.order.begins"), clock(begins(d, own)), after > 0 ? () => set((e) => (e.after = after - 1)) : undefined, after < Math.min(rise, 20) - 1 ? () => set((e) => (e.after = after + 1)) : undefined)))}
       <div class="lv"><div class="l2"><span>${t("wake.most")}</span><b class="num">${most} %</b></div><tars-slide .value=${most} .min=${1} .max=${goal} .step=${1} .label=${t("wake.most")} .text=${`${most} %`} .track=${"linear-gradient(90deg, #2b1d12, #ffb066)"} @slide=${(e: CustomEvent<number>) => set((y) => (y.most = e.detail))}></tars-slide></div></section>
     <div class="acts2">${s.options.wake.each?.[lamp] ? html`<button class="btn" @click=${() => d.change((y) => wakes(y, lamp, (e) => { delete e.after; delete e.most; }))}>${icon("undo", 18)}${t("apart.reset")}</button>` : nothing}<button class="btn pri" @click=${close}>${t("nav.done")}</button></div>`;
 }
@@ -139,6 +151,7 @@ export const apartStyle = css`
   @container (min-width: 620px) { .doorsteps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .step:last-child:nth-child(odd) { grid-column: 1 / -1; } }
   .morebar { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 18px; border-radius: 22px; text-align: left; box-shadow: inset 0 0 0 1px var(--line); transition: background-color .3s; } .morebar .t { flex: 1; display: grid; gap: 2px; min-width: 0; } .morebar b { font-weight: 500; } .morebar small { color: var(--dim); font-size: 14px; line-height: 1.35; } .morebar > svg { flex: none; color: var(--dim); rotate: 90deg; transition: rotate .45s var(--out); } .morebar[aria-expanded="true"] > svg { rotate: -90deg; } .morebar .own { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--amber); }
   .morebar[aria-expanded="true"] ~ :is(.box, .ask1) { animation: rise .45s var(--out) backwards; } @media (hover: hover) and (pointer: fine) { .morebar:hover { background: var(--row); } }
+  .lead { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .45s var(--out), opacity .3s; } .lead.shown { grid-template-rows: 1fr; opacity: 1; } .lead > div { overflow: hidden; min-height: 0; display: grid; gap: 8px; } .lead .lab { margin: 16px 0 0; }
   .ramp { width: 88px; height: 28px; flex: none; overflow: visible; } .ramp .fl { fill: rgba(255, 176, 102, .2); } .ramp .ln { fill: none; stroke: var(--amber); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
   .rampbox { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 20px; color: var(--dim); font-size: 14px; } .rampbox .ramp { grid-column: 1 / -1; width: 100%; height: 96px; }
   .ask1 { display: grid; gap: 14px; padding-top: 22px; box-shadow: 0 -1px 0 var(--line); } .q1 { font-size: 17px; font-weight: 500; letter-spacing: -.015em; line-height: 1.28; } .ask1 > .note { margin: -8px 0 0; } .ask1 .t { display: grid; gap: 3px; min-width: 0; } .ask1 .t small { font-size: 14px; line-height: 1.4; color: var(--dim); text-wrap: pretty; } .ask1 .choice { background: var(--row); }

@@ -275,6 +275,10 @@
         "to": {
           "name": "Was beginnt",
           "description": "„Wie geplant“ nimmt es zurück."
+        },
+        "keep_lights": {
+          "name": "Licht bleibt an",
+          "description": "Für die Nacht: Was an ist, bleibt bis zur üblichen Zeit an. Nur neues Licht ist schon das der Nacht."
         }
       }
     }
