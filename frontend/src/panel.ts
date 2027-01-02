@@ -8,6 +8,7 @@ import { tendBar, type Bar } from "./core/sidebar";
 import { Sync, type Connection, type News } from "./core/sync";
 import type { Front } from "./core/store";
 import { say } from "./core/texts";
+import { aiActions } from "./setup/ai-link";
 import "./setup/settings";
 import "./setup/setup";
 import { extraActions } from "./extras/viewer";
@@ -57,16 +58,7 @@ export class TarsPanel extends LitElement {
   private act: Actions = {
     can: { hue: false },
     blink: (device) => { void this.hass!.connection.sendMessagePromise({ type: "tars/blink", devices: [device] }).catch(() => {}); },
-    // an AI works on what Home Assistant has, so everything has to be there first
-    ai: {
-      address: `${location.origin}/api/mcp/tars`,
-      text: async (copy) => ((await this.sync!.settled()) ? (await this.hass!.connection.sendMessagePromise<{ text: string }>({ type: "tars/ai", copy })).text : ""),
-      open: async () => (await this.sync!.settled()) && this.asks({ type: "tars/ai/open" }),
-      close: () => this.asks({ type: "tars/ai/close" }),
-      paste: async (text) => { await this.sync!.settled(); return this.hass!.connection.sendMessagePromise({ type: "tars/proposal/paste", text }); },
-      accept: (proposal, parts, seal, label) => this.sync!.accept(proposal, parts, seal, label),
-      decline: (proposal) => this.asks({ type: "tars/proposal/decline", proposal }),
-    },
+    ai: aiActions(() => this.hass!.connection, () => this.sync!),
     pairBridge: (left) => pair(this.hass!.connection, left),
     unpairBridge: () => this.asks({ type: "tars/hue/unpair" }),
     bridge: () => this.hass!.connection.sendMessagePromise({ type: "tars/hue/state" }),
@@ -89,6 +81,7 @@ export class TarsPanel extends LitElement {
     },
     extras: extraActions(() => this.hass!.connection, () => this.hass!.states ?? {}, () => ({ name: this.hass?.user?.name ?? "", admin: !!this.hass?.user?.is_admin }), () => this.tongue),
     // the address carries a key of Home Assistant that changes every few minutes, so it is read anew each time
+    lux: (entity) => { const value = Number.parseFloat(this.hass?.states?.[entity]?.state ?? ""); return Number.isFinite(value) ? value : undefined; },
     picture: (entity) => this.hass?.states?.[entity]?.attributes.entity_picture,
     space: async () => { await this.sync!.settled(); return this.hass!.connection.sendMessagePromise<Space>({ type: "tars/camera/space" }); },
     older: async (months) => (await this.hass!.connection.sendMessagePromise<{ count: number }>({ type: "tars/camera/older", months })).count,

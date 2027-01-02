@@ -562,3 +562,66 @@ async def test_a_long_summer_day_stays_as_it_is(hass: HomeAssistant, clock: Cloc
 async def test_settings_from_before_keep_their_light(home: dict[str, Any]) -> None:
     del home["house"]["dusk"]
     assert check(home)["house"]["dusk"] is False
+
+
+# ---------------------------------------------------------------- before its time
+
+
+@pytest.mark.parametrize("start", [at(10, 21)])
+async def test_the_night_can_begin_before_its_time(hass: HomeAssistant, clock: Clock, home: dict[str, Any]) -> None:
+    """Until the next morning, and only this once."""
+    night = home["house"]["plan"]["work"]["night"]
+    store, _, day = await run(hass, home)
+    told: list[str | None] = []
+    day.turns.async_listen(lambda: told.append(day.phase))
+    assert day.phase != "night" and day.may_turn("night") and not day.may_turn("up") and day.turned is None
+    assert day.turn("night") and told == ["night"] and day.turned == "night" and not day.may_turn("night")
+    assert day.plan_of(at(10, 21).date()).plan["night"] == 21 * 60
+    await clock.on(minutes=20)
+    assert day.light == Glow(**home["house"]["curve"]["night"])
+    # after a restart as well
+    await day.async_stop()
+    again = DayLayer(hass, store, day.memory, day.mode)
+    await again.async_start()
+    assert (again.phase, again.turned) == ("night", "night")
+    # from its usual time on there is nothing to take back, and the light does not begin anew
+    await clock.to(datetime.fromtimestamp(at(10, 0).timestamp() + (night + 1) * 60, UTC))
+    assert (again.phase, again.turned, again.turn("plan")) == ("night", None, False)
+    assert again.light == Glow(**home["house"]["curve"]["night"])
+    await clock.to(at(11, 12))
+    assert again.phase == "day"
+    await clock.to(at(11, 21))
+    assert again.phase != "night"
+    await again.async_stop()
+
+
+@pytest.mark.parametrize("start", [at(10, 21)])
+async def test_who_changes_their_mind_goes_on_by_the_plan(hass: HomeAssistant, home: dict[str, Any]) -> None:
+    _, _, day = await run(hass, home)
+    before = day.phase
+    for back in ("plan", "up"):
+        assert day.turn("night") and day.phase == "night"
+        assert day.turn(back) and (day.phase, day.turned) == (before, None)
+    assert not day.turn("plan")
+    await day.async_stop()
+
+
+@pytest.mark.parametrize("start", [at(10, 5, 10)])
+async def test_who_is_up_early_begins_the_day(hass: HomeAssistant, clock: Clock, home: dict[str, Any]) -> None:
+    _, _, day = await run(hass, home)
+    assert day.phase in ("night", "early") and day.may_turn("up") and not day.is_up(at(10, 5).date())
+    assert day.turn("up") and (day.phase, day.turned) == ("active", "up") and day.is_up(at(10, 5).date())
+    assert not day.may_turn("up") and not day.is_up(at(11, 5).date())
+    assert day.turn("plan") and day.phase in ("night", "early")
+    await clock.to(at(10, 12))
+    assert not day.may_turn("up") and not day.turn("up")
+    await day.async_stop()
+
+
+@pytest.mark.parametrize("start", [at(10, 21)])
+async def test_a_day_without_a_night_can_have_one(hass: HomeAssistant, home: dict[str, Any]) -> None:
+    home["house"]["skip"]["work"] = ["night"]
+    _, _, day = await run(hass, home)
+    assert day.phase != "night" and day.turn("night") and day.phase == "night"
+    assert day.turn("plan") and day.phase != "night"
+    await day.async_stop()

@@ -124,7 +124,8 @@ def waves(cues: Sequence[Cue], lamps: Mapping[str, Lamp]) -> Iterator[tuple[str,
     """The cues one message could start, by bridge, each with the time from the message until it is done."""
     bridges: dict[str, list[Cue]] = {}
     for cue in sorted(cues, key=lambda cue: cue.at):
-        if lamp := lamps.get(cue.lamp):
+        # what depends on somebody being there by then can't be in one message with the others
+        if (lamp := lamps.get(cue.lamp)) and not cue.stay:
             bridges.setdefault(lamp.bridge, []).append(cue)
     for bridge, mine in bridges.items():
         number = 0

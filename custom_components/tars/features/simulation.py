@@ -16,7 +16,7 @@ from homeassistant.const import EVENT_STATE_CHANGED, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import Event, callback
 from homeassistant.util import dt as dt_util
 
-from ..layers.day import effective_day, light_of, moment_at, wall_time
+from ..layers.day import light_of, wall_time
 from . import Feature
 from .evening_plan import Block, Room, Times, kind_of, plan
 
@@ -131,8 +131,7 @@ class Simulation(Feature):
             if (found := self.things.room(room))
         }
 
-        holiday = self.tars.mode.is_on("holiday")
-        today, tomorrow = (effective_day(settings, holiday, each) for each in (day, day + timedelta(days=1)))
+        today, tomorrow = (self.tars.day.plan_of(each) for each in (day, day + timedelta(days=1)))
 
         def morning(phase: str) -> float | None:
             return None if phase in tomorrow.skip else wall_time(tomorrow.date, tomorrow.plan[phase])
@@ -251,7 +250,7 @@ class Simulation(Feature):
         settings = self.store.settings
         assert settings
         now = dt_util.utcnow()
-        moment = moment_at(settings, self.tars.mode.is_on("holiday"), now)
+        moment = self.tars.day.moment(now)
         light = light_of(settings["house"]["curve"], moment, now.timestamp(), "normal")
         assert light
         return {"brightness_pct": light.level, "color_temp_kelvin": light.kelvin}

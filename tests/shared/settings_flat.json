@@ -203,7 +203,8 @@
    "without": [],
    "dark": [
     "hallway"
-   ]
+   ],
+   "each": {}
   },
   "evening": {
    "on": [],
@@ -227,7 +228,8 @@
    "lamps": [
     "bedroom_ceiling",
     "bedroom_bedside"
-   ]
+   ],
+   "home": true
   },
   "timer": {
    "devices": [

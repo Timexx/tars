@@ -126,6 +126,13 @@
         "night": "Bis zur Nacht",
         "morning": "Bis zum Morgen"
       }
+    },
+    "day": {
+      "options": {
+        "night": "Es ist Nacht",
+        "up": "Alle sind wach",
+        "plan": "Wie geplant"
+      }
     }
   },
   "services": {
@@ -260,6 +267,16 @@
     "home": {
       "name": "Nach dem Zuhause fragen",
       "description": "Antwortet mit Räumen, Lampen und was gerade los ist, für eigene Automationen."
+    },
+    "day": {
+      "name": "Nacht oder Tag ab jetzt",
+      "description": "Die Nacht oder der Tag beginnt früher, nur heute.",
+      "fields": {
+        "to": {
+          "name": "Was beginnt",
+          "description": "„Wie geplant“ nimmt es zurück."
+        }
+      }
     }
   }
 }

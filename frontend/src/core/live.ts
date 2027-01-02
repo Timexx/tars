@@ -67,7 +67,7 @@ export function dimmed(levels: number[], to: number): number[] {
 }
 /** The scene the room is in: the last one that was chosen, as long as nobody changed a lamp since. */
 export function sceneNow(room: HomeRoom, lamps: HomeDevice[], states: States): string | undefined {
-  const time = (s?: string) => (s ? Date.parse(s) : NaN), last = room.scenes.map((s) => ({ id: s.id, at: time(states[s.id]?.state) })).filter((s) => s.at > 0).sort((a, b) => b.at - a.at)[0];
+  const time = (s?: string) => (s ? Date.parse(s) : NaN), last = room.scenes.flatMap((s) => [s.id, ...(s.twins ?? [])].map((id) => ({ id: s.id, at: time(states[id]?.state) }))).filter((s) => s.at > 0).sort((a, b) => b.at - a.at)[0];
   // lamps answer one after the other, and slowly if they glide
   return last && lamps.some((d) => states[d.entities.main]?.state === "on") && lamps.every((d) => { const e = states[d.entities.main]; return !there(e) || time(e.last_updated) < last.at + 12_000; }) ? last.id : undefined;
 }
@@ -89,5 +89,5 @@ export const weak = (home: Home, states: States) =>
 
 /** The entities the page shows. Only a change of one of these is worth drawing again. */
 export function watched(home: Home): string[] {
-  return [...new Set([...home.devices.flatMap((d) => [...(Object.values(d.entities) as string[]), ...(d.segments ?? [])]), ...home.rooms.flatMap((r) => r.scenes.map((s) => s.id)), ...Object.values(home.modes).map((m) => m.entity), ...[home.outside, home.outside?.report].flatMap((at) => [at?.temperature, at?.humidity]).flatMap((key) => key?.split("@")[0] ?? []), "zone.home"])];
+  return [...new Set([...home.devices.flatMap((d) => [...(Object.values(d.entities) as string[]), ...(d.segments ?? [])]), ...home.rooms.flatMap((r) => r.scenes.flatMap((s) => [s.id, ...(s.twins ?? [])])), ...Object.values(home.modes).map((m) => m.entity), ...[home.outside, home.outside?.report].flatMap((at) => [at?.temperature, at?.humidity]).flatMap((key) => key?.split("@")[0] ?? []), "zone.home"])];
 }

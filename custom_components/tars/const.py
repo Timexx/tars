@@ -36,6 +36,9 @@ KEPT_MONTHS: Final = (0, 1, 3, 6, 12)
 DAY_START: Final = 180
 DAY_END: Final = DAY_START + 1440
 
+# darker than this is dark, in lux, in a room without a point of its own
+DARK_LUX: Final = 40
+
 # a lamp that has power again first says how it was, and only then how it is
 SETTLES: Final = timedelta(seconds=30)
 
@@ -44,8 +47,11 @@ SERVICE_RELEASE: Final = "release"
 SERVICE_NOTIFY: Final = "notify"
 SERVICE_LIGHT: Final = "light"
 SERVICE_HOME: Final = "home"
+SERVICE_DAY: Final = "day"
 
 # told before TARS switches something by itself, with the same context as the change
 EVENT_SWITCHED: Final = "tars_switched"
+# a switch-off timer of a device has been set, has ended or was taken back
+EVENT_TIMER: Final = "tars_timer"
 # somebody has pressed a button of a message that `tars.notify` has sent
 EVENT_PRESSED: Final = "tars_pressed"

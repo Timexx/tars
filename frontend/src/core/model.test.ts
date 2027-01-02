@@ -107,7 +107,7 @@ describe("what the home already does becomes the suggestion", () => {
   it("takes over times, minutes, lamps and quiet hours", () => {
     expect([s.house.plan.work.waking, s.house.plan.work.night, s.options.motion.minutes, s.messages.quiet.from]).toEqual([375, 1365, 4, 1335]);
     expect(s.features.wake).toBe(true);
-    expect(s.options.wake).toEqual({ room: "bedroom", lamps: ["bedside_left", "bedside_right"] });
+    expect(s.options.wake).toEqual({ room: "bedroom", lamps: ["bedside_left", "bedside_right"], home: true });
   });
   it("lets people sleep in where the alarm only rang on workdays", () => {
     expect(s.house.skip).toEqual({ work: [], free: ["waking"] });

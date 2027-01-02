@@ -18,7 +18,7 @@ export const line = (name: string, control: Part, sub?: string) => html`<div cla
 export const roomLine = (icon: TemplateResult, name: string, chips: Part, all: Part = nothing) => html`<div class="room"><h3>${icon}<span>${name}</span></h3><div class="chips">${chips}</div>${all}</div>`;
 
 export const boxStyle = css`
-  .ask { gap: 14px; }
+  .ask { gap: 14px; } .pg > .ask { display: grid; align-content: start; }
   .card.hero { max-width: none; padding: 0; display: grid; overflow: hidden; } .hero .im { order: -1; aspect-ratio: 320 / 144; min-height: 0; overflow: hidden; } .hero .im .art { display: block; width: 100%; height: 100%; transition: filter .4s; } .hero.rests .art { filter: saturate(.35) brightness(.72); }
   .hero .tx { display: grid; gap: 8px; align-content: center; padding: 20px 18px 18px; } .hero .h { font-size: 31px; } .hero .r { margin-top: 10px; padding-right: 14px; }
   .box { display: grid; gap: 16px; align-content: start; padding: 18px; min-width: 0; }

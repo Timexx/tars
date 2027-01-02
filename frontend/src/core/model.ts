@@ -100,7 +100,7 @@ export const OFFERED = FEATURES.filter((f) => f !== "sound");
  *  light of the day has, in its warmth unless a colour is named. `bri`: exactly this bright. */
 export type Goal = { off: true } | ({ day: number } | { bri: number }) & { kelvin?: number; rgb?: [number, number, number] };
 /** Times in milliseconds. `look`: how each lamp looks at this time of the day */
-export interface Step { id: string; track: string; at: number; len: number; to: "look" | "off" | Goal }
+export interface Step { id: string; track: string; at: number; len: number; to: "look" | "off" | Goal; /** only if somebody is still there by then */ stay?: true }
 export interface Moment {
   id: string;
   name: string;
@@ -152,6 +152,16 @@ export interface Placed {
   at?: [number, number];
   hidden?: boolean;
 }
+/** What light on motion does differently in one room. Without a field it is as everywhere.
+ *  `after`: seconds until the light goes off behind somebody · `lux`: below it is dark · `bright`: above, the light goes off again although
+ *  somebody is there · `empty`: what somebody set by hand ends as soon as the room is empty · `back`: light somebody has chosen gives way
+ *  to the normal one while somebody is there, and comes back afterwards: not after more than `minutes`, and only while there is light in
+ *  the room `with` · `away`: also while nobody is at home */
+export interface MotionRoom { after?: number; lux?: number; bright?: number; empty?: true; back?: { minutes: number; with?: string }; away?: true }
+/** One of the lamps that wake: it begins so many minutes later, and never gets brighter than `most` percent */
+export interface WakeLamp { after?: number; most?: number }
+/** Darker than this is dark, in lux, in a room without a point of its own */
+export const DARK_LUX = 40;
 export const LEVELS = ["danger", "urgent", "normal", "quiet"] as const;
 export type Level = (typeof LEVELS)[number];
 
@@ -198,20 +208,26 @@ export interface Settings {
     power: "usual" | "stay";
     /** the light is that of the evening as soon as the sun sets, also if the evening begins later */
     dusk: boolean;
+    /** whoever stays in one of these rooms in the morning, from this minute on, is up: the day begins */
+    up?: { rooms: string[]; from: number };
   };
   messages: { people: Record<string, Level[]>; quiet: { from: number; to: number } };
   features: Record<Feature, boolean>;
   options: {
-    /** `without`: lamps of these rooms that stay out of it · `dark`: rooms without a light sensor that are dark in daytime as well */
-    motion: { rooms: string[]; minutes: number; without: string[]; dark: string[] };
+    /** `without`: lamps of these rooms that stay out of it · `dark`: rooms without a light sensor that are dark in daytime as well ·
+     *  `each`: what is different in one room */
+    motion: { rooms: string[]; minutes: number; without: string[]; dark: string[]; each: Record<string, MotionRoom> };
     /** `on` in the evening, `off` when the night begins. `when`: at sunset, or when the evening of the day begins · `level`: always this
      *  bright, missing: as the evening of the day · `until`: an end of its own for `on`, on evenings before a workday and before a day off ·
-     *  `morning`: the same light before the day begins, until a time or until it is light outside */
-    evening: { on: string[]; off: string[]; when: "dark" | "evening"; level?: number; until?: { work: number; free: number }; morning?: { from: number; until: "light" | number; lamps: string[] } };
+     *  `morning`: the same light before the day begins, until a time or until it is light outside · `offAt`: everything in `off` goes off
+     *  then, and not when the night begins */
+    evening: { on: string[]; off: string[]; when: "dark" | "evening"; level?: number; until?: { work: number; free: number }; morning?: { from: number; until: "light" | number; lamps: string[] }; offAt?: { work: number; free: number } };
     /** lamps that go with the light of the day, no matter who switched them on */
     follow: { lamps: string[] };
     /** the time is that of "waking", on every kind of day that has it */
-    wake: { room?: string; lamps: string[] };
+    /** `each`: how a lamp is different · `stays`: minutes after the alarm time until it goes off, missing: an hour · `home`: not while
+     *  nobody is at home */
+    wake: { room?: string; lamps: string[]; each?: Record<string, WakeLamp>; stays?: number; home?: true };
     timer: { devices: string[] };
     climate: { rooms: string[]; from: number; to: number };
     simulation: { lamps: string[] };
@@ -375,10 +391,10 @@ export function suggest(inv: Inventory, language: Lang): Settings {
       climate: has("air").length > 0, simulation: false, guard: false, choreo: false, guests: false, sound: false, camera: false,
     },
     options: {
-      motion: { rooms: moving, minutes: after.length ? Math.max(...after) : 3, without: [], dark: moving.filter((id) => WINDOWLESS.test(list.find((r) => r.id === id)?.icon ?? "")) },
+      motion: { rooms: moving, minutes: after.length ? Math.max(...after) : 3, without: [], dark: moving.filter((id) => WINDOWLESS.test(list.find((r) => r.id === id)?.icon ?? "")), each: {} },
       evening: { on: deco, off: [...deco], when: "dark" },
       follow: { lamps: lamps.filter((d) => d.can).map((d) => d.id) },
-      wake: { room: wakeRoom, lamps: wakeLamps.length ? wakeLamps : lampsIn(wakeRoom).map((d) => d.id) },
+      wake: { room: wakeRoom, lamps: wakeLamps.length ? wakeLamps : lampsIn(wakeRoom).map((d) => d.id), home: true },
       timer: { devices: inv.devices.filter((d) => d.kind === "plug" && !countsAsLamp(d, devices[d.id]) && devices[d.id].room).map((d) => d.id) },
       climate: { rooms: [...new Set(has("air").map((d) => devices[d.id].room!))], from: 40, to: 60 },
       // a few of each room in which people live: a home with light in one room only looks forgotten, not lived in
@@ -416,6 +432,9 @@ export function forget(s: Settings, ...gone: string[]) {
   s.roomModes = s.roomModes.filter((m) => !gone.includes(m.room));
   const { motion, climate, guests, wake } = s.options, rest = (list: string[]) => list.filter((r) => !gone.includes(r));
   motion.rooms = rest(motion.rooms); motion.dark = rest(motion.dark); climate.rooms = rest(climate.rooms);
+  motion.each = Object.fromEntries(Object.entries(motion.each).filter(([r]) => !gone.includes(r)));
+  for (const { back } of Object.values(motion.each)) if (back?.with && gone.includes(back.with)) delete back.with;
+  if (s.house.up && !(s.house.up.rooms = rest(s.house.up.rooms)).length) delete s.house.up;
   guests.rooms = rest(guests.rooms); guests.shared = rest(guests.shared);
   guests.open = Object.fromEntries(Object.entries(guests.open).filter(([r]) => !gone.includes(r)).map(([r, others]) => [r, rest(others)]));
   if (wake.room && gone.includes(wake.room)) delete wake.room;

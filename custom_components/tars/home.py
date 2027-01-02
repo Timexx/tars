@@ -7,6 +7,7 @@ interface has that from the states of Home Assistant.
 
 from __future__ import annotations
 
+import unicodedata
 from asyncio import TimerHandle
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from typing import Any
 import probatio as vol
 from homeassistant.auth import EVENT_USER_UPDATED
 from homeassistant.auth.models import User
-from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE, EVENT_STATE_CHANGED
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -37,13 +38,14 @@ from .features.guard import Guard
 from .features.modes import RoomModes
 from .features.timer import Timer
 from .features.wake import Wake
-from .hue import OWN
 from .inventory import async_inventory, matters
 from .layers.automatic import counts_as_lamp, lamp_entity
-from .layers.day import moment_at
+from .proposal import clean
 from .rights import may, may_control
 from .runtime import Tars
-from .settings import MAX_ITEMS, Settings
+from .scenes import scenes_of
+from .scenes import shown as scenes_shown
+from .settings import MAX_ITEMS, NAME, Settings
 
 # the first part of the names of the commands
 HOME = f"{DOMAIN}/home"
@@ -140,7 +142,7 @@ def home_of(tars: Tars | None, hass: HomeAssistant, user: User) -> Json:
         "rooms": _rooms(tars, hass, settings, found, devices, user),
         "devices": devices,
         "modes": _modes(tars, hass, settings, user),
-        "day": _day(tars, settings),
+        "day": _day(tars, settings, user),
         "light": {"level": glow.level, "kelvin": glow.kelvin} if glow else None,
         "why": {device["id"]: why for device in devices if (why := tars.automatic.why(device["id"]))},
         "outside": _outside(hass, settings, devices, user),
@@ -209,13 +211,17 @@ def _devices(settings: Settings, found: Json, user: User, *, watches: bool = Fal
 def _rooms(
     tars: Tars, hass: HomeAssistant, settings: Settings, found: Json, devices: list[Json], user: User
 ) -> list[Json]:
-    scenes = _scenes(hass, settings, found)
+    scenes = scenes_of(hass, settings, found, tars.scenes.saved)
+    inside: dict[str, set[str]] = {room["id"]: set() for room in settings["rooms"]}
+    for device in devices:
+        if room_id := device.get("room"):
+            inside[room_id].add(device["id"])
     holds, kept = tars.hold.holds, tars.hold.kept
     tones = tars.memory.get(TONES) or {}
     by_itself = tars.rooms()
     rooms: list[Json] = []
     for room in settings["rooms"]:
-        here = {device["id"] for device in devices if device.get("room") == room["id"]}
+        here = inside[room["id"]]
         shown: Json = {
             "id": room["id"],
             "name": room["name"],
@@ -225,12 +231,9 @@ def _rooms(
                 for group in room["groups"]
                 if (members := [device for device in group["devices"] if device in here])
             ],
-            # a scene names what it switches, so somebody who may see none of that doesn't hear of it
-            "scenes": [
-                scene
-                for scene, lamps in scenes.get(room["id"], ())
-                if may(user, scene["id"]) and (not lamps or any(may(user, lamp) for lamp in lamps))
-            ],
+            "scenes": scenes_shown(
+                scenes.get(room["id"], ()), tars.scenes.places(room["id"]), partial(may, user), inside
+            ),
             "automatic": room["id"] in by_itself,
             "tones": tones.get(room["id"], []),
         }
@@ -313,115 +316,31 @@ def _modes(tars: Tars, hass: HomeAssistant, settings: Settings, user: User) -> J
     return modes
 
 
-def _day(tars: Tars, settings: Settings) -> Json:
+def may_turn_day(hass: HomeAssistant, user: User) -> bool:
+    """Whether somebody may say that it is night now: whoever may press the button that does the same."""
+    entity_id = er.async_get(hass).async_get_entity_id("button", DOMAIN, "night_now")
+    return may_control(user, [entity_id]) if entity_id else user.is_admin
+
+
+def _day(tars: Tars, settings: Settings, user: User) -> Json:
     """The running phase and those that begin within a day."""
-    holiday = tars.mode.is_on("holiday")
     now = dt_util.utcnow()
-    current = moment = moment_at(settings, holiday, now)
+    current = moment = tars.day.moment(now)
     until = (now + AHEAD).timestamp()
     coming: list[Json] = []
     while moment.next_at is not None and moment.next_at <= until and len(coming) < MOST_PHASES:
         begins = dt_util.utc_from_timestamp(moment.next_at)
         coming.append({"phase": moment.next_phase, "at": dt_util.as_local(begins).isoformat()})
-        moment = moment_at(settings, holiday, begins)
-    return {"phase": current.phase, "off": current.day_off, "next": coming}
-
-
-# ---------------------------------------------------------------- scenes
-
-
-def _scenes(hass: HomeAssistant, settings: Settings, found: Json) -> dict[str, list[tuple[Json, list[str]]]]:
-    """Every scene that belongs to exactly one room, with the lamps it is known to switch.
-
-    A Hue scene belongs where the lamps of its Hue room or zone are. Another scene that lists its lamps belongs where
-    those are. Whatever that doesn't settle goes by the area of the scene.
-    """
-    registry, devices = er.async_get(hass), dr.async_get(hass)
-    rooms = {room["id"] for room in settings["rooms"]}
-
-    main: dict[str, str] = {}  # lamp -> entity
-    room_of: dict[str, str] = {}  # lamp -> room
-    lamp_at: dict[str, str] = {}  # entity -> lamp
-    wanted: dict[str, set[str]] = {}  # room -> the lamps a zone needs to cover all of it
-    for device in found["devices"]:
-        placed = settings["devices"].get(device["id"])
-        if placed is None or not _is_lamp(device, placed):
-            continue
-        lamp = device["id"]
-        main[lamp] = device["entities"]["main"]
-        for entity_id in (main[lamp], *device.get("segments", ())):
-            lamp_at[entity_id] = lamp
-        if (room := placed.get("room")) in rooms:
-            room_of[lamp] = room
-            if not placed.get("hidden"):
-                wanted.setdefault(room, set()).add(lamp)
-
-    light_groups: dict[str, list[str]] = {}  # entity of a group -> its lamps
-    hue_groups: dict[str, Json] = {}  # Hue device -> its room or zone
-    for group in found["groups"]:
-        entry = registry.async_get(group["id"])
-        light_groups[entry.entity_id if entry else group["id"]] = group["members"]
-        if group["source"].startswith("hue_") and entry and entry.device_id:
-            hue_groups[entry.device_id] = group
-
-    result: dict[str, list[tuple[Json, list[str]]]] = {}
-    for state in hass.states.async_all("scene"):
-        entry = registry.async_get(state.entity_id)
-        if (entry and (entry.hidden or entry.disabled)) or state.attributes.get("restored"):
-            continue
-        # light moments are shown as what they are, and what TARS keeps on a Hue Bridge is nobody's scene
-        if entry and entry.platform in (DOMAIN, "hue"):
-            if entry.platform == DOMAIN or entry.unique_id in hass.data.get(OWN, ()):
-                continue
-        room, part, lamps = None, None, []
-
-        if entry and entry.platform == "hue" and (group := hue_groups.get(entry.device_id or "")):
-            lamps = [lamp for lamp in group["members"] if lamp in main]
-            spanned = {room_of[lamp] for lamp in lamps if lamp in room_of}
-            if len(spanned) > 1:
-                continue
-            if spanned:
-                room = spanned.pop()
-                if group["source"] == "hue_zone" and not wanted.get(room, set()) <= set(lamps):
-                    part = group["name"]
-
-        if room is None:
-            listed = state.attributes.get("entity_id") or ()
-            lamps = [
-                lamp
-                for entity_id in listed
-                for lamp in light_groups.get(entity_id, [lamp_at.get(entity_id)])
-                if lamp in main
-            ]
-            spanned = {room_of[lamp] for lamp in lamps if lamp in room_of}
-            if len(spanned) > 1:
-                continue
-            if spanned:
-                room = spanned.pop()
-
-        device = devices.async_get(entry.device_id) if entry and entry.device_id else None
-        if room is None:
-            area = entry.area_id if entry else None
-            if not area and device:
-                area = dr.async_get_effective_area_id(hass, device)
-            # a room that was taken over from an area has the id of the area
-            if area not in rooms or not ar.async_get(hass).async_get_area(area):
-                continue
-            room, lamps = area, list(wanted.get(area, ()))
-
-        name = state.name.strip()
-        # Home Assistant puts the name of the Hue room or zone in front, which is said by where the scene is shown
-        prefix = ((device.name_by_user or device.name) if device else "") or ""
-        if prefix and name[: len(prefix) + 1].casefold() == f"{prefix} ".casefold():
-            name = name[len(prefix) + 1 :].strip()
-        scene: Json = {"id": state.entity_id, "name": name}
-        if part:
-            scene["part"] = part
-        result.setdefault(room, []).append((scene, [main[lamp] for lamp in lamps]))
-
-    for listed in result.values():
-        listed.sort(key=lambda pair: ("part" in pair[0], pair[0]["name"].casefold(), pair[0]["id"]))
-    return result
+        moment = tars.day.moment(begins)
+    shown: Json = {"phase": current.phase, "off": current.day_off, "next": coming}
+    if not may_turn_day(tars.hass, user):
+        return shown
+    if turned := tars.day.turned:
+        shown["turned"] = turned
+    # what may begin before its time now
+    if may_turn := next((to for to in ("night", "up") if to != turned and tars.day.may_turn(to)), None):
+        shown["may"] = may_turn
+    return shown
 
 
 # ---------------------------------------------------------------- the watch
@@ -530,7 +449,7 @@ class Watch:
         self._stops.append(bus.async_listen(EVENT_USER_UPDATED, self.changed))
         if tars := self.tars:
             sources = (tars.store, tars.mode, tars.day, tars.hold, tars.automatic, tars.messages, tars.others)
-            sources += (tars.sky, tars.blinds, tars.start_page, tars.ai, *tars.features.values())
+            sources += (tars.sky, tars.blinds, tars.start_page, tars.ai, tars.scenes, *tars.features.values())
             self._stops += [source.async_listen(self.changed) for source in sources]
 
     @callback
@@ -818,8 +737,123 @@ def ws_mode(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         _answer(connection, msg, modes.end_mode(msg["mode"], by=context))
 
 
+# ---------------------------------------------------------------- scenes
+
+
+def _named(value: Any) -> str:
+    """A name that people can see."""
+    if not isinstance(value, str) or not any(unicodedata.category(char)[0] in "LNPS" for char in clean(value)):
+        raise vol.Invalid("expected a name")
+    return clean(value)
+
+
+SCENE_NAME = vol.All(NAME, _named)
+ENTITIES = vol.All([vol.All(str, vol.Length(min=1, max=255))], vol.Length(max=MAX_ITEMS))
+
+
+def _room(connection: websocket_api.ActiveConnection, msg: dict[str, Any], tars: Tars) -> Settings | None:
+    """The settings, if there is this room and the person may switch something in it. Otherwise it has been answered."""
+    settings = tars.store.settings
+    if settings is None or not any(room["id"] == msg["room"] for room in settings["rooms"]):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "There is no such room")
+        return None
+    if not may_control(connection.user, lamps_in(tars.hass, settings, msg["room"])):
+        raise Unauthorized
+    return settings
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{HOME}/scenes/sort",
+        vol.Required("room"): ROOM_ID,
+        vol.Required("top"): ENTITIES,
+        vol.Required("more"): ENTITIES,
+    }
+)
+@websocket_api.async_response
+async def ws_scenes_sort(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Which scenes stand on the page of a room, and in which order. The same for everybody, on every device."""
+    tars = _running(hass)
+    if (settings := _room(connection, msg, tars)) is None:
+        return
+    tiles = scenes_of(hass, settings, hass.data[DATA].inventory(), tars.scenes.saved).get(msg["room"], [])
+    await tars.scenes.async_sort(msg["room"], tiles, msg["top"], msg["more"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{HOME}/scenes/save",
+        vol.Required("room"): ROOM_ID,
+        vol.Required("name"): SCENE_NAME,
+        # other rooms that belong to it
+        vol.Optional("with", default=[]): vol.All([ROOM_ID], vol.Length(max=100)),
+    }
+)
+@websocket_api.async_response
+async def ws_scenes_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Save the light of now as a scene, of the lamps this person may switch. Answers with its id."""
+    tars = _running(hass)
+    if _room(connection, msg, tars) is None:
+        return
+    mine = partial(may, connection.user, policy=POLICY_CONTROL)
+    if (scene := await tars.scenes.async_save(msg["room"], msg["name"], msg["with"], mine)) is None:
+        _answer(connection, msg, False)
+    else:
+        connection.send_result(msg["id"], {"scene": scene})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{HOME}/scenes/change",
+        vol.Required("scene"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Exclusive("name", "what"): SCENE_NAME,
+        # take the light of now, delete it, or take back that it was deleted
+        vol.Exclusive("do", "what"): vol.In(("light", "delete", "back")),
+    }
+)
+@websocket_api.async_response
+async def ws_scenes_change(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Change a scene that somebody has saved in TARS. Those of other apps are none of our business."""
+    scenes, user = _running(hass).scenes, connection.user
+    lamps = scenes.lamps_of(msg["scene"])
+    if not any(may(user, lamp) for lamp in lamps):
+        _answer(connection, msg, False)  # not even whether there is such a scene
+        return
+    # the name, and whether there is one at all, is for everybody in its rooms: that takes all of its lamps
+    mine = partial(may, user, policy=POLICY_CONTROL)
+    if not (any if msg.get("do") == "light" else all)(mine(lamp) for lamp in lamps):
+        raise Unauthorized
+    match msg.get("do"):
+        case "light":
+            done = await scenes.async_take_light(msg["scene"], mine)
+        case "delete":
+            done = await scenes.async_delete(msg["scene"])
+        case "back":
+            done = await scenes.async_bring_back(msg["scene"])
+        case _:
+            done = "name" in msg and await scenes.async_rename(msg["scene"], msg["name"])
+    _answer(connection, msg, done)
+
+
 @callback
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{HOME}/day", vol.Required("to"): vol.In(("night", "up", "plan"))}
+)
+@callback
+def ws_day(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """It is night now, or everybody is up, or after all as planned."""
+    tars = _running(hass)
+    if not may_turn_day(hass, connection.user):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
+        return
+    _answer(connection, msg, tars.store.started and tars.day.turn(msg["to"]))
+
+
 def async_register(hass: HomeAssistant) -> None:
     hass.data[DATA] = Watch(hass)
-    for command in (ws_home, ws_tones, ws_dismiss, ws_timer, ws_wake, ws_evening, ws_guard, ws_moment, ws_press, ws_mode):
+    for command in (
+        ws_home, ws_tones, ws_dismiss, ws_timer, ws_wake, ws_evening, ws_guard, ws_moment, ws_press, ws_mode,
+        ws_scenes_sort, ws_scenes_save, ws_scenes_change, ws_day,
+    ):  # fmt: skip
         websocket_api.async_register_command(hass, command)

@@ -162,6 +162,7 @@ export const CLIMATE = {
   "dev.why.on": ["TARS switched it on", "TARS hat es angemacht"],
   "dev.why.off": ["TARS switched it off", "TARS hat es ausgemacht"],
   "dev.why.motion.on": ["On because somebody came", "An, weil jemand gekommen ist"],
+  "dev.why.mood": ["As it was before somebody came", "Wie vorher, bevor jemand kam"],
   "dev.why.motion.off": ["Off because nothing moved any more", "Aus, weil sich nichts mehr bewegt hat"],
   "dev.why.wake": ["On to wake you gently", "An, um sanft zu wecken"],
   "dev.why.timer": ["Off because its time was up", "Aus, weil die Zeit um war"],

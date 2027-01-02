@@ -52,7 +52,7 @@ for (const room of start.rooms) for (const kind of TEMPLATES) for (let i = 0; i 
   if (!all.length) continue;
   if (i) {
     for (const lamp of all) if (rnd(3) === 0) (m.looks[rnd(2) ? "all" : some(PHASES)] ??= {})[lamp] = goal();
-    for (let k = rnd(4); k > 0; k--) m.on.push({ id: `x${k}`, track: some(m.tracks).id, at: rnd(5000), len: some([0, rnd(3000)]), to: some(["look", "off", goal()]) });
+    for (let k = rnd(4); k > 0; k--) m.on.push({ id: `x${k}`, track: some(m.tracks).id, at: rnd(5000), len: some([0, rnd(3000)]), to: some(["look", "off", goal()]), ...(m.plays === "room" && rnd(3) === 0 ? { stay: true } : {}) });
     if (m.plays === "room" && rnd(2)) m.off = m.tracks.map((x, n) => ({ id: `o${n}`, track: x.id, at: rnd(900), len: rnd(4000), to: rnd(4) ? "off" : goal() }));
   }
   const phase = some([...PHASES, undefined]), light = { level: 1 + rnd(100), kelvin: 1800 + rnd(4700) }, on = m.plays !== "room" || !!rnd(3), cues = resolve(m, on, phase, light), end = lengthOf(cues), before = some([{ on: false, level: 0 }, { on: true, level: 1 + rnd(100), kelvin: 2000 + rnd(4000) }, { on: true, level: 1 + rnd(100), rgb: [rnd(256), rnd(256), rnd(256)] }, { on: true, level: 1 + rnd(100) }]);

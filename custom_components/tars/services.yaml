@@ -66,6 +66,12 @@ light:
       selector: { color_rgb: }
     seconds:
       selector: { number: { min: 0, max: 3600, unit_of_measurement: s, mode: box } }
+day:
+  fields:
+    to:
+      required: true
+      example: night
+      selector: { select: { options: [night, up, plan], translation_key: day } }
 home:
 record:
   fields:

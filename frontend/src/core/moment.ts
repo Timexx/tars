@@ -5,8 +5,8 @@ import { rgbOf, type Rgb } from "./tone";
 
 /** What a lamp looks like. No colour: nobody said anything about it. */
 export interface Shine { on: boolean; level: number; kelvin?: number; rgb?: Rgb }
-/** What one lamp does, and when. Without a level it only goes on. */
-export interface Cue { lamp: string; at: number; len: number; on: boolean; level?: number; kelvin?: number; rgb?: Rgb }
+/** What one lamp does, and when. Without a level it only goes on. `stay`: only if somebody is still there by then. */
+export interface Cue { lamp: string; at: number; len: number; on: boolean; level?: number; kelvin?: number; rgb?: Rgb; stay?: true }
 
 /** Everything that begins within this time begins together on the way back, and each fade takes that long. */
 const SPREAD = 1000, FADE = 1500;
@@ -37,7 +37,7 @@ export const stepsOf = (m: Moment, on: boolean): Step[] => (on ? m.on : m.off ??
 export function resolve(m: Moment, on: boolean, phase: Phase | undefined, light: Glow): Cue[] {
   const cues: Cue[] = [];
   for (const step of stepsOf(m, on)) for (const lamp of m.tracks.find((t) => t.id === step.track)?.lamps ?? []) {
-    cues.push({ lamp, at: step.at, len: step.len, ...(step.to === "off" ? { on: false } : shineOf(step.to === "look" ? goalOf(m, lamp, phase) : step.to, light)) });
+    cues.push({ lamp, at: step.at, len: step.len, ...(step.to === "off" ? { on: false } : shineOf(step.to === "look" ? goalOf(m, lamp, phase) : step.to, light)), ...(step.stay ? { stay: true } : {}) });
   }
   return cues.sort((a, b) => a.at - b.at);
 }

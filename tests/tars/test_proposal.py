@@ -122,7 +122,7 @@ def test_what_is_shown_holds_nothing_private(settings: dict[str, Any], inventory
     settings["options"]["guests"] |= {"rooms": ["study"], "wifi": "Gartenhaus"}
     settings["others"] = {"automation.secret": {"do": "keep"}}
     text = json.dumps(present(settings, inventory))
-    for private in ("sam", "robin", "huePaired", "others", "Gartenhaus", "backup", "automation.secret", "arrive"):
+    for private in ("sam", "robin", "huePaired", "others", "Gartenhaus", "backup", "automation.secret"):
         assert private not in text.lower() if private.islower() else private not in text
     assert present(settings, inventory)["features"]["guests"] == {"on": False}
     assert present(settings, inventory)["features"]["choreo"] == {"on": False}
@@ -230,7 +230,7 @@ def test_a_letter_is_the_same_however_it_is_written(settings: dict[str, Any], in
         rooms[2]["name"] = unicodedata.normalize(given, "Küche")
         assert made(settings, inventory, rooms=rooms) == settings
     # a sign nobody sees between a letter and its accent
-    assert clean("Ku\u200b\u0308che") == "Küche" and proposal._fold("KU\u200d\u0308CHE") == "küche"
+    assert clean("Ku\u200b\u0308che") == "Küche" and proposal.fold("KU\u200d\u0308CHE") == "küche"
 
 
 def test_the_joiners_stay_where_they_are_needed() -> None:
@@ -331,25 +331,20 @@ def test_it_has_to_be_an_object(settings: dict[str, Any], inventory: dict[str, A
 
 @pytest.mark.parametrize(
     "field",
-    ["others", "huePaired", "backup", "start_page", "startPage", "people", "messages", "guests", "camera", "cameras"],
+    ["others", "huePaired", "backup", "start_page", "startPage", "people", "guests", "camera", "cameras", "extras"],
 )
 def test_refuses_in_words(settings: dict[str, Any], inventory: dict[str, Any], field: str) -> None:
     found = wrong(settings, inventory, **{field: {}})
     assert len(found) == 1 and found[0].startswith(f"{field}: is refused: ")
 
 
-@pytest.mark.parametrize(
-    ("feature", "option"),
-    [
-        ("guests", "rooms"), ("guests", "shared"), ("guests", "open"), ("guests", "wifi"),
-        ("choreo", "moments"),
-    ],
-)  # fmt: skip
-def test_only_a_wish_for_what_the_person_sets_up(
-    settings: dict[str, Any], inventory: dict[str, Any], feature: str, option: str
+@pytest.mark.parametrize("option", ["rooms", "shared", "open", "wifi"])
+def test_only_a_wish_for_guests_until_the_person_allows_more(
+    settings: dict[str, Any], inventory: dict[str, Any], option: str
 ) -> None:
-    found = wrong(settings, inventory, features={feature: {"on": True, option: []}})
-    assert found == [f'features.{feature}.{option}: the person sets this up in TARS, only "on" can be proposed']
+    found = wrong(settings, inventory, features={"guests": {"on": True, option: []}})
+    assert found == [f"features.guests.{option}: {proposal.NOT_ALLOWED}"]
+    assert wrong(settings, inventory, messages={}) == [f"messages: {proposal.NOT_ALLOWED}"]
 
 
 def test_a_wish_for_guests_brings_their_mode(settings: dict[str, Any], inventory: dict[str, Any]) -> None:
@@ -363,7 +358,7 @@ def test_a_wish_for_guests_brings_their_mode(settings: dict[str, Any], inventory
     ("fields", "where"),
     [
         ({"extra": 1}, "extra: there is no such field"),
-        ({"language": "de"}, "language: there is no such field"),
+        ({"floors": []}, "floors: there is no such field"),
         ({"rooms": [{"name": "Kitchen", "icon": "mdi:cat"}]}, "rooms[0].icon: there is no such field"),
         ({"day": {"skip": []}}, "day.skip: there is no such field"),
         ({"day": {"work": {"noon": "12:00"}}}, "day.work.noon: there is no such field"),
@@ -696,10 +691,10 @@ def test_every_option(settings: dict[str, Any], inventory: dict[str, Any]) -> No
     assert result["features"] | {"choreo": False, "guests": False} == result["features"]
     assert not result["features"]["motion"] and result["features"]["guard"]
     assert result["options"] | {"choreo": 0, "guests": 0, "camera": 0} == {
-        "motion": {"rooms": ["kitchen"], "minutes": 9, "without": ["kitchen_counter"], "dark": []},
+        "motion": {"rooms": ["kitchen"], "minutes": 9, "without": ["kitchen_counter"], "dark": [], "each": {}},
         "evening": {"on": ["desk_lamp"], "off": ["desk_lamp", "arc_lamp"], "when": "evening"},
         "follow": {"lamps": []},
-        "wake": {"room": "study", "lamps": ["desk_lamp"]},
+        "wake": {"room": "study", "lamps": ["desk_lamp"], "home": True},
         "timer": {"devices": ["living_tv"]},
         "climate": {"rooms": ["study"], "from": 35, "to": 65},
         "simulation": {"lamps": ["desk_lamp"]},
@@ -783,7 +778,7 @@ def test_what_would_go_away_stays_in_the_options(settings: dict[str, Any], inven
         },
     }
     whole = made(settings, inventory, **given)["options"]
-    assert whole["motion"]["rooms"] == ["living_room", "den"] and whole["wake"] == {"room": "den", "lamps": []}
+    assert whole["motion"]["rooms"] == ["living_room", "den"] and whole["wake"] == {"room": "den", "lamps": [], "home": True}
     part = made(settings, inventory, ["features"], **given)["options"]
     assert part["motion"] == old["motion"] | {"rooms": ["living_room", "hallway"], "minutes": 9}
     # only a new room was wanted: nothing of it is there, so nothing changes
@@ -1059,10 +1054,10 @@ def filming(settings: dict[str, Any], **rooms: list[str]) -> tuple[dict[str, Any
 def test_nobody_films_because_an_ai_said_so(settings: dict[str, Any]) -> None:
     settings, inventory = filming(settings, door_camera=[])
     found = wrong(settings, inventory, features={"camera": {"on": True}})
-    assert found == ["features.camera.on: the person switches this on in TARS"]
+    assert found == [f"features.camera.on: {proposal.NOT_ALLOWED}"]
     for option in ("cameras", "watch", "empty", "sound", "people", "months"):
         found = wrong(settings, inventory, features={"camera": {option: []}})
-        assert found == [f"features.camera.{option}: the person sets this up in TARS"]
+        assert found == [f"features.camera.{option}: {proposal.NOT_ALLOWED}"]
     assert present(settings, inventory)["features"]["camera"] == {"on": False}
     assert made(settings, inventory, features={"camera": {"on": False}}) == settings
     settings["features"]["camera"] = True

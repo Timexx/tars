@@ -339,7 +339,8 @@
     "hallway",
     "bathroom",
     "landing"
-   ]
+   ],
+   "each": {}
   },
   "evening": {
    "on": [
@@ -380,7 +381,8 @@
    "lamps": [
     "bedside_left",
     "bedside_right"
-   ]
+   ],
+   "home": true
   },
   "timer": {
    "devices": [

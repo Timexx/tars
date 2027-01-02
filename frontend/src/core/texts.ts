@@ -1,4 +1,5 @@
 import type { Lang } from "./model";
+import { AI } from "./texts-ai";
 import { CLIMATE } from "./texts-climate";
 import { HOME } from "./texts-home";
 import { MOMENTS } from "./texts-moments";
@@ -9,12 +10,14 @@ import { CAMERA_SETUP } from "./texts-camera-setup";
 import { LOOK } from "./texts-look";
 import { MODES } from "./texts-modes";
 import { EXTRAS } from "./texts-extras";
+import { ROOMS } from "./texts-rooms";
+import { SCENES } from "./texts-scenes";
 import { TODAY } from "./texts-today";
 
 // Every text of the interface, [English, German]. The pair makes a missing translation a type error.
 // {0}, {1} are filled in by t(). German speaks to one person as "du" and to the household as "ihr".
 const T = {
-  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS, ...GUESTS, ...CAMERA, ...CAMERA_SETUP, ...LOOK, ...MODES, ...EXTRAS, ...TODAY,
+  ...HOME, ...CLIMATE, ...SELF, ...MOMENTS, ...GUESTS, ...CAMERA, ...CAMERA_SETUP, ...LOOK, ...MODES, ...EXTRAS, ...TODAY, ...SCENES, ...ROOMS, ...AI,
   // frame
   "chapter.start": ["Start", "Start"],
   "chapter.home": ["Rooms and devices", "Räume und Geräte"],
@@ -73,7 +76,7 @@ const T = {
   "ai.lead.copy": ["You carry two texts back and forth. Nothing gets connected.", "Du trägst zwei Texte hin und her. Verbunden wird dabei nichts."],
   "ai.sees": ["Your AI sees", "Das sieht deine KI"],
   "ai.sees.1": ["Names of rooms and devices", "Namen von Räumen und Geräten"],
-  "ai.sees.2": ["Your day and the features in TARS", "Euren Tag und die Funktionen in TARS"],
+  "ai.sees.2": ["Your day and all features", "Euren Tag und alle Funktionen"],
   "ai.never": ["TARS never tells it", "Das verrät TARS ihr nie"],
   "ai.never.1": ["Passwords and keys", "Passwörter und Schlüssel"],
   "ai.never.2": ["Who lives here and who is at home", "Wer hier wohnt und wer zu Hause ist"],

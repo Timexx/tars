@@ -40,7 +40,10 @@ def _cues(case: dict[str, Any]) -> list[Cue]:
 def test_does_what_the_interface_calculates() -> None:
     assert len(CASES) > 100
     for case in CASES:
-        cues = [{"lamp": cue.lamp, "at": cue.at, "len": cue.len, **_seen(cue.look)} for cue in _cues(case)]
+        cues = [
+            {"lamp": cue.lamp, "at": cue.at, "len": cue.len, **_seen(cue.look), **({"stay": True} if cue.stay else {})}
+            for cue in _cues(case)
+        ]
         assert cues == case["cues"], case["moment"]["id"]
 
 

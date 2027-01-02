@@ -33,7 +33,15 @@ INVALID = "invalid_settings"
 NOT_SAVED = "not_saved"
 PAGE = vol.All(str, vol.Match(r"^[a-z]{2,20}(:[a-z]{2,20})?\Z"))
 PROPOSAL = vol.All(str, vol.Length(min=1, max=40))
-PARTS = vol.All([vol.In(proposal.PARTS)], vol.Length(min=1, max=len(proposal.PARTS)))
+
+
+def _each_once(parts: list[str]) -> list[str]:
+    if len(set(parts)) != len(parts):
+        raise vol.Invalid("contains the same part twice")
+    return parts
+
+
+PARTS = vol.All([vol.In(proposal.PARTS)], vol.Length(min=1), _each_once)
 SEAL = vol.All(str, vol.Match(r"^[0-9a-f]{64}\Z"))
 LAMPS = vol.All([vol.All(str, vol.Length(min=1, max=255))], vol.Length(max=500))
 
@@ -138,10 +146,12 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 async def ws_undo(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     tars = _tars(hass)
     try:
-        await tars.store.async_undo(msg["revision"])
+        beside = await tars.store.async_undo(msg["revision"])
     except ConflictError:
         connection.send_error(msg["id"], CONFLICT, "Somebody else saved in between")
         return
+    if beside and (scenes := beside.get("scenes")):
+        await tars.scenes.async_take_back(scenes["before"], scenes["after"])
     tars.others.follow(connection.user.id)
     connection.send_result(msg["id"], _saved(tars))
 
@@ -344,6 +354,26 @@ async def ws_ai_open(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     connection.send_result(msg["id"], tars.ai.view())
 
 
+@websocket_api.websocket_command({vol.Required("type"): "tars/proposal/back", vol.Required("proposal"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_proposal_back(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Somebody takes back a proposal: its scenes as well, unless one of them has changed since."""
+    connection.send_result(msg["id"], {"scenes": await _tars(hass).ai.async_back(msg["proposal"])})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tars/ai/allow", vol.Required("whole"): bool})
+@websocket_api.require_admin
+@callback
+def ws_ai_allow(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Whether an AI may also see and set people, guests and cameras. An AI can't allow that itself."""
+    tars = _tars(hass)
+    tars.ai.async_allow(msg["whole"])
+    connection.send_result(msg["id"], tars.ai.view())
+
+
 @websocket_api.websocket_command({vol.Required("type"): "tars/ai/close"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -453,6 +483,6 @@ def async_register(hass: HomeAssistant) -> None:
         ws_get, ws_subscribe, ws_save, ws_undo, ws_place, ws_start, ws_start_page, ws_replace, ws_blink,
         ws_test_message, ws_report,
         ws_moment_try, ws_moment_back, ws_moment_look, ws_mode_try, ws_mode_back,
-        ws_ai, ws_ai_open, ws_ai_close, ws_proposal_paste, ws_proposal_accept, ws_proposal_decline,
+        ws_ai, ws_ai_open, ws_ai_allow, ws_ai_close, ws_proposal_paste, ws_proposal_accept, ws_proposal_decline, ws_proposal_back,
     ):  # fmt: skip
         websocket_api.async_register_command(hass, command)

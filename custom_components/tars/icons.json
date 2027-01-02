@@ -1,5 +1,21 @@
 {
   "entity": {
+    "binary_sensor": {
+      "guests_resting": {
+        "default": "mdi:bed-outline",
+        "state": {
+          "on": "mdi:bed-clock"
+        }
+      }
+    },
+    "button": {
+      "night_now": {
+        "default": "mdi:weather-night"
+      },
+      "up_now": {
+        "default": "mdi:coffee-outline"
+      }
+    },
     "sensor": {
       "day_phase": {
         "default": "mdi:theme-light-dark",
@@ -66,6 +82,9 @@
     },
     "home": {
       "service": "mdi:home-search-outline"
+    },
+    "day": {
+      "service": "mdi:theme-light-dark"
     }
   }
 }

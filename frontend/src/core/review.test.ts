@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { inventory } from "../../preview/homes";
-import { dropRoom, suggest, type Settings } from "./model";
-import { moves, review, same, shows } from "./review";
+import { dropRoom, suggest, type Moment, type RoomMode, type Settings } from "./model";
+import { moves, review, same, shows, type Review } from "./review";
+import { say, type Key } from "./texts";
 
 const inv = inventory("house", "en"), start = () => { const s = suggest(inv, "en"); s.features.guests = true; s.options.guests.rooms = ["study"]; return s; };
 const after = (change: (s: Settings) => void) => { const s = start(); change(s); return review(inv, start(), s); };
@@ -62,9 +63,9 @@ describe("a proposal shows everything it changes", () => {
     expect(b.options.guests.open).toEqual({ study: ["deleted_dining_area", "living_room"] });
     const r = review(inv, a, b);
     expect([r.unseen, r.features.find((f) => f.feature === "guests")!.options.map((o) => [o.option, o.gone])]).toEqual([[], [["open", ["landing"]]]]);
-    // anything else about it is not for an AI
+    // anything else about it is a row of its own
     b.options.guests.open.study.pop();
-    expect(review(inv, a, b).unseen).toEqual(["guests.open"]);
+    expect(review(inv, a, b).features.find((f) => f.feature === "guests")!.finer).toEqual([{ key: "guests.open", unit: "rooms", about: { of: "room", id: "study" }, was: ["deleted_dining_area", "living_room"], is: ["deleted_dining_area"] }]);
   });
   it("says when a list only gets another order", () => {
     expect(after((s) => { s.options.motion.rooms.reverse(); }).features).toMatchObject([{ feature: "motion", options: [{ option: "rooms", order: true, added: [], gone: [] }] }]);
@@ -92,16 +93,56 @@ describe("a proposal shows everything it changes", () => {
     const on = after((s) => { s.features.follow = true; s.options.follow.lamps = [...had.slice(1), "new"]; }).features;
     expect(on).toMatchObject([{ feature: "follow", on: true, options: [{ option: "lamps", added: ["new"], gone: [had[0]], stay: had.slice(1) }] }]);
     // nobody needs that for one that stays on or goes off
-    expect(after((s) => { s.features.motion = false; }).features).toEqual([{ feature: "motion", on: false, options: [] }]);
+    expect(after((s) => { s.features.motion = false; }).features).toEqual([{ feature: "motion", on: false, options: [], finer: [] }]);
+  });
+});
+
+const MOMENT: Moment = { id: "film", name: "Film", icon: "film", room: "living_room", plays: "button", tracks: [{ id: "g", name: "1", lamps: ["sofa_strip"] }], on: [{ id: "s", track: "g", at: 0, len: 1000, to: "look" }], looks: { all: { sofa_strip: { bri: 10 } } } };
+const MODE: RoomMode = { id: "bath", name: "Bath", icon: "bath", room: "bathroom", light: { bathroom_mirror: { bri: 20 } }, candle: [], motion: "ignore" };
+
+describe("every setting an AI can propose has words", () => {
+  const person = inv.people[0].id, finer = (r: Review) => [...r.day.finer, ...r.page.finer, ...r.features.flatMap((f) => f.finer)];
+  const cases: [string, string | undefined, (s: Settings) => void][] = [
+    ["language", undefined, (s) => { s.language = "de"; }], ["look.picture", undefined, (s) => { s.look.picture = "sea"; }], ["look.animals", undefined, (s) => { s.look.animals = !s.look.animals; }],
+    ["messages.people", person, (s) => { s.messages.people[person] = ["quiet"]; }],
+    ["house.curve.level", "night", (s) => { s.house.curve.night.level = 99; }], ["house.curve.kelvin", "day", (s) => { s.house.curve.day.kelvin = 5000; }],
+    ["house.hold", undefined, (s) => { s.house.hold = s.house.hold === "hour" ? "night" : "hour"; }], ["house.power", undefined, (s) => { s.house.power = "stay"; }], ["house.dusk", undefined, (s) => { s.house.dusk = !s.house.dusk; }],
+    ["motion.each.after", "kitchen", (s) => { s.options.motion.each.kitchen = { after: 30 }; }], ["motion.each.back.minutes", "kitchen", (s) => { s.options.motion.each.kitchen = { back: { minutes: 9 } }; }], ["motion.each.away", "kitchen", (s) => { s.options.motion.each.kitchen = { away: true }; }],
+    ["evening.level", undefined, (s) => { s.options.evening.level = 30; }], ["evening.offAt", "work", (s) => { s.options.evening.offAt = { work: 1380, free: 1380 }; }], ["evening.morning.until", undefined, (s) => { s.options.evening.morning = { from: 300, until: "light", lamps: [] }; }],
+    ["wake.each.most", "bedside_left", (s) => { s.options.wake.each = { bedside_left: { most: 40 } }; }], ["wake.stays", undefined, (s) => { s.options.wake.stays = 20; }],
+    ["guests.wifi", undefined, (s) => { s.options.guests.wifi = "x"; }], ["guests.open", "study", (s) => { s.options.guests.open.study = ["kitchen"]; }],
+    ["camera.cameras", "hallway_camera", (s) => { s.options.camera.cameras = [{ id: "hallway_camera", rooms: [] }]; }], ["camera.sound", undefined, (s) => { s.options.camera.sound = !s.options.camera.sound; }], ["camera.people", undefined, (s) => { s.options.camera.people = [person]; }],
+  ];
+  it.each(cases)("%s", (key, id, change) => {
+    const r = after(change), row = finer(r).find((d) => d.key === key && d.about?.id === id);
+    expect([r.unseen, moves(r), !!row]).toEqual([[], true, true]);
+    for (const d of finer(r)) expect(say("en")(`fine.${d.key}` as Key)).not.toBe(`fine.${d.key}`);
+  });
+  it("up, groups, places", () => {
+    expect(after((s) => { s.house.up = { rooms: ["bathroom"], from: 300 }; }).day.finer.map((d) => d.key)).toEqual(expect.arrayContaining(["house.up.rooms"]));
+    expect(after((s) => { s.rooms[0].groups = [...s.rooms[0].groups, { id: "g", name: "G", devices: [] }]; }).rooms.changed[0].groups!.at(-1)).toEqual({ name: "G", devices: [] });
+    const first = Object.keys(start().devices)[0]; expect(after((s) => { s.devices[first].at = [1, 2]; }).rooms.places).toEqual([first]);
+  });
+  it("light moments and room modes: new, changed, gone", () => {
+    expect(after((s) => { s.options.choreo.moments.push(MOMENT); s.roomModes.push(MODE); }).moments).toMatchObject({ moments: [{ is: MOMENT, what: [] }], modes: [{ is: MODE, what: [] }] });
+    const a = start(); a.options.choreo.moments = [MOMENT]; a.roomModes = [MODE]; const b = structuredClone(a); b.options.choreo.moments[0].on[0].len = 5; b.roomModes = [];
+    const r = review(inv, a, b); expect([r.unseen, r.moments.moments.map((m) => m.what), r.moments.modes]).toEqual([[], [["on"]], [{ was: MODE, what: [] }]]);
+    // a room that goes takes its mode with it, and that is said
+    const c = structuredClone(a); dropRoom(c, "bathroom"); expect(review(inv, a, c).moments.modes).toEqual([{ was: MODE, what: [] }]);
+  });
+  it("scenes come from Home Assistant, and alone are enough for a yes", () => {
+    const r = review(inv, start(), start(), [{ room: "living_room", name: "Living room", new: ["Warm"], gone: [], light: [], names: [] }]);
+    expect([shows(r, "page"), moves(r), r.unseen]).toEqual([true, true, []]);
   });
 });
 
 describe("what can't be shown is never silent", () => {
   const cases: [string, (s: Settings) => void][] = [
-    ["others", (s) => { s.others.x = { do: "replace" }; }], ["huePaired", (s) => { s.huePaired = !s.huePaired; }], ["backup", (s) => { s.backup = !s.backup; }], ["language", (s) => { s.language = "de"; }],
-    ["floors", (s) => { s.floors = []; }], ["messages.people", (s) => { s.messages.people.somebody = ["danger"]; }], ["house.curve", (s) => { s.house.curve.night.level = 100; }], ["house.hold", (s) => { s.house.hold = s.house.hold === "hour" ? "night" : "hour"; }], ["house.power", (s) => { s.house.power = "stay"; }],
-    ["guests.wifi", (s) => { s.options.guests.wifi = "x"; }], ["guests.open", (s) => { s.options.guests.open.study = ["kitchen"]; }], ["choreo.moments", (s) => { s.options.choreo.moments = [{ id: "x" } as never]; }],
-    ["rooms.groups", (s) => { s.rooms[0].groups.push({ id: "g", name: "G", devices: [] }); }], ["devices.at", (s) => { Object.values(s.devices)[0].at = [1, 2]; }],
+    ["others", (s) => { s.others.x = { do: "replace" }; }], ["huePaired", (s) => { s.huePaired = !s.huePaired; }], ["backup", (s) => { s.backup = !s.backup; }], ["floors", (s) => { s.floors = []; }],
+    // somebody this home does not know
+    ["messages.people.unknown", (s) => { s.messages.people.somebody = ["danger"]; }], ["camera.people.unknown", (s) => { s.options.camera.people = ["somebody"]; }],
+    ["moments.something", (s) => { s.options.choreo.moments = [{ ...MOMENT, something: 1 } as never]; }], ["roomModes.something", (s) => { s.roomModes = [{ ...MODE, something: 1 } as never]; }],
+    ["motion.each.something", (s) => { s.options.motion.each.kitchen = { something: 1 } as never; }], ["house.curve.something", (s) => { (s.house.curve.night as unknown as Record<string, unknown>).something = 1; }],
     ["something", (s) => { (s as unknown as Record<string, unknown>).something = 1; }], ["house.something", (s) => { (s.house as unknown as Record<string, unknown>).something = 1; }], ["motion.something", (s) => { (s.options.motion as unknown as Record<string, unknown>).something = 1; }],
   ];
   it.each(cases)("%s", (name, change) => { expect(after(change).unseen).toEqual([name]); });

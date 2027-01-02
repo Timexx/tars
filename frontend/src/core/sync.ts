@@ -1,7 +1,7 @@
 // Keeps the settings in this browser and in Home Assistant the same. Every step is saved at once. If somebody else saved
 // in between, nothing is overwritten: their state is shown, and the person is told.
 import { suggest, type Inventory, type Lang, type Settings, type Standing } from "./model";
-import type { Entrance, Part, Proposal } from "./review";
+import { leads, type Entrance, type Part, type Proposal } from "./review";
 import { Store, type Front, type Place } from "./store";
 
 export interface Connection {
@@ -77,7 +77,7 @@ export class Sync {
   /** Somebody said yes to a proposal they have looked at. `seal` names the result they saw, a newer one is never taken by itself.
    *  "changed": it is not the one they saw any more, or the settings are others. */
   async accept(proposal: string, parts: Part[], seal: string, label: string): Promise<"ok" | "changed" | "failed"> {
-    const seen = this.store.s;
+    const seen = this.store.s, p = this.store.proposal, scenes = !!p && !!leads(p, parts)?.scenes?.length;
     if (!(await this.settled())) return "failed";
     // while this device was still saving, somebody else was faster: their settings are shown now, and nobody has said yes to those
     if (this.store.s !== seen) return "changed";
@@ -86,7 +86,9 @@ export class Sync {
       await this.link.sendMessagePromise({ type: "tars/proposal/accept", proposal, revision: this.revision, parts, seal });
       const all = await this.all();
       this.revision = all.revision; this.known = JSON.stringify(all.settings); this.waits = undefined;
-      this.store.knows(all.inventory); this.store.hears(all.proposal, all.ai); this.store.accepted(all.settings!, label);
+      this.store.knows(all.inventory); this.store.hears(all.proposal, all.ai); 
+      // scenes are kept beside the settings, so they have to be taken back there
+      this.store.accepted(all.settings!, label, scenes ? () => void this.link.sendMessagePromise({ type: "tars/proposal/back", proposal }).catch(() => {}) : undefined);
       return "ok";
     } catch (error) {
       if (!["conflict", "not_found", "invalid_settings"].includes((error as { code?: string })?.code ?? "")) return "failed";

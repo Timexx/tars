@@ -2,15 +2,15 @@ import { describe, expect, it } from "vitest";
 import { laid, proposed, spare } from "../../preview/ai";
 import { inventory } from "../../preview/homes";
 import { PHASES, clock, dropRoom, isLamp, nameOf, suggest, type Settings } from "../core/model";
-import { leads, same, type Part, type Proposal } from "../core/review";
+import { PARTS, leads, same, type Part, type Proposal } from "../core/review";
 import { Store } from "../core/store";
 import { say, type Key } from "../core/texts";
 import { TarsAi } from "./ai";
 
-const inv = inventory("house", "en"), t = say("en"), PARTS: Part[] = ["rooms", "day", "features"];
+const inv = inventory("house", "en"), t = say("en");
 const start = () => { const s = suggest(inv, "en"); spare(s); s.options.guests.open = { study: ["living_room", "landing"] }; s.options.guests.shared = ["kitchen"]; s.options.wake = { room: "bedroom", lamps: ["bedside_left"] }; s.features.wake = true; return s; };
 type Change = Partial<Record<Part, (s: Settings, taken: Part[]) => void>>;
-const none = () => {}, suggests = (now: Settings, c: Change, id = "p"): Proposal => ({ id, way: "mcp", at: "", say: "", ...laid(now, { rooms: c.rooms ?? none, day: c.day ?? none, features: c.features ?? none }) });
+const none = () => {}, suggests = (now: Settings, c: Change, id = "p"): Proposal => ({ id, way: "mcp", at: "", say: "", ...laid(now, { rooms: c.rooms ?? none, day: c.day ?? none, features: c.features ?? none, moments: c.moments ?? none, page: c.page ?? none }) });
 
 // ------------------------------------------------------------------ the page without a browser: its templates as text
 
@@ -38,7 +38,7 @@ function page(now: Settings, p: Proposal, off: Part[] = [], home = inv) {
   // what will happen, and what is only shown as left out
   return { html, happens: html.replace(out, ""), dimmed: (html.match(out) ?? []).join(""), blocked: value(tree, 'class="btn pri"', "?disabled"), yes: value(tree, 'class="btn pri"', "@click") as () => Promise<void>, said };
 }
-const choices = (p: Proposal) => [0, 1, 2, 3, 4, 5, 6, 7].map((n) => PARTS.filter((_, i) => (n >> i) & 1)).filter((off) => off.every((x) => p.parts.includes(x)));
+const choices = (p: Proposal) => Array.from({ length: 2 ** PARTS.length }, (_, n) => n).map((n) => PARTS.filter((_, i) => (n >> i) & 1)).filter((off) => off.every((x) => p.parts.includes(x)));
 
 // ------------------------------------------------------------------ every difference, field by field
 
@@ -47,6 +47,26 @@ function fields(a: any, b: any, at: string[] = []): string[][] {
   if (same(a, b)) return [];
   const deep = (x: unknown) => x !== null && typeof x === "object" && !Array.isArray(x);
   return deep(a) && deep(b) ? [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => fields(a[k], b[k], [...at, k])) : [at];
+}
+/** The finer settings, by where they are kept. Behind a * stands what they are about. */
+const FINE = ["language", "look.picture", "look.animals", "messages.people.*", "house.curve.*", "house.hold", "house.power", "house.dusk", "house.up", "options.motion.each.*", "options.evening.level", "options.evening.until.*", "options.evening.offAt.*", "options.evening.morning", "options.wake.each.*", "options.wake.stays", "options.wake.home", "options.guests.wifi", "options.camera.cameras", "options.camera.watch", "options.camera.empty", "options.camera.sound", "options.camera.people", "options.camera.months"].map((x) => x.split("."));
+const isFine = (at: string[]) => FINE.some((f) => f.every((k, i) => i >= at.length || k === "*" || k === at[i]) && at.length >= f.filter((k) => k !== "*").length);
+/** Every single value that is another one now has to stand in the row of its own name. */
+function rows(a: Settings, b: Settings, at: string[], html: string): string[] {
+  const way = FINE.find((f) => f.every((k, i) => i >= at.length || k === "*" || k === at[i]))!, lost: string[] = [], star = way.indexOf("*");
+  const get = (s: any, path: string[]) => path.reduce((x, k) => x?.[k], s), cams = at[2] === "cameras";
+  const walk = (x: any, y: any, path: string[]) => {
+    if (same(x, y)) return;
+    const deep = [x, y].find((v) => v && typeof v === "object" && !Array.isArray(v)) ?? (cams && path.length === 3 ? {} : undefined);
+    if (deep) { const o = (v: any) => (cams && Array.isArray(v) ? Object.fromEntries(v.map((c: any) => [c.id, c.rooms])) : (v ?? {})); for (const k of new Set([...Object.keys(o(x)), ...Object.keys(o(y))])) walk(o(x)[k], o(y)[k], [...path, k]); return; }
+    if ([x, y].every((v) => v === undefined || v === false || v?.length === 0) && !cams) return;
+    const about = cams ? path[3] : star < 0 ? "" : path[star], key = (cams ? path.slice(0, 3) : path.filter((_, i) => i !== star)).filter((k) => k !== "options").join("."), row = html.split("<li data-k=").find((r) => r.startsWith(`${key}/${about}>`)) ?? "", now = words(row.split('<b class="num">')[1]?.split("</b>")[0] ?? "");
+    const says = (v: any): string[] => (v === undefined ? [""] : typeof v === "boolean" ? [t(v ? "review.yes" : "review.no")] : typeof v === "number" ? [clock(v), String(v), String(v / 60), v === 0 ? t("review.forever") : clock(v)] : Array.isArray(v) ? (v.length ? v.map((id) => b.rooms.find((r) => r.id === id)?.name ?? inv.people.find((p) => p.id === id)?.name ?? (inv.devices.some((d) => d.id === id) ? nameOf(b, inv.devices.find((d) => d.id === id)!) : t(`level.${id}` as Key))) : [cams ? t("cameras.everywhere") : t("review.none")]) : [""]);
+    const need = says(y), ok = row && (Array.isArray(y) ? need.every((n) => now.includes(n)) : need.some((n) => now.includes(n)));
+    if (!ok) lost.push(`${path.join(".")}: ${JSON.stringify(y)} in "${words(row).slice(0, 120)}"`);
+  };
+  walk(get(a, at), get(b, at), at);
+  return lost;
 }
 /** What the page has to say about it, as pieces of its text. Whatever has no rule here fails. */
 function missing(a: Settings, b: Settings, html: string): string[] {
@@ -57,6 +77,13 @@ function missing(a: Settings, b: Settings, html: string): string[] {
   const option = (f: string, o: string) => feature(f).split("<li>").slice(1).find((x) => x.startsWith(`<span>${t(`opt.${f}.${o}` as Key)}</span>`)) ?? "";
   for (const at of fields(a, b)) {
     const [top, key, third] = at, where = at.join(".");
+    if (isFine(at)) { lost.push(...rows(a, b, at, html)); continue; }
+    if (where === "options.choreo.moments" || top === "roomModes") {
+      const list = (s: Settings) => (top === "roomModes" ? s.roomModes : s.options.choreo.moments), title = (n: string) => html.split('<div class="room show ').slice(1).find((x) => x.includes(`<b>${n}</b>`)) ?? "";
+      for (const m of list(b)) { const was = list(a).find((x) => x.id === m.id); if (!same(was, m)) need(`${where} ${m.name}`, title(m.name).includes(t(was ? "review.changed" : "review.new")) && title(m.name).includes(room(m.room))); }
+      for (const m of list(a)) if (!list(b).some((x) => x.id === m.id)) need(`${where} gone ${m.name}`, title(m.name).includes(t("review.gone")));
+      continue;
+    }
     if (top === "rooms") {
       for (const r of b.rooms) { const was = a.rooms.find((x) => x.id === r.id); if (!was) need(`new ${r.name}`, card(r.id).includes(t("review.new"))); else { if (was.name !== r.name) need(`renamed ${r.name}`, card(r.id).includes(t("review.was", was.name))); if (was.floor !== r.floor) need(`floor ${r.name}`, card(r.id).includes(b.floors.find((f) => f.id === r.floor)!.name)); } }
       for (const r of a.rooms) if (!b.rooms.some((x) => x.id === r.id)) need(`gone ${r.name}`, card(r.id).includes(t("review.gone")));
@@ -106,6 +133,18 @@ const PROPOSALS: Record<string, Change> = {
   "a time that was left out": { day: (s) => { s.house.skip.free = []; s.house.freeOwn = true; s.house.plan.free.waking += 45; }, features: (s) => { s.features.sound = true; } },
   "devices and days": { rooms: (s) => { s.devices.desk_lamp.name = "Lamp of Kim"; s.devices.arc_lamp.hidden = true; const plug = inv.devices.find((d) => d.kind === "plug" && !s.devices[d.id].lamp)!.id; s.devices[plug].lamp = true; }, day: (s) => { s.house.freeDays = [0, 6]; s.house.freeOwn = true; s.house.plan.free.night += 20; s.house.modes.party = true; } },
   "features and their options": { features: (s) => { s.features.motion = false; s.features.guard = true; s.features.follow = true; s.options.guard.robot = !s.options.guard.robot; s.options.follow.lamps = [...s.options.follow.lamps].reverse().slice(1); s.options.evening.when = "evening"; } },
+  "every finer setting": {
+    rooms: (s) => { dropRoom(s, "landing"); },
+    day: (s) => { s.house.curve.evening = { level: 41, kelvin: 2300 }; s.house.hold = "hour"; s.house.power = "stay"; s.house.dusk = !s.house.dusk; s.house.up = { rooms: ["bathroom"], from: 310 }; s.messages.people[inv.people[0].id] = ["danger", "quiet"]; },
+    features: (s) => {
+      s.options.motion.each = { kitchen: { after: 45, lux: 77, bright: 300, empty: true, away: true }, hallway: { back: { minutes: 21, with: "living_room" } } };
+      s.options.evening = { ...s.options.evening, level: 33, until: { work: 1385, free: 1445 }, morning: { from: 335, until: "light", lamps: s.options.evening.on.slice(0, 1) }, offAt: { work: 1395, free: 1455 } };
+      s.options.wake = { ...s.options.wake, each: { bedside_left: { after: 6, most: 44 } }, stays: 25, home: true };
+      s.options.guests.wifi = "Guests only"; s.features.camera = true; s.options.camera = { cameras: [{ id: "hallway_camera", rooms: ["hallway"] }, { id: "terrace_camera", rooms: [] }], watch: false, empty: true, sound: true, people: [inv.people[0].id], months: 3 };
+    },
+    moments: (s) => { s.options.choreo.moments.push({ id: "film", name: "Film", icon: "film", room: "living_room", plays: "button", tracks: [{ id: "g", name: "1", lamps: ["sofa_strip"] }], on: [{ id: "s", track: "g", at: 0, len: 1000, to: "look" }], looks: { all: { sofa_strip: { bri: 10 } } } }); s.roomModes.push({ id: "quiet", name: "Quiet", icon: "own", room: "bedroom", light: { bedside_left: { bri: 5 } }, candle: [], motion: "use" }); },
+    page: (s) => { s.look = { picture: "sea", animals: !s.look.animals }; s.language = "de"; },
+  },
   "only the order": { features: (s) => { s.options.motion.rooms.reverse(); s.options.motion.minutes = 9; } },
 };
 
@@ -120,7 +159,7 @@ describe("the page says everything that happens, for every choice of switches", 
       const on = p.parts.filter((x) => !off.includes(x)), result = leads(p, on)?.settings ?? before, shown = page(before, p, off);
       expect.soft(missing(before, result, shown.happens), `without ${off.join(" and ") || "nothing"}`).toEqual([]);
       // the yes is possible if and only if something changes
-      expect.soft(shown.blocked, `accept without ${off.join(" and ") || "nothing"}`).toBe(same(result, before));
+      expect.soft(shown.blocked, `accept without ${off.join(" and ") || "nothing"}`).toBe(same(result, before) && !leads(p, on)?.scenes?.length);
     }
   });
 });

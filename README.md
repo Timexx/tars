@@ -215,17 +215,19 @@ There is nothing to program. You can stop at any point and go on later, also on 
   <img src="docs/pictures/setup-rooms.webp" width="900" alt="The setup on a tablet shows the rooms TARS has found, by floor">
 </p>
 
-If you like, [your AI can suggest the settings](docs/ai.md). It can only propose: you see every change, leave out what
-you don't want, and say yes or no.
+If you would rather say it than tap it, [your AI can set up everything](docs/ai.md): rooms, your day, every feature, scenes
+and light moments. Say "the kitchen light should go off sooner", and the suggestion waits on your overview. You read what
+changes, leave out what you don't want, and say yes or no. Until then nothing happens.
 
 ## Your home stays yours
 
 - TARS runs inside your Home Assistant. It has no cloud, no account and no tracking.
-- Recordings stay on the disk of your Home Assistant. Your AI can't see them, and it can't switch a camera on.
+- Recordings stay on the disk of your Home Assistant. Your AI never sees them.
 - Messages go the way the Home Assistant app sends them. A photo in them is loaded straight from your Home Assistant.
-- Your AI only learns something if you ask it for help: the names of rooms and devices, and how TARS is set up. TARS
-  never tells it who is at home, who your guests are or what your messages say. If you connect it directly, it asks you
-  to sign in to Home Assistant. Only do that in an app you trust, as with your sign-in it could do more than TARS allows.
+- Your AI only learns something if you ask it for help: the names of rooms and devices, and how TARS is set up. People,
+  guests and cameras stay out of it unless you allow them. TARS never tells it who is at home, who your guests are or
+  what your messages say. If you connect it directly, it asks you to sign in to Home Assistant. Only do that in an app
+  you trust, as with your sign-in it could do more than TARS allows.
 - Strangers find no guest page. While a guest is connecting there is one page, and it names nobody.
 
 ## Tested with every change

@@ -69,8 +69,9 @@ class SettingsStore:
     def undo_label(self) -> str | None:
         return self._past[-1]["label"] if self._past else None
 
-    async def async_save(self, raw: Any, revision: int, label: str = "") -> int:
-        """Check and save. `revision` is the state the change is based on. Steps with a label can be undone."""
+    async def async_save(self, raw: Any, revision: int, label: str = "", beside: dict[str, Any] | None = None) -> int:
+        """Check and save. `revision` is the state the change is based on. Steps with a label can be undone. `beside`: what
+        else was changed in the same step and has to be taken back with it, see `async_undo`."""
         settings = check(copy.deepcopy(raw))
         async with self._lock:
             if revision != self.revision:
@@ -78,21 +79,29 @@ class SettingsStore:
             past = self._past
             if label and self._settings is not None:
                 entry = {"settings": self._settings, "label": label, "at": dt_util.utcnow().isoformat()}
+                if beside:
+                    entry["beside"] = beside
                 past = [*past, entry][-STATES_TO_KEEP:]
             await self._write(settings=settings, past=past, revision=self.revision + 1)
         self._tell()
         return self.revision
 
-    async def async_undo(self, revision: int) -> int:
-        """Back to the state before the last named step."""
+    def beside(self, proposal: str) -> dict[str, Any] | None:
+        """What else this proposal has changed, as long as its step is still remembered."""
+        steps = (step.get("beside") for step in self._past)
+        return next((beside for beside in steps if beside and beside.get("proposal") == proposal), None)
+
+    async def async_undo(self, revision: int) -> dict[str, Any] | None:
+        """Back to the state before the last named step. Returns what else was changed in it."""
         async with self._lock:
             if revision != self.revision or not self._past:
                 raise ConflictError
+            beside = self._past[-1].get("beside")
             await self._write(
                 settings=check(self._past[-1]["settings"]), past=self._past[:-1], revision=self.revision + 1
             )
         self._tell()
-        return self.revision
+        return beside
 
     async def async_set_place(self, place: Place) -> None:
         async with self._lock:

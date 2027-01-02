@@ -14,6 +14,7 @@ import { modeTile, modesOn } from "./room-mode";
 import { deviceSub, gone } from "./device";
 import { dismiss, messageCard, messageStyle } from "./messages";
 import { grid } from "./parts";
+import "./offer";
 import "./rooms";
 import { visitRows, visitStyle } from "./visits";
 import { eveningRow, eveningStyle } from "./evening";
@@ -53,7 +54,7 @@ export class TarsOverview extends LitElement {
       ${on.length ? html`<section class="grid">${repeat(on, (m) => m.id, (m) => modeTile(this.ctx, m, true))}</section>` : nothing}${extrasAt(this.ctx, "overview", true)}
       ${told.length ? html`<section class="grid">${repeat(told, (x) => x.item.id, ({ item: m, going }) => messageCard(this.ctx, m, going, () => dismiss(this.ctx, [m.id])))}</section>` : nothing}
       ${home.guests?.length ? html`<section class="grid">${visitRows(this.ctx)}</section>` : nothing}
-      ${home.offer === "proposal" ? html`<section><button class="r waits" @click=${() => this.ctx.settings?.("ai")}><span class="disc on">${icon("ai")}</span><span class="t"><b>${t("review.waits")}</b><small>${t("review.waits.sub")}</small></span>${icon("chevron", 18)}</button></section>` : home.offer === "start_page" ? this.offer() : nothing}
+      ${this.ctx.desk?.store.proposal ? html`<tars-offer .ctx=${this.ctx} .proposal=${this.ctx.desk.store.proposal}></tars-offer>` : home.offer === "proposal" ? html`<section><button class="r waits" @click=${() => this.ctx.settings?.("ai")}><span class="disc on">${icon("ai")}</span><span class="t"><b>${t("review.waits")}</b><small>${t("review.waits.sub")}</small></span>${icon("chevron", 18)}</button></section>` : home.offer === "start_page" ? this.offer() : nothing}
       ${lit.length ? html`<section><div class="top2"><h2 class="lab">${t("home.light")}</h2><button class="more" @click=${() => this.ctx.go("rooms")}>${t("home.allrooms")}${icon("chevron", 16)}</button></div>
         <div class="grid">${repeat(lit, (x) => x.item.id, ({ item: r, going }) => html`<tars-room-card data-k=${`room:${r.id}`} class=${going ? "going" : ""} .ctx=${this.ctx} .room=${home.rooms.find((x) => x.id === r.id)!}></tars-room-card>`)}</div></section>`
         : home.rooms.length ? html`<button class="r calm" @click=${() => this.ctx.go("rooms")}><span class="disc">${icon("bulb")}</span><span class="t"><b>${t("home.calm")}</b><small>${t("home.calm.sub", home.rooms.length)}</small></span>${icon("chevron", 18)}</button>`

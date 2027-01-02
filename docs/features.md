@@ -112,6 +112,8 @@ feature), and never while `away`.
 - `until: night` set during the night means until the morning. Otherwise a lamp switched on at one o'clock would burn until
   the next night.
 
+- **The light from before** (`motion.each[room].back`, below) is the exception: there the light somebody has chosen gives way while somebody is in the room.
+
 ## Light on motion
 
 `options.motion`: `rooms`, `minutes`, `without` (lamps that stay out of it), `dark` (rooms without a light sensor that are
@@ -130,7 +132,31 @@ dark in daytime as well).
 - **Asleep:** in a room with a bed (icon) or with the waking light, motion switches nothing on from `night` until `waking` is over. Whoever
   turns over must not be dazzled.
 - After a restart: a room in which nobody is seen gets its minutes from the beginning. Nothing goes on.
-- `away`: nothing.
+- `away`: nothing, unless the room says so itself (`away` below).
+
+### One room of its own
+
+`options.motion.each[room]`. Without an entry, or without a field, a room is like all others. The page asks only for what people change often, the rest is behind "More".
+
+| Field | What is different there |
+|---|---|
+| `after` | seconds until the light goes off, 5 to 14400. Also counts for room modes and the night rest of guests: `motion.behind(room)` is the one answer |
+| `lux` | below this it is dark, instead of 40 |
+| `bright` | above this, measured for ten minutes, the light goes off although somebody is there. If it then gets dark within two minutes, TARS has measured its own light: on again, and not once more during this visit. Only light TARS has switched on itself |
+| `empty` | what somebody has chosen by hand ends as soon as the room is empty |
+| `back` | the light from before, see below |
+| `away` | light on motion also while everybody is away, but not while a robot vacuum is on its way |
+
+### The light from before
+
+`back: {minutes, with?}`, `features/mood.py`. Somebody has chosen a cosy light in the kitchen. Whoever comes in gets the normal one, and when they have left, the cosy one is back.
+
+- **Coming in:** only if the room is held because of what somebody did by hand. TARS remembers how each lamp is, with its effect, and switches on the normal light. Never darker than it was.
+- **Leaving:** after the usual time the light from before comes back within 3 seconds, and is held as before. Was it dark, it only gets dark.
+- Away for less than 60 seconds is the same visit.
+- Whoever changes something in between has decided anew: nothing comes back.
+- After more than `minutes` it does not come back, nor if there is no light left in the room `with`. Then the room is like any other that is empty.
+- A restart changes nothing.
 
 ## Evening light
 
@@ -147,6 +173,9 @@ begins, and only in the evening: `level` (percent), `until` (`work` and `free`, 
   lamp in `off` that is on, fading out over 20 seconds. In a held room when the hold ends, as long as it is still night. During a party when the party
   ends, as long as it is still night. With `until` all lamps in `on` go off at that time instead, whether they are in `off` or not, and
   all others in `off` with the night.
+- **Everything off at a time of its own:** `offAt` (`work` and `free`, like `until`) instead of the beginning of the night. This is the last look around: it also ends what
+  somebody has switched on by hand. It waits for a room where a sensor sees somebody right now, for a pause somebody asked for and for a party, and looks once more after 15 seconds
+  whether all lamps have really gone off. Whoever switches one on after that has it.
 - **For once:** `tars/home/evening` with `is` (`evening` or `morning`), `lamps` and `to`: a point in time up to five hours later than usual, `null` for not this time, or `usual`.
   It counts for the running evening, else for the next one, and is remembered with its date. What has begun changes at once: lamps go off, or on again if they were
   not to be on. Longer does not switch on what somebody has switched off by hand. At the usual end of the night even a lamp that was not to be on goes off.
@@ -186,9 +215,24 @@ begins, and only in the evening: `level` (percent), `until` (`work` and `free`, 
 - **On one day at another time, or not at all:** `tars/home/wake` with `date` (one of the next 14 mornings) and `at`: a minute of that day, `null` to sleep in, or `usual`.
   It works on days without `waking` too. That is remembered with the date, never for longer. The plan of the day stays as it is, only the light comes at another time.
 - While it gets brighter: a little later or earlier goes on from there. Much later or not at all: the light goes off, and comes again when it is time.
+- **One lamp after the other:** `each[lamp]` with `after` (begins so many minutes later, 1 to 19) and `most` (never brighter than this). First the floor, last the lamp beside the bed.
+- `stays`: minutes until it goes off, instead of 60.
+- `home: true`: not while TARS is certain that nobody is there, so when every person is known to be somewhere else. Suggested for new homes.
 - `skip: true` leaves out the next one, `skip: false` takes that back.
 - After a restart in the middle: goes on where it would be now, but only makes lamps brighter, and only if none is brighter already.
 - `away`: nothing.
+
+## The night, or the day, before its time
+
+`layers/day.py` (`turn`), `features/up.py`. Somebody goes to bed early, or gets up early. Only for today, the plan stays as it is.
+
+- **Night now:** the sheet behind the mode button, `button.tars_night_now`, or the action `tars.day` with `to: night`. The phase `night` begins, and whatever goes off at night goes off. One tap takes it
+  back (`to: plan`), as long as the night would not have begun anyway.
+- **We are up:** the same in the morning, `button.tars_up_now` or `to: up`. The day begins for the whole home, and the waking light does not come.
+- **Whoever is in the bathroom early is up** (`house.up`: `rooms`, `from`): two minutes there, not before `from`, and the day begins. This only ends the night for the rooms. Whoever
+  is still asleep is woken as planned.
+- Who may: whoever may press the button in Home Assistant. Others are not shown it.
+- A restart keeps it.
 
 ## Switch-off timer
 
@@ -200,6 +244,7 @@ cancel).
 - If the device can't be reached at the end, TARS tries again every 30 seconds for 10 minutes, then says so (`normal`): "The heater did
   not switch off."
 - Whoever may control the device in Home Assistant may set its timer.
+- **For your own automations:** the event `tars_timer` with `entity_id` and `what`: `set` (also `minutes` and `at`), `ended`, `cancelled`, `failed`.
 - **Sockets of Hue** are lights for Home Assistant. TARS recognises them by what the maker calls them, so they can get a timer as well. Without a
   word from anybody such a socket stays a lamp, as it is for Hue. `lamp: false` in the settings makes it a device like any other, and the setup suggests that
   when the name says so ("Printer", "TV corner"). One rule decides this everywhere: `counts_as_lamp` in `layers/automatic.py`, `countsAsLamp` in
@@ -239,7 +284,8 @@ each lamp how bright, how warm or in which colour, or off. Hue lamps that can do
   was left, and the mode goes on. What was held by hand before is over.
 - **Motion** (`motion`): `ignore` changes nothing. With `use` the light goes off when nobody is there and comes back with the next step, in the light of the mode.
 - **The end.** A tap, the switch, `away`, after `empty` minutes without anybody there (only with a sensor that can tell), or at `until` at the latest. A sensor that says nothing ends nothing.
-- **Afterwards** the light of the day is there again if somebody is in the room. If nobody is, it gets dark.
+- **Afterwards** the light of the day is there again if somebody is in the room. If nobody is, it gets dark. Whoever ends it from
+  the sofa does not light an empty bathroom: if a presence sensor has been sure for two minutes that nobody is there, it stays dark.
 - **A candle** begins alone and gets its brightness a moment later, because the lamp forgets it otherwise. Whoever dims it at once keeps their light.
 - **Rights.** Who may switch lamps of this room may switch the mode, and only those lamps follow.
 - **A restart** changes nothing. If its end was in between, it ends then.

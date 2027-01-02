@@ -20,12 +20,24 @@ export interface HomeDevice {
   /** the lights of a strip with several colours, in order */
   segments?: string[];
 }
+/** One of the colours a scene or a light moment makes, white or not. `l`: how bright, in percent */
+export type SceneColour = { k: number; l: number } | { h: number; s: number; l: number };
 export interface HomeScene {
   /** the entity */
   id: string;
   name: string;
   /** the part of the room it belongs to, such as a Hue zone. Missing: the whole room */
   part?: string;
+  /** Hue knows several of this name here. For people they are one, and the last used counts */
+  twins?: string[];
+  /** other rooms in which it switches something as well */
+  also?: string[];
+  /** somebody has saved it in TARS, so it can be changed here */
+  own?: string;
+  /** not on the page of the room, only among all of them */
+  more?: boolean;
+  /** how it looks, side by side as on the wheel, at most five. Missing: nobody knows, or it makes everything dark */
+  colors?: SceneColour[];
 }
 export interface HomeRoom {
   id: string;
@@ -65,7 +77,8 @@ export interface Home {
   devices: HomeDevice[];
   /** only the modes this home uses. `entity` is the switch behind it. */
   modes: Partial<Record<ModeName, { entity: string; on: boolean }>>;
-  day: { phase: Phase; off: boolean; next: { phase: Phase; at: string }[] } | null;
+  /** `turned`: the night, or the day, has begun before its time, and that can be taken back · `may`: what may begin now */
+  day: { phase: Phase; off: boolean; next: { phase: Phase; at: string }[]; turned?: "night" | "up"; may?: "night" | "up" } | null;
   /** how the light should be right now. Nothing while everybody is away. */
   light: { level: number; kelvin: number } | null;
   /** why a lamp is on or off, only as long as nobody touched it since */
@@ -124,6 +137,8 @@ export interface HomeMoment {
   now?: boolean;
   /** it takes longer than ten seconds and is running until then */
   until?: string;
+  /** how a moment that somebody taps looks at its end, or on the way there if it ends in the dark */
+  colors?: SceneColour[];
 }
 /** For a while a room is different, such as for a bath. Only with the lamps this person may see. */
 export interface HomeRoomMode {

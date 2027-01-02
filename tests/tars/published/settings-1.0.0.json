@@ -1,0 +1,514 @@
+{
+ "backup": true,
+ "devices": {
+  "arc_lamp": {
+   "room": "living_room"
+  },
+  "bathroom_air": {
+   "room": "bathroom"
+  },
+  "bathroom_mirror": {
+   "room": "bathroom"
+  },
+  "bathroom_motion": {
+   "room": "bathroom"
+  },
+  "bedroom_air": {
+   "room": "bedroom"
+  },
+  "bedroom_blind": {
+   "room": "bedroom"
+  },
+  "bedroom_ceiling": {
+   "room": "bedroom"
+  },
+  "bedside_left": {
+   "room": "bedroom"
+  },
+  "bedside_right": {
+   "room": "bedroom"
+  },
+  "desk_lamp": {
+   "room": "study"
+  },
+  "front_door": {
+   "room": "hallway"
+  },
+  "hallway_ceiling": {
+   "room": "hallway"
+  },
+  "hallway_motion": {
+   "room": "hallway"
+  },
+  "kitchen_counter": {
+   "room": "kitchen"
+  },
+  "kitchen_motion": {
+   "room": "kitchen"
+  },
+  "kitchen_spot_1": {
+   "room": "kitchen"
+  },
+  "kitchen_spot_2": {
+   "room": "kitchen"
+  },
+  "landing_ceiling": {
+   "room": "landing"
+  },
+  "landing_motion": {
+   "room": "landing"
+  },
+  "living_air": {
+   "room": "living_room"
+  },
+  "living_blind": {
+   "room": "living_room"
+  },
+  "living_climate": {
+   "room": "living_room"
+  },
+  "living_presence": {
+   "room": "living_room"
+  },
+  "living_spot_1": {
+   "room": "living_room"
+  },
+  "living_spot_2": {
+   "room": "living_room"
+  },
+  "living_tv": {
+   "room": "living_room"
+  },
+  "new_bulb": {},
+  "pendant_1": {
+   "room": "dining_room"
+  },
+  "pendant_2": {
+   "room": "dining_room"
+  },
+  "reading_lamp": {
+   "room": "living_room"
+  },
+  "sofa_strip": {
+   "room": "living_room"
+  },
+  "streaming_box": {
+   "room": "living_room"
+  },
+  "study_ceiling": {
+   "room": "study"
+  },
+  "terrace_string_lights": {
+   "lamp": true,
+   "room": "terrace"
+  },
+  "terrace_wall": {
+   "room": "terrace"
+  },
+  "tv_strip": {
+   "room": "living_room"
+  },
+  "vacuum": {
+   "room": "hallway"
+  },
+  "wall_button": {}
+ },
+ "features": {
+  "camera": true,
+  "choreo": true,
+  "climate": true,
+  "evening": true,
+  "follow": true,
+  "guard": true,
+  "guests": true,
+  "motion": true,
+  "simulation": true,
+  "sound": false,
+  "timer": true,
+  "wake": true
+ },
+ "floors": [
+  {
+   "id": "upper",
+   "name": "Upper floor"
+  },
+  {
+   "id": "ground",
+   "name": "Ground floor"
+  },
+  {
+   "id": "outside",
+   "name": "Outside"
+  }
+ ],
+ "house": {
+  "curve": {
+   "active": {
+    "kelvin": 3000,
+    "level": 100
+   },
+   "day": {
+    "kelvin": 3500,
+    "level": 100
+   },
+   "early": {
+    "kelvin": 2000,
+    "level": 15
+   },
+   "evening": {
+    "kelvin": 2700,
+    "level": 70
+   },
+   "night": {
+    "kelvin": 2000,
+    "level": 5
+   },
+   "waking": {
+    "kelvin": 2200,
+    "level": 60
+   },
+   "winddown": {
+    "kelvin": 2200,
+    "level": 35
+   }
+  },
+  "freeDays": [
+   5,
+   6
+  ],
+  "freeOwn": false,
+  "hold": "morning",
+  "modes": {
+   "away": true,
+   "guests": false,
+   "holiday": true,
+   "party": true
+  },
+  "plan": {
+   "free": {
+    "active": 420,
+    "day": 510,
+    "early": 330,
+    "evening": 1080,
+    "night": 1365,
+    "waking": 375,
+    "winddown": 1290
+   },
+   "work": {
+    "active": 420,
+    "day": 510,
+    "early": 330,
+    "evening": 1080,
+    "night": 1365,
+    "waking": 375,
+    "winddown": 1290
+   }
+  },
+  "power": "stay",
+  "skip": {
+   "free": [
+    "waking"
+   ],
+   "work": []
+  }
+ },
+ "huePaired": false,
+ "language": "en",
+ "messages": {
+  "people": {
+   "robin": [
+    "danger",
+    "urgent",
+    "normal"
+   ],
+   "sam": [
+    "danger",
+    "urgent",
+    "normal"
+   ]
+  },
+  "quiet": {
+   "from": 1335,
+   "to": 390
+  }
+ },
+ "options": {
+  "camera": {
+   "cameras": [
+    {
+     "id": "camera_of_the_hall",
+     "rooms": [
+      "dining_room"
+     ]
+    }
+   ],
+   "empty": false,
+   "months": 3,
+   "people": [
+    "somebody"
+   ],
+   "sound": true,
+   "watch": false
+  },
+  "choreo": {
+   "moments": [
+    {
+     "icon": "arrive",
+     "id": "arrive_living_room",
+     "looks": {
+      "all": {
+       "arc_lamp": {
+        "day": 90
+       },
+       "living_spot_1": {
+        "day": 70
+       },
+       "living_spot_2": {
+        "day": 70
+       },
+       "reading_lamp": {
+        "day": 90
+       },
+       "sofa_strip": {
+        "day": 100
+       },
+       "tv_strip": {
+        "day": 100
+       }
+      },
+      "night": {
+       "arc_lamp": {
+        "off": true
+       },
+       "living_spot_1": {
+        "off": true
+       },
+       "living_spot_2": {
+        "off": true
+       },
+       "reading_lamp": {
+        "off": true
+       }
+      }
+     },
+     "name": "Arriving",
+     "on": [
+      {
+       "at": 0,
+       "id": "s1",
+       "len": 900,
+       "to": "look",
+       "track": "low"
+      },
+      {
+       "at": 400,
+       "id": "s2",
+       "len": 1000,
+       "to": "look",
+       "track": "mid"
+      },
+      {
+       "at": 800,
+       "id": "s3",
+       "len": 1100,
+       "to": "look",
+       "track": "high"
+      }
+     ],
+     "plays": "room",
+     "room": "living_room",
+     "tracks": [
+      {
+       "id": "low",
+       "lamps": [
+        "sofa_strip",
+        "tv_strip"
+       ],
+       "name": "Below"
+      },
+      {
+       "id": "mid",
+       "lamps": [
+        "reading_lamp",
+        "arc_lamp"
+       ],
+       "name": "In the middle"
+      },
+      {
+       "id": "high",
+       "lamps": [
+        "living_spot_1",
+        "living_spot_2"
+       ],
+       "name": "Above"
+      }
+     ]
+    }
+   ]
+  },
+  "climate": {
+   "from": 40,
+   "rooms": [
+    "living_room",
+    "bedroom",
+    "bathroom"
+   ],
+   "to": 60
+  },
+  "evening": {
+   "off": [
+    "sofa_strip",
+    "tv_strip",
+    "reading_lamp"
+   ],
+   "on": [
+    "sofa_strip",
+    "tv_strip",
+    "reading_lamp"
+   ],
+   "when": "dark"
+  },
+  "follow": {
+   "lamps": [
+    "sofa_strip",
+    "tv_strip",
+    "reading_lamp"
+   ]
+  },
+  "guard": {
+   "calm": 10,
+   "robot": true,
+   "sensors": [
+    "living_presence",
+    "kitchen_motion",
+    "hallway_motion",
+    "bathroom_motion",
+    "landing_motion",
+    "front_door"
+   ]
+  },
+  "guests": {
+   "open": {
+    "living_room": [
+     "dining_room"
+    ]
+   },
+   "rooms": [
+    "living_room"
+   ],
+   "shared": [
+    "dining_room"
+   ],
+   "wifi": "Invented"
+  },
+  "motion": {
+   "dark": [
+    "living_room"
+   ],
+   "minutes": 4,
+   "rooms": [
+    "living_room",
+    "dining_room"
+   ],
+   "without": [
+    "reading_lamp"
+   ]
+  },
+  "simulation": {
+   "lamps": [
+    "sofa_strip",
+    "tv_strip",
+    "reading_lamp"
+   ]
+  },
+  "timer": {
+   "devices": [
+    "streaming_box"
+   ]
+  },
+  "wake": {
+   "lamps": [
+    "sofa_strip",
+    "tv_strip"
+   ],
+   "room": "living_room"
+  }
+ },
+ "others": {},
+ "rooms": [
+  {
+   "floor": "ground",
+   "groups": [
+    {
+     "devices": [
+      "sofa_strip",
+      "reading_lamp",
+      "arc_lamp"
+     ],
+     "id": "zone_sofa_living_room",
+     "name": "Sofa corner"
+    }
+   ],
+   "icon": "mdi:sofa",
+   "id": "living_room",
+   "name": "Living room"
+  },
+  {
+   "floor": "ground",
+   "groups": [],
+   "icon": "mdi:silverware-fork-knife",
+   "id": "dining_room",
+   "name": "Dining area"
+  },
+  {
+   "floor": "ground",
+   "groups": [],
+   "icon": "mdi:pot-steam-outline",
+   "id": "kitchen",
+   "name": "Kitchen"
+  },
+  {
+   "floor": "ground",
+   "groups": [],
+   "icon": "mdi:door",
+   "id": "hallway",
+   "name": "Hallway"
+  },
+  {
+   "floor": "upper",
+   "groups": [],
+   "icon": "mdi:bed-king-outline",
+   "id": "bedroom",
+   "name": "Bedroom"
+  },
+  {
+   "floor": "upper",
+   "groups": [],
+   "icon": "mdi:desk",
+   "id": "study",
+   "name": "Study"
+  },
+  {
+   "floor": "upper",
+   "groups": [],
+   "icon": "mdi:shower",
+   "id": "bathroom",
+   "name": "Bathroom"
+  },
+  {
+   "floor": "upper",
+   "groups": [],
+   "icon": "mdi:stairs",
+   "id": "landing",
+   "name": "Landing"
+  },
+  {
+   "floor": "outside",
+   "groups": [],
+   "icon": "mdi:flower-outline",
+   "id": "terrace",
+   "name": "Terrace"
+  }
+ ],
+ "version": 1
+}

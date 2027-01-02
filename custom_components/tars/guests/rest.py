@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Event, State, callback
@@ -21,6 +21,7 @@ from .room import REASON
 
 if TYPE_CHECKING:
     from ..features.guests import Guests
+    from ..features.motion import Motion
 
 type Json = dict[str, Any]
 
@@ -253,7 +254,7 @@ class Rest:
         # without a sensor that answers it counts from when the light went on, or it would never go off
         since = [now if state.state == STATE_ON else state.last_changed for state in states]
         since.append(datetime.fromisoformat(night["since"]))
-        due = max(since) + timedelta(minutes=settings["options"]["motion"]["minutes"])
+        due = max(since) + cast("Motion", self.house.tars.features["motion"]).behind(room)
         left: list[str] = []
         out: list[str] = []
         before = dict(night["sent"])

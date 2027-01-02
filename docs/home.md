@@ -47,8 +47,8 @@ Phone: one column. From 900 px on two halves: on the left the large statement, a
 8. **Motion** is part of every new thing from the beginning, see below. Off with "reduce motion".
 9. **Every text in English and German**, in `core/texts*.ts`, after [voice.md](voice.md).
 10. **Undo instead of asking.** Whatever switches more than one thing says what happened and offers a way back.
-11. **At most one question at a time.** What waits for an administrator stands on the overview: first the proposal of their AI ([ai.md](ai.md)), which it only
-    points to, then whether Home Assistant should open with TARS.
+11. **At most one question at a time.** What waits for an administrator stands on the overview: first the proposal of their AI ([ai.md](ai.md)), in a few words
+    with a yes and all of it one tap away, then whether Home Assistant should open with TARS.
 
 ## How it moves
 
@@ -87,6 +87,16 @@ light up one after the other as the lamps do. If the moment can't be played, the
 can be marked, the icon switches it. The dock at the bottom works on what is marked, or on the whole room: on and off,
 brightness, the colours used last, plus for a new one. A strip with several colours gets a wheel with one point per part.
 Then blinds, climate, other devices, the waking light in its room, and one line about what TARS does here by itself.
+
+**All scenes** of a room are behind the last chip (`home/scenes.ts`, `scenes.py`). On the page of the room stand those people want there, "More" holds the others.
+
+- **Places are fixed.** Nothing is sorted by what was used last. People drag: with a mouse after 6 px, with a finger after holding for a moment or by the handle, with the arrow keys. It is the same for everybody.
+  New scenes move nothing: one saved here comes last on the page of the room, one of another app waits first under "More". A scene that is missing keeps its place.
+- **In their colours.** Each has a small ball and a tint made of what its lamps will look like, at most five colours. Of a scene of Hue and of Home Assistant TARS reads that, even without a paired bridge.
+  Where it knows nothing, there is no colour: never an invented one. People only see the colours of lamps they may see.
+- **Save the light as it is now:** a name, and other rooms with light on if they belong to it. It is an ordinary `scene.…` in Home Assistant. Those saved in TARS can be renamed, get the light of now, and be
+  deleted, with undo.
+- A scene for several rooms stands where most of its lamps are, and says which other rooms it switches.
 
 **A device** that may go off by itself (`timer`) has the usual times as buttons and a slider for every other. For something
 that is off it says "Switch on for". While the time runs: when it goes off, a line that ebbs away, longer, leave it on.
@@ -152,6 +162,9 @@ The same switch is at the top of the page behind it, and the way back leads to w
    If the question is a switch itself, the heading is the switch (`turn`), and what belongs to it follows below while it is on.
 5. Nothing stands loose between the cards, and no card stands in a card.
 
+6. **Few questions.** Two to four cards are in sight: what people change often. What is right without them is behind one line "More", which says what is in there, and shows a dot when somebody has changed
+   something (`finer` in `setup/page.ts`). Something that would have no effect right now is not shown at all. Before a new card: does it fit into one that is there? During the setup there is no "More" on these pages.
+
 The cameras follow the same grid. New features get no layout of their own.
 
 **Extras** (settings). What people have built themselves, see [extras.md](extras.md). A card for each with its own picture in it: the extra itself, small, and nothing in it can be pressed.
@@ -162,7 +175,7 @@ The card is a light surface all the way round this picture, so it is seen where 
 - **On the pages** an extra is drawn in an element of its own (`<tars-extra>`), apart from TARS: what goes wrong in it stays there. Cards that follow each other share a row. One that has nothing to say takes no room.
 - **Broken.** A calm card in its place. With a tap administrators see what went wrong, in which file and line, and can copy it. Nobody else is told more than that it takes a break.
 
-**House mode.** The button beside the main button. Only modes this home uses.
+**House mode.** The button beside the main button. Only modes this home uses. Below them "Just for today": "Night now" in the evening, "We are up" in the morning, only for who may.
 
 ## Cover pictures
 

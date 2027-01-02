@@ -136,7 +136,7 @@ class Feature(Layer):
         tars = self.tars
         self.stops += [
             source.async_listen(self.async_review)
-            for source in (self.store, tars.mode, tars.hold, self.things, tars.others)
+            for source in (self.store, tars.mode, tars.day.turns, tars.hold, self.things, tars.others)
         ]
         self.begin()
         self.async_review()

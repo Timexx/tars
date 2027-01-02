@@ -16,12 +16,16 @@ Nehmt, was zu euch passt. Was ihr nicht braucht, bleibt aus. Rechts steht, wie e
 | Spätabends ist es hell wie im Büro | Das Licht wird nach und nach wärmer und ruhiger | Licht folgt dem Tag |
 | Der Wecker klingelt im Dunkeln | Schon vorher wird es langsam hell | Sanft aufwachen |
 | Am Sonntag müsst ihr zum Zug | Tippe auf den Tag und zieh die Sonne auf die Uhrzeit, nur für diesen Tag | Sanft aufwachen |
+| In der Küche leuchtet Stimmungslicht, du holst nur Wasser | Es wird hell, und danach ist die Stimmung wieder da | Es macht Platz und kommt wieder |
+| Im Flur soll es schneller ausgehen als im Bad | Jeder Raum kann seine eigene Zeit haben | Soll ein Raum anders sein? |
 | Du willst in Ruhe weiterlesen | Die Lampe, die du angemacht hast, bleibt an | Was du von Hand schaltest, bleibt |
 | Das Baby schläft im Wohnzimmer | TARS lässt diesen Raum in Ruhe | Pausieren |
 | Du willst es etwas dunkler | Wisch über den Raum, alle Lampen gehen mit | Räume |
 | Du liegst im Bett, unten ist noch Licht | Ein Tipp, und alles ist aus | Alle Lichter aus |
+| Jemand hat im Keller Licht vergessen | Zu eurer Zeit geht nachts alles aus, aber nicht dort, wo noch jemand ist | Nachts alles aus |
 | Nach dem Schalter an der Wand blendet die Lampe | Sie bekommt das Licht, das zur Uhrzeit passt | Wenn eine Lampe wieder Strom hat |
 | Der Film fängt an | Die Lampen gehen nacheinander herunter, wie im Kino | Lichtmomente |
+| Das Licht ist gerade perfekt | Du speicherst es als Szene und legst sie dorthin, wo du sie suchst | Alle Szenen |
 | Du willst baden, bei Kerzenlicht und in Ruhe | Ein Tipp: Das Licht geht runter, und keine Bewegung ändert es | Raum-Modi |
 | Die Küche wird zur Tanzfläche | Farben an, und um vier Uhr früh ist von selbst Schluss | Raum-Modi |
 | Eure Hue-Lampen gehen nacheinander an | Sie beginnen im selben Moment | Hue |
@@ -32,6 +36,8 @@ Nehmt, was zu euch passt. Was ihr nicht braucht, bleibt aus. Rechts steht, wie e
 |---|---|---|
 | Werktags früh raus, sonntags ausschlafen | Freie Tage haben eigene Zeiten | Euer Tag |
 | Ihr habt frei und bleibt daheim | Jeder Tag läuft wie ein freier Tag | Urlaub zu Hause |
+| Heute geht ihr früher ins Bett | Ein Tipp, und die Nacht beginnt jetzt, nur heute | Nacht jetzt |
+| Du bist vor allen anderen wach | Im Bad beginnt dein Tag, und wer noch schläft, wird geweckt wie geplant | Wer früh im Bad ist, ist wach |
 | Freunde sind da, und es wird spät | Das Abendlicht bleibt, bis ihr die Party beendet | Party |
 | Deine Eltern bleiben über Nacht | Nachts bleibt ein Schimmer, damit sie das Bad finden | Besuch |
 
@@ -92,7 +98,7 @@ Aufnahmen von UniFi Protect, Reolink und Frigate nutzt TARS mit. Das ist bisher 
 | Du willst alles wissen, die anderen nur Wichtiges | Jeder bekommt, was du auswählst, und nachts klingelt nur Dringendes | Wer bekommt was |
 | Du weißt nicht, wo du anfangen sollst | TARS schlägt Räume, Geräte und euren Tag vor | TARS einrichten |
 | Ihr habt schon Automationen | TARS übernimmt nur, wozu du Ja sagst | Andere Automationen |
-| Du sagst lieber, was du willst | Deine KI schlägt es vor, du sagst Ja oder Nein | KI-Zugang |
+| Du sagst lieber, was du willst | Deine KI kann jede Einstellung vorschlagen, auch Szenen und Lichtmomente. Auf der Übersicht liest du nach und sagst Ja oder Nein | KI-Zugang |
 | Das Tablet im Flur soll euer Zuhause zeigen | Home Assistant startet mit TARS | Startseite |
 | Eure Startseite soll nach euch aussehen | Neun Bilder oder nur euer Licht. Sie gehen mit euren Lampen, der Tageszeit und dem Schnee mit | Titelbild |
 | Eine Lampe ist im falschen Raum gelandet | Ein Tipp macht es rückgängig | Rückgängig |

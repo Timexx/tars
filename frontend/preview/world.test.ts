@@ -75,8 +75,9 @@ describe("a played home", () => {
       });
   it("puts scenes into their rooms and makes groups of zones inside one room", () => {
     const house = new World("house", "en"), flat = new World("flat", "en");
-    expect(house.home.rooms.flatMap((r) => r.scenes.map((s) => `${r.id} ${s.id}`))).toEqual(["living_room scene.bright", "living_room scene.cosy", "dining_room scene.dinner", "bedroom scene.night"]);
-    expect(roomOf(flat, "living_room").scenes).toEqual([{ id: "scene.movie", name: "Movie" }]);
+    expect(house.home.rooms.flatMap((r) => r.scenes.map((s) => `${r.id} ${s.id}`))).toEqual(["living_room scene.bright", "living_room scene.cosy", "living_room scene.evening", "dining_room scene.dinner", "bedroom scene.night"]);
+    expect(roomOf(house, "living_room").scenes[2]).toMatchObject({ id: "scene.evening", name: "Evening", also: ["dining_room", "kitchen"] });
+    expect(roomOf(flat, "living_room").scenes).toMatchObject([{ id: "scene.movie", name: "Movie" }]);
     expect(roomOf(house, "living_room").groups.map((g) => g.name)).toEqual(["Sofa corner"]);
   });
   it("takes other settings", () => {

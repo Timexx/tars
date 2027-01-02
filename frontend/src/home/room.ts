@@ -13,24 +13,18 @@ import type { Ctx } from "./ctx";
 import { extrasAt } from "./extras";
 import { modeOn, modeTile } from "./room-mode";
 import { deviceSub } from "./device";
+import { besideOf, moodOf, orb, playScene, scenesOf, tintStyle, tinted } from "./scenes";
 import "./dock";
 import { drag, stepOf } from "./drag";
 import { began, dimmer, grid, hm, momentIcon, momentLamps, percent, tiles, whole } from "./parts";
 import { wakeRow, wakeStyle } from "./watch";
 
-const MOODS: [RegExp, IconName][] = [
-  [/nacht|night|schlaf|sleep/i, "night"], [/les|read/i, "read"], [/film|movie|kino|tv/i, "film"], [/party|feier/i, "party"], [/morgen|morning|sonnenauf|sunrise|wake|aufwach/i, "early"],
-  [/hell|bright|energ|konzentr|concentr|arbeit|work|focus/i, "day"], [/gemüt|cosy|cozy|relax|entspann|chill|sofa/i, "winddown"], [/abend|evening|dinner|essen|sunset|sonnenunter|dimm/i, "evening"],
-];
-const SCENES = 8;
-
 export class TarsRoom extends LitElement {
-  static properties = { ctx: { attribute: false }, room: { attribute: false }, _marked: { state: true }, _drag: { state: true }, _all: { state: true } };
+  static properties = { ctx: { attribute: false }, room: { attribute: false }, _marked: { state: true }, _drag: { state: true } };
   ctx!: Ctx;
   room!: HomeRoom;
   private _marked: string[] = [];
   private _drag = "";
-  private _all = false;
   private glide = new Glide(this);
   private keys = (e: KeyboardEvent) => { if (e.key === "Escape" && this._marked.length && !e.defaultPrevented) { e.preventDefault(); this._marked = []; } };
   connectedCallback() { super.connectedCallback(); addEventListener("keydown", this.keys); }
@@ -43,7 +37,7 @@ export class TarsRoom extends LitElement {
     const here = new Set(lampsOf(this.ctx.home, this.room.id).map((d) => d.id));
     if (changed.has("ctx") && this._marked.some((id) => !here.has(id))) this._marked = this._marked.filter((id) => here.has(id));
     // a chip that gets its second line grows, and the others glide out of its way
-    this.glide.expect([...modesOf(this.ctx.home, this.room.id).map((m) => `mode:${m.id}`), ...this.moments.map((m) => `${m.id}${m.until ? " running" : ""}`), ...this.room.scenes.map((s) => s.id), this._all ? "all" : ""]);
+    this.glide.expect([...modesOf(this.ctx.home, this.room.id).map((m) => `mode:${m.id}`), ...this.moments.map((m) => `${m.id}${m.until ? " running" : ""}`), ...this.room.scenes.filter((s) => !s.more).map((s) => s.id)]);
   }
   private pressed?: HTMLElement;
   updated(changed: Map<string, unknown>) {
@@ -84,20 +78,22 @@ export class TarsRoom extends LitElement {
   private moment(m: HomeMoment) {
     const { t, lang, home } = this.ctx, end = m.until ? Date.parse(m.until) : 0, now = Date.now(), running = end > now, first = running ? began(m) : 0;
     const reach = momentLamps(home, m).some((d) => lampNow(d, this.ctx.states).reach);
-    return html`<button class="chip mo" data-k=${m.id} style=${running ? `--k:${Math.min(1, (end - now) / (end - first)).toFixed(3)}` : nothing} aria-pressed=${!!m.now} ?disabled=${!reach} @click=${(e: Event) => this.play(m, e.currentTarget as HTMLElement)}>${momentIcon(m.icon)}<span>${m.name}${running ? html`<small class="num">${t("room.moment.until", hm(m.until!, lang))}</small>` : nothing}</span>
+    const tint = tinted(m.id, m.colors);
+    return html`<button class="chip mo ${tint.on}" data-k=${m.id} style="${tint.css}${running ? `;--k:${Math.min(1, (end - now) / (end - first)).toFixed(3)}` : ""}" aria-pressed=${!!m.now} ?disabled=${!reach} @click=${(e: Event) => this.play(m, e.currentTarget as HTMLElement)}>${orb(momentIcon(m.icon), m.colors)}<span>${m.name}${running ? html`<small class="num">${t("room.moment.until", hm(m.until!, lang))}</small>` : nothing}</span>
       ${running ? keyed(m.until, guard([m.until], () => html`<i class="ebb" aria-hidden="true" style="animation-duration:${end - first}ms;animation-delay:${first - now}ms"></i>`)) : nothing}</button>`;
   }
   private scenes() {
-    const { t, states, hand, told } = this.ctx, lamps = lampsOf(this.ctx.home, this.room.id), all = this.room.scenes.filter((s) => states[s.id] && states[s.id]!.state !== "unavailable"), now = sceneNow(this.room, lamps, states), moments = this.moments;
-    if (!all.length && !moments.length) return nothing;
-    const list = this._all ? all : all.slice(0, SCENES), both = all.length > 0 && moments.length > 0;
-    const start = (id: string, name: string) => { const back = hand.before(whole(lamps)); hand.forget(whole(lamps)); void hand.do("scene.turn_on", [id]).then((ok) => { if (ok) told(name, back); }); };
+    const { t, states } = this.ctx, lamps = lampsOf(this.ctx.home, this.room.id), all = scenesOf(this.ctx, this.room), now = sceneNow(this.room, lamps, states), moments = this.moments;
+    // light can be saved as a scene where there is none yet
+    const saves = lamps.some((d) => lampNow(d, states).dims);
+    if (!all.length && !moments.length && !saves) return nothing;
+    const list = all.filter((s) => !s.more), both = (all.length > 0 || saves) && moments.length > 0;
     const own = repeat(moments, (m) => m.id, (m) => this.moment(m));
-    const scenes = html`${repeat(list, (s) => s.id, (s) => html`<button class="chip" data-k=${s.id} aria-pressed=${s.id === now} @click=${() => start(s.id, s.name)}>${icon(MOODS.find(([re]) => re.test(s.name))?.[1] ?? "palette", 18)}<span>${s.part ? html`<small>${s.part}</small>` : nothing}${s.name}</span></button>`)}
-      ${all.length > SCENES && !this._all ? html`<button class="chip more" @click=${() => (this._all = true)}>${t("room.scenes.all", all.length)}</button>` : nothing}`;
+    const scenes = html`${repeat(list, (s) => s.id, (s) => { const tint = tinted(s.id, s.colors); return html`<button class="chip ${tint.on}" style=${tint.css} data-k=${s.id} aria-pressed=${s.id === now} @click=${() => playScene(this.ctx, this.room, s)}>${orb(icon(moodOf(s.name), 17), s.colors)}<span>${s.name}${besideOf(this.ctx, s) ? html`<small>${besideOf(this.ctx, s)}</small>` : nothing}</span></button>`; })}
+      ${all.length || saves ? html`<button class="chip more" aria-label=${t("scenes.open")} @click=${() => this.ctx.scenes(this.room.id)}>${all.length > list.length ? t("scenes.all", all.length) : all.length ? icon("edit", 18) : html`${icon("plus", 18)}${t("scenes.save")}`}</button>` : nothing}`;
     const row = (name: string, chips: unknown) => html`<div class="row" role="group" aria-label=${name}><h3 class="lab">${name}</h3><div class="line">${chips}</div></div>`;
     return html`<section class="sc ${both ? "both" : ""}"><h2 class="lab">${t(both ? "room.both" : moments.length ? "room.moments" : "room.scenes")}</h2>
-      <div class="scenes ${this._all ? "all" : ""}" data-slide>${both ? html`${row(t("room.moments"), own)}${row(t("room.scenes"), scenes)}` : html`${own}${scenes}`}</div></section>`;
+      <div class="scenes" data-slide>${both ? html`${row(t("room.moments"), own)}${row(t("room.scenes"), scenes)}` : html`${own}${scenes}`}</div></section>`;
   }
   private automatic() {
     const { t, ask, told, lang } = this.ctx, r = this.room;
@@ -125,9 +121,9 @@ export class TarsRoom extends LitElement {
   static styles = [style, grid, tiles, motion, wakeStyle, css`
     :host { display: flex; flex-direction: column; flex: 1; } .wrap { flex: 1; display: grid; gap: 26px; align-content: start; padding-bottom: 24px; } section > .lab { margin-bottom: 12px; } .top2 { margin-bottom: 2px; }
     /* one row of chips that scrolls. The room above and below is for the light that leaves a chip that was tapped */
-    .sc { min-width: 0; } .scenes, .both .line { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: -12px calc(var(--side, 20px) * -1); padding: 14px var(--side, 20px); scroll-padding: var(--side, 20px); } .scenes::-webkit-scrollbar, .line::-webkit-scrollbar { display: none; } .scenes.all { flex-wrap: wrap; overflow: visible; }
+    .sc { min-width: 0; } .scenes, .both .line { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: -12px calc(var(--side, 20px) * -1); padding: 14px var(--side, 20px); scroll-padding: var(--side, 20px); } .scenes::-webkit-scrollbar, .line::-webkit-scrollbar { display: none; }
     .both .row, .both .line { display: contents; } .row > .lab { display: none; }
-    .scenes .chip { position: relative; overflow: hidden; min-height: 44px; border-radius: 24px; padding: 6px 18px 6px 14px; line-height: 1.15; background: var(--card); box-shadow: var(--edge); transition: transform .5s var(--spring), background-color .24s var(--out), color .24s; } .chip small { display: block; font-size: 11.5px; opacity: .7; } .scenes .chip[aria-pressed="true"] { background: var(--text); } .scenes .more { color: var(--dim); } .chip:disabled { opacity: .5; cursor: default; transform: none; }
+    .scenes .chip { position: relative; overflow: hidden; min-height: 44px; border-radius: 24px; padding: 6px 18px 6px 8px; line-height: 1.15; background: var(--card); box-shadow: var(--edge); transition: transform .5s var(--spring), background-color .24s var(--out), color .24s; } .chip small { display: block; font-size: 11.5px; opacity: .7; } .scenes .chip[aria-pressed="true"] { background: var(--text); } .scenes .more { color: var(--dim); padding: 6px 16px; } .chip:disabled { opacity: .5; cursor: default; transform: none; }
     /* the time of a running moment ebbs away like the light of a timer */
     .ebb { position: absolute; left: 18px; right: 18px; bottom: 4px; height: 2px; border-radius: 1px; background: var(--warm); transform-origin: 0 50%; transform: scaleX(var(--k, 1)); animation: ebb linear forwards; } @keyframes ebb { from { transform: scaleX(1); } to { transform: scaleX(0); } } [aria-pressed="true"] > .ebb { background: var(--ink); opacity: .5; }
     .parts { display: grid; gap: 20px; } .part { display: grid; gap: 10px; align-content: start; } .gn { display: flex; align-items: center; gap: 8px; min-height: 30px; font-weight: 500; position: relative; width: fit-content; } button.gn::before { content: ""; position: absolute; inset: -8px -10px; }
@@ -137,10 +133,10 @@ export class TarsRoom extends LitElement {
     .foot { animation: come .6s .12s var(--out) backwards; position: sticky; bottom: 0; z-index: 3; margin: 0 calc(var(--side, 20px) * -1); padding: 14px var(--side, 20px) calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--ground, var(--bg)) 22px); }
     @container (min-width: 640px) { .lamps { grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); }
       /* with room for it, moments and scenes each get a row of their own */
-      .both > .lab { display: none; } .both .scenes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 0; padding: 0; overflow: visible; } .both .row { display: block; } .both .row > .lab { display: block; margin-bottom: 12px; } .both .line { display: flex; } .both .all .line { flex-wrap: wrap; overflow: visible; } }
+      .both > .lab { display: none; } .both .scenes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin: 0; padding: 0; overflow: visible; } .both .row { display: block; } .both .row > .lab { display: block; margin-bottom: 12px; } .both .line { display: flex; } }
     @container (min-width: 760px) { .parts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 26px; } }
     @media (max-width: 899px) { .foot { padding: 0; background: none; } .foot tars-dock::part(dock) { border-radius: 26px 26px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); } }
     @media (hover: hover) and (pointer: fine) { button.gn:hover .tick { opacity: 1; scale: 1; } }
-  `];
+  `, tintStyle];
 }
 customElements.define("tars-room", TarsRoom);

@@ -32,6 +32,8 @@ class ByHand(Feature):
 
     def __init__(self, tars: Tars) -> None:
         super().__init__(tars)
+        # room -> whether somebody was seen in it when its light was chosen last
+        self.inside: dict[str, bool] = {}
         # a lamp may have power again before anything has begun
         tars.automatic.sensed = self._sensed
 
@@ -127,6 +129,9 @@ class ByHand(Feature):
 
     @callback
     def _take(self, room: str, lit: bool) -> None:
+        states = [self.things.state(sensor) for sensor in self.things.sensors(room, "motion", "presence")]
+        seen = [state for state in states if state]
+        self.inside[room] = not seen or any(state.state == STATE_ON for state in seen)
         dark = {other: since for other, since in self._dark.items() if other != room}
         if not lit:
             dark[room] = dt_util.utcnow()

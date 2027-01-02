@@ -2,13 +2,18 @@
 // one block for each part, and nothing happens before a person says yes. `next` tells that they did.
 import { LitElement, css, html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
-import { DAY_START, PHASES, clock, countsAsLamp, nameOf, type DayPlan, type Device, type Phase, type Room, type Settings } from "../core/model";
+import { DAY_START, PHASES, clock, countsAsLamp, nameOf, type DayPlan, type Device, type Moment, type Phase, type Room, type RoomMode, type Settings } from "../core/model";
 import { Follow } from "../core/follow";
 import { PHASE_COLOR, xOf } from "../core/ribbon";
-import { PARTS, leads, moves, review, shows, type FeatureChange, type OptionChange, type Part, type Proposal, type Review } from "../core/review";
+import { PARTS, leads, moves, review, shows, type FeatureChange, type OptionChange, type Part, type Proposal, type Review, type SceneChange } from "../core/review";
+import type { Changed, Detail } from "../core/review-finer";
+import { asMoment, endOf } from "../core/room-mode";
 import type { Store } from "../core/store";
 import { listed, say, type Key, type Say } from "../core/texts";
+import { modeIcon } from "../home/room-mode";
+import "../moments/pic";
 import { copyText } from "../ui/copy";
+import { tone } from "../ui/curve";
 import { icon, roomIcon, type IconName } from "../ui/icons";
 import { Glide, haptic } from "../ui/motion";
 import { style } from "../ui/style";
@@ -22,6 +27,8 @@ export interface AiActions {
   text(copy: boolean): Promise<string>;
   open(): Promise<boolean>;
   close(): Promise<boolean>;
+  /** whether an AI may also see and set people, guests and cameras */
+  allow(whole: boolean): Promise<boolean>;
   paste(text: string): Promise<{ ok: boolean; readable: boolean; problems: string[] }>;
   /** `seal`: the result the person saw when they said yes */
   accept(proposal: string, parts: Part[], seal: string, label: string): Promise<"ok" | "changed" | "failed">;
@@ -31,13 +38,15 @@ export interface AiActions {
 const ICONS: Record<string, IconName> = { motion: "motion", evening: "evening", follow: "day", wake: "waking", timer: "clock", climate: "air", simulation: "home", guard: "guard", choreo: "moment", guests: "group", sound: "bell", camera: "camera" };
 
 export class TarsAi extends LitElement {
-  static properties = { store: { attribute: false }, ai: { attribute: false }, inSettings: { type: Boolean }, _way: { state: true }, _text: { state: true }, _busy: { state: true }, _told: { state: true }, _copied: { state: true }, _wrong: { state: true }, _off: { state: true }, _done: { state: true } };
+  static properties = { store: { attribute: false }, ai: { attribute: false }, inSettings: { type: Boolean }, sheet: { type: Boolean }, _way: { state: true }, _text: { state: true }, _busy: { state: true }, _told: { state: true }, _copied: { state: true }, _wrong: { state: true }, _off: { state: true }, _done: { state: true } };
   store!: Store;
   ai!: AiActions;
   inSettings = false;
+  /** it lies over the home page, which has given it a title already */
+  sheet = false;
   private _way: "" | "open" | "copy" = "";
   private _text = { open: "", copy: "" };
-  private _busy: "" | "open" | "close" | "yes" | "no" | "check" = "";
+  private _busy: "" | "open" | "close" | "allow" | "yes" | "no" | "check" = "";
   private _told?: { key: Key; calm: boolean };
   /** what was copied last, and "!" when the browser did not allow it */
   private _copied = "";
@@ -68,7 +77,7 @@ export class TarsAi extends LitElement {
       this.shown = next;
     }
     const s = this.shown?.settings;
-    this.changes = s ? review(this.store.inv, this.store.s, s) : undefined;
+    this.changes = s ? review(this.store.inv, this.store.s, s, this.shown!.scenes) : undefined;
     this.glide.expect([...this._off]); // a block that goes on or off may get another height
     const way = this.view; if ((way === "open" || way === "copy") && !this._text[way]) void this.fetch(way);
   }
@@ -100,12 +109,14 @@ export class TarsAi extends LitElement {
 
   // ------------------------------------------------------------------ before there is a proposal
 
-  private head(title: string, lead?: string) { return html`<header><h1 class="h">${title}</h1>${lead ? html`<p class="lead">${lead}</p>` : nothing}</header>`; }
+  private head(title: string, lead?: string) { return this.sheet ? (lead ? html`<p class="note">${lead}</p>` : nothing) : html`<header><h1 class="h">${title}</h1>${lead ? html`<p class="lead">${lead}</p>` : nothing}</header>`; }
   private told() { return this._told ? html`<p class="hint ${this._told.calm ? "calm" : ""}" role="status">${icon(this._told.calm ? "check" : "alert")}<span>${this.t(this._told.key)}</span></p>` : nothing; }
   /** Always in sight before something is opened or copied. */
   private sees() {
     const t = this.t, list = (title: Key, ok: boolean, ...lines: Key[]) => html`<div class="card sees"><span class="lab">${t(title)}</span><ul>${lines.map((l) => html`<li class=${ok ? "ok" : "no"}>${icon(ok ? "check" : "close", 16)}<span>${t(l)}</span></li>`)}</ul></div>`;
-    return html`<aside>${list("ai.sees", true, "ai.sees.1", "ai.sees.2")}${list("ai.never", false, "ai.never.1", "ai.never.2", "ai.never.3")}<p class="hint calm only">${icon("guard")}<span>${t("ai.only")}</span></p></aside>`;
+    const whole = !!this.store.ai.whole, flip = () => { void this.does("allow", () => this.ai.allow(!whole), "ai.whole.failed").then((ok) => { if (ok) { this._text = { open: "", copy: "" }; haptic(this, "selection"); this.requestUpdate(); } }); };
+    return html`<aside>${list("ai.sees", true, "ai.sees.1", "ai.sees.2", "ai.sees.3", ...(whole ? ["ai.sees.4"] as const : []))}${list("ai.never", false, "ai.never.1", whole ? "ai.never.2.whole" : "ai.never.2", "ai.never.3", "ai.never.4")}
+      <button class="r whole ${whole ? "on" : ""}" role="switch" aria-checked=${whole} ?disabled=${this._busy === "allow"} @click=${flip}><span class="disc ${whole ? "on" : ""}">${icon("group")}</span><span class="t"><b>${t("ai.whole")}</b><small>${t("ai.whole.sub")}</small></span><span class="sw"></span></button><p class="hint calm only">${icon("guard")}<span>${t("ai.only")}</span></p></aside>`;
   }
   private copyBtn(what: string, text: string, main = false) {
     const t = this.t, mine = this._copied.replace("!", "") === what, bad = this._copied === `${what}!`;
@@ -178,13 +189,13 @@ export class TarsAi extends LitElement {
 
   private rooms({ rooms: r }: Review) {
     const t = this.t, floor = (id?: string) => this.store.s.floors.find((f) => f.id === id)?.name ?? "";
-    const card = (room: Room, tag: Key | "", body: unknown, sub = "", how = "") => html`<div class="room ${how}"><h3>${roomIcon(room.icon, 18)}<b>${room.name}</b>${tag ? html`<span class="pill ${how === "gone" ? "amber" : "warm"}">${t(tag)}</span>` : nothing}</h3>${body}${sub ? html`<p class="note">${sub}</p>` : nothing}</div>`;
-    return html`${r.changed.length + r.gone.length ? html`<div class="cards">${r.changed.map((c) => card(c.room, c.fresh ? "review.new" : c.was ? "review.renamed" : c.kind ? "review.sign" : "", c.came.length ? html`<div class="devs">${c.came.map((d) => this.chip(d.id, d.from ? t("review.from", this.room(d.from) ?? "") : t("review.loose"), "in"))}</div>` : nothing, [c.was ? t("review.was", c.was) : "", c.floor ? floor(c.floor) : "", c.stay ? t(c.stay === 1 ? "review.stay.1" : "review.stay", c.stay) : ""].filter(Boolean).join(" · ")))}
+    const card = (room: Room, tag: Key | "", body: unknown, sub = "", how = "", groups?: { name: string; devices: string[] }[]) => html`<div class="room ${how}"><h3>${roomIcon(room.icon, 18)}<b>${room.name}</b>${tag ? html`<span class="pill ${how === "gone" ? "amber" : "warm"}">${t(tag)}</span>` : nothing}</h3>${body}${groups ? html`<p class="note">${groups.length ? groups.map((g) => html`<span class="grp"><b>${g.name}</b> ${g.devices.map((d) => this.named(d)).join(", ")}</span>`) : t("review.groups.none")}</p>` : nothing}${sub ? html`<p class="note">${sub}</p>` : nothing}</div>`;
+    return html`${r.changed.length + r.gone.length ? html`<div class="cards">${r.changed.map((c) => card(c.room, c.fresh ? "review.new" : c.was ? "review.renamed" : c.kind ? "review.sign" : c.groups ? "review.changed" : "", c.came.length ? html`<div class="devs">${c.came.map((d) => this.chip(d.id, d.from ? t("review.from", this.room(d.from) ?? "") : t("review.loose"), "in"))}</div>` : nothing, [c.was ? t("review.was", c.was) : "", c.floor ? floor(c.floor) : "", c.stay ? t(c.stay === 1 ? "review.stay.1" : "review.stay", c.stay) : ""].filter(Boolean).join(" · "), "", c.groups))}
         ${r.gone.map((x) => card(x, "review.gone", nothing, "", "gone"))}</div>` : nothing}
       ${r.guests.length ? html`<p class="hint">${icon("group")}<span>${t("review.guests", listed(r.guests.map((d) => this.exact(d)), this.store.s.language))}</span></p>` : nothing}
       ${r.homeless.length ? this.line(t("review.homeless"), r.homeless.map((d) => this.chip(d.id, d.from ? t("review.from", this.room(d.from) ?? "") : "", "out"))) : nothing}
       ${r.names.length ? this.line(t("review.names"), r.names.map((n) => { const d = this.store.inv.devices.find((x) => x.id === n.id); return html`<span class="dev in">${this.pic(n.id)}<span>${n.is ?? d?.name ?? ""}<small>${t("review.was", n.was ?? d?.name ?? "")}</small></span></span>`; })) : nothing}
-      ${([["lamps", ""], ["sockets", ""], ["hidden", "out"], ["shown", "in"]] as const).map(([k, how]) => (r[k].length ? this.line(t(`review.${k}`), r[k].map((d) => this.chip(d, "", how))) : nothing))}
+      ${([["lamps", ""], ["sockets", ""], ["hidden", "out"], ["shown", "in"], ["places", ""]] as const).map(([k, how]) => (r[k].length ? this.line(t(`review.${k}`), r[k].map((d) => this.chip(d, "", how))) : nothing))}
       ${r.order ? html`<p class="note">${t("review.order")}</p>` : nothing}`;
   }
   /** One day as a band of its light, from three in the morning on. */
@@ -200,8 +211,46 @@ export class TarsAi extends LitElement {
         <div class="devs">${p.times.map((x) => html`<span class="dev time"><i class="dot" style="background:${PHASE_COLOR[x.phase]}"></i><span>${t(`phase.${x.phase}`)}</span>${turn(x.was === undefined ? t("review.none") : clock(x.was), x.is === undefined ? t("review.none") : clock(x.is))}</span>`)}</div></div>`; })}
       ${d.days ? this.line(t("house.freedays"), html`<span class="dev time">${turn(days(d.days.was), days(d.days.is))}</span>`) : nothing}
       ${d.quiet ? this.line(t("review.quiet"), html`<span class="dev time">${turn(t("review.span", clock(d.quiet.was.from), clock(d.quiet.was.to)), t("review.span", clock(d.quiet.is.from), clock(d.quiet.is.to)))}</span>`) : nothing}
-      ${d.modes.length ? html`<div class="rows">${d.modes.map((m) => html`<div class="r"><span class="t"><b>${t(`mode.${m.mode}`)}</b><small>${t(m.on ? "review.mode.on" : "review.mode.off")}</small></span>${icon(m.on ? "check" : "close", 18)}</div>`)}</div>` : nothing}`;
+      ${d.modes.length ? html`<div class="rows">${d.modes.map((m) => html`<div class="r"><span class="t"><b>${t(`mode.${m.mode}`)}</b><small>${t(m.on ? "review.mode.on" : "review.mode.off")}</small></span>${icon(m.on ? "check" : "close", 18)}</div>`)}</div>` : nothing}
+      ${this.fine(d.finer)}`;
   }
+  private person(id: string) { return this.store.inv.people.find((p) => p.id === id)?.name ?? this.t("review.somebody"); }
+  /** What a finer setting says, in words. Missing is what everybody has. */
+  private worth(d: Detail, v: unknown): unknown {
+    const t = this.t, n = v as number, list = (names: string[], none: Key) => (names.length ? names.join(", ") : t(none));
+    if (d.unit === "where") return v === undefined ? t("review.never") : list((v as string[]).map((x) => this.room(x) ?? t("review.missing")), "cameras.everywhere");
+    if (d.unit === "flag") return t(v ? "review.yes" : "review.no");
+    if (d.unit === "rooms") return list(((v ?? []) as string[]).map((x) => this.room(x) ?? t("review.missing")), "review.none");
+    if (d.unit === "devices") return list(((v ?? []) as string[]).map((x) => this.exact(x)), "review.none");
+    if (d.unit === "people") return list(((v ?? []) as string[]).map((x) => this.person(x)), "review.none");
+    if (d.unit === "levels") return list(((v ?? []) as string[]).map((x) => t(`level.${x}` as Key)), "review.none");
+    if (v === undefined || v === "") return t(d.unit === "text" || d.unit === "room" ? "review.none" : "review.usual");
+    switch (d.unit) {
+      case "seconds": return n % 60 ? t("fine.seconds", n) : t("ask.minutes", n / 60);
+      case "minutes": return t("ask.minutes", n);
+      case "percent": return `${n} %`;
+      case "lux": return t("apart.lx", n);
+      case "clock": return v === "light" ? t("review.light") : clock(n);
+      case "kelvin": return html`<i class="dot" style="background:${tone(n)}"></i>${t(`warmth.${([2100, 2400, 2900, 3600, 4500].findIndex((k) => n <= k) + 1 || 6) as 1 | 2 | 3 | 4 | 5 | 6}`)} <small>${n} K</small>`;
+      case "months": return n === 0 ? t("review.forever") : n === 1 ? t("fine.month") : t("fine.months", n);
+      case "room": return this.room(v as string) ?? t("review.missing");
+      case "hold": return t(`house.hold.${v}` as Key);
+      case "power": return t(`house.power.${v}` as Key);
+      case "picture": return t(`look.${v}` as Key);
+      case "language": return v === "de" ? "Deutsch" : "English";
+      default: return String(v);
+    }
+  }
+  private about(d: Detail) {
+    const a = d.about; if (!a) return "";
+    return a.of === "room" ? (this.room(a.id) ?? this.t("review.missing")) : a.of === "device" ? this.exact(a.id) : a.of === "person" ? this.person(a.id) : this.t((a.of === "phase" ? `phase.${a.id}` : `fine.evening.${a.id}`) as Key);
+  }
+  /** One finer setting: what it was, struck through, and what it will be. */
+  private row(d: Detail) {
+    const about = this.about(d), label = this.t(`fine.${d.key}` as Key);
+    return html`<li data-k=${`${d.key}/${d.about?.id ?? ""}`}><span>${about ? this.t("review.about", about, label) : label}</span>${JSON.stringify(d.was) === JSON.stringify(d.is) ? html`<span class="num">${this.worth(d, d.is)}</span>` : html`<span class="turn"><s>${this.worth(d, d.was)}</s>${icon("chevron", 14)}<b class="num">${this.worth(d, d.is)}</b></span>`}</li>`;
+  }
+  private fine(list: Detail[]) { return list.length ? html`<ul class="fine">${list.map((d) => this.row(d))}</ul>` : nothing; }
   private state(on?: boolean) { return html`<span class="pill ${on === undefined ? "" : on ? "warm" : "amber"}">${this.t(on === undefined ? "review.changed" : on ? "review.on" : "review.off")}</span>`; }
   private option(o: OptionChange) {
     const t = this.t, label = t(`opt.${o.feature}.${o.option}` as Key), name = (id: string) => (o.kind === "rooms" ? (this.room(id) ?? t("review.missing")) : this.exact(id));
@@ -212,14 +261,35 @@ export class TarsAi extends LitElement {
     return html`<li><span>${label}</span><span class="turn"><s>${value(o.was)}</s>${icon("chevron", 14)}<b class="num">${value(o.is)}</b></span></li>`;
   }
   private features({ features: list }: Review) {
-    const t = this.t, row = (f: FeatureChange) => html`<div class="feat ${f.on === false ? "off" : ""}"><div class="fh"><span class="disc ${f.on === false ? "" : "on"}">${icon(ICONS[f.feature])}</span><span class="t"><b>${t(`feature.${f.feature}`)}</b><small>${t(`feature.${f.feature}.sub`)}</small></span>${this.state(f.on)}</div>${f.options.length ? html`<ul>${f.options.map((o) => this.option(o))}</ul>` : nothing}</div>`;
+    const t = this.t, row = (f: FeatureChange) => html`<div class="feat ${f.on === false ? "off" : ""}"><div class="fh"><span class="disc ${f.on === false ? "" : "on"}">${icon(ICONS[f.feature])}</span><span class="t"><b>${t(`feature.${f.feature}`)}</b><small>${t(`feature.${f.feature}.sub`)}</small></span>${this.state(f.on)}</div>${f.options.length + f.finer.length ? html`<ul>${f.options.map((o) => this.option(o))}${f.finer.map((d) => this.row(d))}</ul>` : nothing}</div>`;
     return html`<div class="feats">${list.map(row)}</div>`;
   }
+  /** Light moments and room modes: as they will be, with their light. */
+  private moments({ moments: { moments, modes } }: Review) {
+    const t = this.t, lang = this.store.s.language, s = this.drawn!;
+    const card = <T extends Moment | RoomMode>(c: Changed<T>, pic: (x: T) => Moment, sign: unknown, facts: (x: T) => string[]) => {
+      const x = (c.is ?? c.was)!, tag: Key = !c.was ? "review.new" : !c.is ? "review.gone" : "review.changed", what = [...new Set(c.what.map((k) => t(`review.what.${k}` as Key)))];
+      return html`<div class="room show ${c.is ? "" : "gone"}">${c.is ? html`<tars-moment-pic small .inv=${this.store.inv} .s=${s} .moment=${pic(x)}></tars-moment-pic>` : nothing}<h3>${sign}<b>${x.name}</b><span class="pill ${c.is ? "warm" : "amber"}">${t(tag)}</span></h3>
+        ${what.length ? html`<p class="diff">${t("review.different", listed(what, lang))}</p>` : nothing}<p class="note">${[this.room(x.room) ?? t("review.missing"), ...(c.was && c.is && c.was.name !== x.name ? [t("review.was", c.was.name)] : []), ...(c.is ? facts(x) : [])].join(" · ")}</p></div>`;
+    };
+    const many = (n: number) => t(n === 1 ? "review.lamps.1" : "review.lamps.n", n);
+    const long = (m: Moment) => { const sec = Math.round(Math.max(0, ...m.on.map((x) => x.at + x.len)) / 1000); return sec < 120 ? t("review.takes.s", sec) : t("review.takes.min", Math.round(sec / 60)); };
+    return html`<div class="cards">${moments.map((c) => card(c, (m) => m, icon("moment", 18), (m) => [t(`moment.plays.${m.plays}`), many(m.tracks.flatMap((x) => x.lamps).length), long(m)]))}
+      ${modes.map((c) => card(c, asMoment, modeIcon(c.is ?? c.was!, 18), (m) => [many(Object.keys(m.light).length), endOf(m, t), t(m.motion === "use" ? "rmode.comes" : "rmode.still")]))}</div>`;
+  }
+  private page({ page: p }: Review) {
+    const t = this.t, lang = this.store.s.language;
+    const card = (c: SceneChange) => html`<div class="room"><h3>${roomIcon(this.drawn!.rooms.find((r) => r.id === c.room)?.icon ?? "", 18)}<b>${this.room(c.room) ?? c.name}</b></h3>
+      ${c.new.length + c.gone.length + c.light.length + c.names.length ? html`<div class="devs">${c.new.map((x) => this.scene(x, t("review.new"), "in"))}${c.names.map((x) => this.scene(x.is, t("review.was", x.was), "in"))}${c.light.map((x) => this.scene(x, t("review.scene.light"), "in"))}${c.gone.map((x) => this.scene(x, t("review.gone"), "out"))}</div>` : nothing}
+      ${c.top ? html`<p class="note">${t("review.scene.top", c.top.length ? listed(c.top, lang) : t("review.none"))}</p>` : nothing}${c.more?.length ? html`<p class="note">${t("review.scene.more", listed(c.more, lang))}</p>` : nothing}</div>`;
+    return html`${this.fine(p.finer)}${p.scenes.length ? html`<div class="cards">${p.scenes.map(card)}</div>` : nothing}`;
+  }
+  private scene(name: string, sub: string, how: string) { return html`<span class="dev ${how}">${icon("palette", 16)}<span>${name}<small>${sub}</small></span></span>`; }
   /** One part of a review, with the names of the result it belongs to. */
-  private draw(part: Part, r: Review, after: Settings) { this.drawn = after; return part === "rooms" ? this.rooms(r) : part === "day" ? this.day(r) : this.features(r); }
+  private draw(part: Part, r: Review, after: Settings) { this.drawn = after; return part === "rooms" ? this.rooms(r) : part === "day" ? this.day(r) : part === "moments" ? this.moments(r) : part === "page" ? this.page(r) : this.features(r); }
   /** The parts that are off and without which this one brings nothing. */
   private needs(p: Proposal, on: Part[], part: Part): Part[] {
-    const off = p.parts.filter((x) => !on.includes(x)), one = off.find((x) => { const s = leads(p, [...on, x])?.settings; return s && shows(review(this.store.inv, this.store.s, s), part); });
+    const off = p.parts.filter((x) => !on.includes(x)), one = off.find((x) => { const r = leads(p, [...on, x]); return r && shows(review(this.store.inv, this.store.s, r.settings, r.scenes), part); });
     return one ? [one] : off;
   }
   /** What is shown is always the difference between the settings now and exactly what this choice of switches leads to. */
@@ -229,7 +299,7 @@ export class TarsAi extends LitElement {
     const no = html`<button class="btn" ?disabled=${busy} @click=${async () => { if (await this.does("no", () => this.ai.decline(p.id), "review.failed")) this._told = { key: "review.declined", calm: true }; }}>${t(empty ? "review.away" : "review.decline")}</button>`;
     const say = p.say ? html`<blockquote class="said"><span class="disc on">${icon("ai")}</span><p>${t("review.said", p.say)}</p></blockquote>` : nothing;
     if (empty) return html`${this.head(t("review.title"))}${say}${this.told()}<p class="hint ${all ? "calm" : ""}">${icon(all ? "check" : "alert")}<span>${t(all ? "review.nothing" : "review.old")}</span></p><div class="stack acts">${no}</div>`;
-    const on = p.parts.filter((x) => !this._off.has(x)), result = leads(p, on), r = result && (on.length === p.parts.length ? all : review(this.store.inv, this.store.s, result.settings)), strange = !!r?.unseen.length;
+    const on = p.parts.filter((x) => !this._off.has(x)), result = leads(p, on), r = result && (on.length === p.parts.length ? all : review(this.store.inv, this.store.s, result.settings, result.scenes)), strange = !!r?.unseen.length;
     const flip = (part: Part) => { const next = new Set(this._off); if (!next.delete(part)) next.add(part); this._off = next; haptic(this, "selection"); };
     const body = (part: Part, takes: boolean) => {
       if (takes && r && shows(r, part)) return this.draw(part, r, result!.settings);
@@ -251,7 +321,7 @@ export class TarsAi extends LitElement {
       if (this.inSettings) this._done = true; else this.dispatchEvent(new Event("next"));
     };
     return keyed(p.id, html`${this.head(t("review.title"), t("review.lead"))}${say}${this.told()}
-      <div class="blocks">${block("rooms", "home")}${block("day", "clock")}${block("features", "grid")}
+      <div class="blocks">${block("rooms", "home")}${block("day", "clock")}${block("features", "grid")}${block("moments", "moment")}${block("page", "palette")}
         <div class="along ${more.length ? "on" : ""}" ?inert=${!more.length}><div>${this.along ? html`<section class="card block"><div class="bh"><span class="disc on">${icon("swap")}</span><h2>${t("review.along")}</h2></div><div class="body">${this.along}</div></section>` : nothing}</div></div>
         ${strange ? html`<p class="hint" role="status">${icon("alert")}<span>${t("review.strange")}</span></p>` : nothing}</div>
       <div class="end"><p class="note">${t("review.undo")}</p><div class="two">${no}<button class="btn pri" ?disabled=${busy || !r || !moves(r) || strange} @click=${yes}>${this._busy === "yes" ? html`<i class="spin"></i>` : nothing}${t("review.accept")}</button></div></div>`);
@@ -275,14 +345,20 @@ export class TarsAi extends LitElement {
     .blocks { display: flex; flex-direction: column; gap: 14px; } .block { padding: 0; overflow: hidden; transition: background-color .4s, box-shadow .4s; } .bh { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 12px; } .bh h2 { flex: 1; font-size: 15.5px; line-height: 1.3; } .bh small { display: block; font-size: 12.5px; font-weight: 400; color: var(--dim); } .bh:focus-visible { outline-offset: -3px; border-radius: 22px; }
     .body { display: grid; gap: 14px; padding: 4px 16px 18px; transition: opacity .4s var(--out), filter .4s; } .out .body { opacity: .34; filter: saturate(.2); } .out .bh h2 { color: var(--dim); }
     .along { display: grid; grid-template-rows: 0fr; margin-top: -14px; opacity: 0; transition: grid-template-rows .5s var(--out), margin-top .5s var(--out), opacity .4s; } .along.on { grid-template-rows: 1fr; margin-top: 0; opacity: 1; } .along > div { overflow: hidden; min-height: 0; } .along .bh { min-height: 64px; }
-    .cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); } .room { display: grid; gap: 10px; align-content: start; padding: 13px 14px; border-radius: 18px; background: var(--row); } .room h3 { display: flex; align-items: center; gap: 9px; } .room h3 svg { color: var(--warm); } .room h3 b { flex: 1; font-weight: 500; overflow-wrap: anywhere; } .gone h3 b { text-decoration: line-through; text-decoration-color: var(--faint); color: var(--dim); } .gone h3 svg { color: var(--dim); } .room .note { font-size: 12.5px; }
+    .cards { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); } .room { display: grid; gap: 10px; align-content: start; padding: 13px 14px; border-radius: 18px; background: var(--row); } .room h3 { display: flex; align-items: center; gap: 9px; } .room h3 svg { color: var(--warm); } .room h3 b { flex: 1; font-weight: 500; overflow-wrap: anywhere; } .gone h3 b { text-decoration: line-through; text-decoration-color: var(--faint); color: var(--dim); } .gone h3 svg { color: var(--dim); } .room .note { font-size: 12.5px; }
     .devs { display: flex; flex-wrap: wrap; gap: 6px; } .dev { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 5px 13px 5px 11px; border-radius: 14px; background: var(--row-hi); font-size: 13px; line-height: 1.2; overflow-wrap: anywhere; } .dev svg { opacity: .8; } .dev small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--dim); } .dev.in svg { color: var(--warm); opacity: 1; } .dev.out { color: var(--dim); } .body > .line .dev, .plan .dev { background: var(--row); }
+    .grp { display: block; } .grp + .grp { margin-top: 3px; } .grp b { color: var(--text); font-weight: 500; } .room .diff { font-size: 13px; line-height: 1.35; } .show tars-moment-pic { height: 128px; margin: -3px -4px 0; border-radius: 14px; }
+    .fine { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.35; } .fine li { display: grid; gap: 3px; align-content: start; padding: 11px 14px 12px; border-radius: 18px; background: var(--row); overflow-wrap: anywhere; } .fine li > span:first-child { color: var(--dim); font-size: 12.5px; } .turn .dot, .num .dot { display: inline-block; margin-right: 6px; } .turn small { color: var(--dim); font-size: 11.5px; }
+    .whole { grid-column: 1 / -1; width: 100%; background: var(--card); box-shadow: var(--edge); } .whole .t { flex: 1; text-align: left; }
     .line { display: grid; gap: 8px; } h3 { font-size: 13.5px; } .line h3, .plan h3 { color: var(--dim); font-weight: 400; } .pill.warm { background: var(--warm-bg); color: var(--warm); }
     .plan { display: grid; gap: 7px; } .plan .devs { margin-top: 5px; } .band { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: center; gap: 8px; } .band small { font-size: 12.5px; color: var(--dim); } .band span { display: flex; height: 12px; border-radius: 6px; overflow: hidden; opacity: .5; } .band.is small { color: var(--text); } .band.is span { height: 20px; border-radius: 10px; opacity: 1; transform-origin: left; animation: spread .9s .25s var(--out) backwards; } @keyframes spread { from { clip-path: inset(0 100% 0 0 round 10px); } to { clip-path: inset(0 0 0 0 round 10px); } }
     .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; } .turn { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 5px; } .turn s, .list s { color: var(--dim); text-decoration-color: rgba(242, 239, 233, .4); } .turn b, .list b { font-weight: 500; } .turn svg { opacity: .5; }
-    .rows, .feats { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); } .rows .r { padding-left: 16px; } .rows .r > svg { color: var(--dim); } .feat { border-radius: 18px; background: var(--row); padding: 10px 14px 12px 10px; } .fh { display: flex; align-items: center; gap: 12px; } .fh .t { flex: 1; line-height: 1.3; } .fh b { font-weight: 500; } .fh small { display: block; font-size: 12.5px; color: var(--dim); text-wrap: pretty; } .feat ul { display: grid; gap: 7px; margin: 10px 0 0 48px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; } .feat li { display: grid; gap: 1px; } .feat li > span:first-child { color: var(--dim); font-size: 12.5px; } .list { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
+    .rows, .feats { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); } .rows .r { padding-left: 16px; } .rows .r > svg { color: var(--dim); } .feat { border-radius: 18px; background: var(--row); padding: 10px 14px 12px 10px; } .fh { display: flex; align-items: center; gap: 12px; } .fh .t { flex: 1; line-height: 1.3; } .fh b { font-weight: 500; } .fh small { display: block; font-size: 12.5px; color: var(--dim); text-wrap: pretty; } .feat ul { display: grid; gap: 7px; margin: 10px 0 0 48px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; } .feat li { display: grid; gap: 1px; } .feat li > span:first-child { color: var(--dim); font-size: 12.5px; } .list { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
     .end { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 10px; margin: 0 -20px; padding: 26px 20px calc(16px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 26px); } .end .note { text-align: center; } .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
     .fin { display: grid; gap: 18px; } .ok:not(li) { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: var(--green-bg); animation: pop .7s var(--spring) backwards; box-shadow: 0 0 40px rgba(127, 214, 164, .2); } @keyframes pop { from { scale: .4; opacity: 0; } }
+    :host([sheet]) .end { --under: calc(26px + env(safe-area-inset-bottom)); bottom: calc(-1 * var(--under)); margin-bottom: calc(-1 * var(--under)); padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+    /* the sheet stands free there, with round corners */
+    @media (min-width: 900px) { :host([sheet]) .end { margin-inline: -26px; padding-inline: 26px; border-radius: 0 0 28px 28px; } }
     @container (min-width: 760px) { .end { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .end .note { text-align: left; } .two { grid-template-columns: 160px 240px; } }
     @container (max-width: 330px) { .feat ul { margin-left: 4px; } .fh { flex-wrap: wrap; } .fh .t { flex-basis: 60%; } }
   `];

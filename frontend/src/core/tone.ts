@@ -28,6 +28,11 @@ export function rgbOf(t: Tone): Rgb {
 export const hsOf = ([r, g, b]: Rgb): { h: number; s: number } => { const max = Math.max(r, g, b), d = max - Math.min(r, g, b), h = !d ? 0 : max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; return { h: Math.round((h * 60 + 360) % 360), s: max ? Math.round((d / max) * 100) : 0 }; };
 export const cssOf = (c: Rgb) => `rgb(${c.join(" ")})`;
 export const toneCss = (t: Tone) => cssOf(rgbOf(t));
+/** The colours of a scene as one sees them on a dark wall: what shines brighter is brighter. `dark`: writing on them is light */
+export function shades(colors: readonly (Tone & { l: number })[]): { css: string[]; dark: boolean } {
+  const wall: Rgb = [28, 26, 23], all = colors.map((c): Rgb => { const k = .3 + within(c.l, 1, 100) * .007, rgb = rgbOf(c); return [0, 1, 2].map((i) => Math.round(wall[i] + (rgb[i] - wall[i]) * k)) as Rgb; });
+  return { css: all.map(cssOf), dark: all.filter((c) => !isBright(c)).length * 2 > all.length };
+}
 /** Dark or light writing on this colour. */
 export const isBright = ([r, g, b]: Rgb) => 0.299 * r + 0.587 * g + 0.114 * b > 140;
 

@@ -28,12 +28,15 @@ import type { Ctx } from "./ctx";
 import { degrees, deviceSub, toldOf } from "./device";
 import { hears } from "../core/travel";
 import { dismiss, messageCard, messageStyle } from "./messages";
+import "../setup/ai";
+import { Offers, type Desk } from "./offer";
 import "./overview";
 import "./reports";
 import { dated, hourOf, liveIn } from "../core/clock";
 import { began, hm, isLit, lightOff, percent, switchRooms } from "./parts";
 import "./room";
 import "./rooms";
+import "./scenes";
 import "./tech";
 import { listOf, weekdayOf, type At } from "./visits";
 
@@ -52,7 +55,7 @@ colour(["--glow-a", "--glow-b", "--sky-a", "--sky-b"], "rgb(120 74 40)");
 const SKY: Record<string, [string, string]> = { early: ["#5d4a78", "#3d4a78"], waking: ["#b0705a", "#6a5a8c"], active: ["#a87c52", "#56749a"], day: ["#58789f", "#4b8791"], evening: ["#a8602f", "#7d4560"], winddown: ["#8a4a34", "#4a3870"], night: ["#33406f", "#262f58"] };
 
 export class TarsHome extends LitElement {
-  static properties = { home: { attribute: false }, states: { attribute: false }, visits: { attribute: false }, cameras: { attribute: false }, extras: { attribute: false }, path: {}, wide: { state: true }, _sheet: { state: true }, _away: { state: true }, _leave: { state: true }, _told: { state: true }, _now: { state: true } };
+  static properties = { home: { attribute: false }, states: { attribute: false }, visits: { attribute: false }, cameras: { attribute: false }, extras: { attribute: false }, desk: { attribute: false }, path: {}, wide: { state: true }, _sheet: { state: true }, _away: { state: true }, _leave: { state: true }, _told: { state: true }, _now: { state: true } };
   home!: Home;
   states: States = {};
   /** only for those who may invite */
@@ -76,13 +79,16 @@ export class TarsHome extends LitElement {
   /** opens the sidebar of Home Assistant, where it is hidden */
   menu?: () => void;
   wide = false;
-  private _sheet: { is: "device"; id: string; from?: string } | { is: "air"; room: string; from?: string } | { is: "mode" } | { is: "messages" } | { is: "wake" } | { is: "evening" } | { is: "visits"; at: At } | undefined;
+  private _sheet: { is: "device"; id: string; from?: string } | { is: "air"; room: string; from?: string } | { is: "mode" } | { is: "messages" } | { is: "wake" } | { is: "evening" } | { is: "scenes"; room: string } | { is: "visits"; at: At } | { is: "offer" } | undefined;
   /** the sheet is on its way out */
   private _away = false;
   /** "Away" was chosen while guests are there: first the question whether they have left */
   private _leave = false;
   private _told?: { text: string; back?: () => unknown; going?: boolean };
   private _now = new Date();
+  /** for administrators: fetches what a proposal of an AI is about */
+  desk?: () => Promise<Desk>;
+  private offers = new Offers(() => this.requestUpdate());
   private timer = 0;
   private minute = 0;
   private broad = matchMedia("(min-width: 900px)");
@@ -108,7 +114,7 @@ export class TarsHome extends LitElement {
   private known?: Engine;
   /** the title of a dialog belongs to the extra as well */
   private redrawn = () => { if (isExtra(this.path)) this.requestUpdate(); };
-  disconnectedCallback() { super.disconnectedCallback(); this.meets(undefined); clearTimeout(this.minute); clearTimeout(this.timer); this.removeEventListener("click", this.felt); this.removeEventListener("redraw", this.redraw); this.broad.removeEventListener("change", this.turned); }
+  disconnectedCallback() { super.disconnectedCallback(); this.offers.leave(); this.meets(undefined); clearTimeout(this.minute); clearTimeout(this.timer); this.removeEventListener("click", this.felt); this.removeEventListener("redraw", this.redraw); this.broad.removeEventListener("change", this.turned); }
   private meets(engine?: Engine) {
     if (this.known === engine) return;
     this.known?.removeEventListener("change", this.redraw); this.known?.removeEventListener("draw", this.redrawn);
@@ -146,6 +152,9 @@ export class TarsHome extends LitElement {
       for (const d of this.home.devices) if (d.kind === "cover") hears(d.entities.main, this.home.blinds[d.id], toldOf(this.states[d.entities.main]) ?? 0);
     }
     this.meets(this.extras);
+    this.offers.follow(this.home.offer === "proposal", this.desk);
+    // it was answered, here or by somebody else: nothing is left to read
+    if (this._sheet?.is === "offer" && !this.offers.now?.store.proposal) { if (this.offers.answered === "no") { this.tell(this.t("review.declined")); this.offers.drop(); } if (this.offers.answered !== "yes") this.shut(); }
     if (changed.has("path")) {
       const last = changed.get("path") as string | undefined, at = (p: string) => (TABS as readonly string[]).indexOf(p);
       this._away = false;
@@ -198,7 +207,7 @@ export class TarsHome extends LitElement {
     const said = this.extras?.data.status ?? [], urgent = said.find((x) => x.urgent), calm = said.filter((x) => x !== urgent).map((x) => x.text);
     const empty = states["zone.home"]?.state === "0", say = hot ? hot.title || hot.message : urgent ? urgent.text : mode === "away" ? t("home.away") : t(h < 5 || h >= 22 ? "home.night" : h < 11 ? "home.morning" : h < 17 ? "home.day" : "home.evening");
     const line = hot?.title ? hot.message : mode === "away" && !n ? t(home.guard ? "home.away.sub" : "home.away.bye") : [light, ...(empty ? [t("home.nobody")] : []), ...calm].join(" · ");
-    const day = dated(now, lang, { weekday: "long", day: "numeric", month: "long" }), modes = Object.keys(home.modes).length > 0, extra = (["guests", "party"] as const).filter((m) => home.modes[m]?.on);
+    const day = dated(now, lang, { weekday: "long", day: "numeric", month: "long" }), modes = Object.keys(home.modes).length > 0 || !!home.day?.turned || !!home.day?.may, extra = (["guests", "party"] as const).filter((m) => home.modes[m]?.on);
     const lamps = home.rooms.flatMap((r) => lampsOf(home, r.id));
     return html`<div class="lead2 cascade"><p class="eye num">${this.wide ? hm(now, lang) : day}</p><h1 class=${say.length > 42 ? "long" : ""} tabindex="-1">${this.swap(say)}</h1><p class="line">${this.swap(line)}</p>
       <div class="acts ${hot ? "many" : ""}">${hot ? html`<button class="btn pri" @click=${() => (hot.report ? this.go(`camera/${hot.report}`) : (this._sheet = { is: "messages" }))}>${t("home.look")}</button>` : nothing}
@@ -233,7 +242,13 @@ export class TarsHome extends LitElement {
       ${main.length ? html`<div class="stack" role="radiogroup">${(["normal", ...main] as const).map((m) => html`<button class="r pick" role="radio" aria-checked=${now === m} @click=${() => void choose(m)}><span class="disc">${icon(MODE[m])}</span><span class="t"><b>${t(`mode.${m}`)}</b><small>${t(`mode.${m}.sub`)}</small></span></button>`)}</div>` : nothing}
       ${this._leave ? html`<section class="card leave" role="alert"><p><b>${t("leave.title")}</b><small>${t("leave.sub")}</small></p><div class="acts"><button class="btn" @click=${() => (this._leave = false)}>${t("leave.no")}</button><button class="btn pri" @click=${() => void choose("away", true)}>${t("leave.yes")}</button></div></section>` : nothing}
       ${also.length ? html`${main.length ? html`<h3 class="lab gap">${t("mode.also")}</h3>` : nothing}${also.map((m) => html`<button class="r" role="switch" aria-checked=${home.modes[m]!.on} ?disabled=${m === "guests" && gone} @click=${() => void set(m, !home.modes[m]!.on)}><span class="disc ${home.modes[m]!.on ? "on" : ""}">${icon(MODE[m])}</span><span class="t"><b>${t(`mode.${m}`)}</b><small>${t(m === "guests" && gone ? "mode.guests.away" : `mode.${m}.sub`)}</small></span><i class="sw"></i></button>`)}` : nothing}
-      ${ctx.visits ? this.inviting(ctx, ctx.visits) : nothing}</div></tars-sheet>`;
+      ${this.turning(ctx)}${ctx.visits ? this.inviting(ctx, ctx.visits) : nothing}</div></tars-sheet>`;
+  }
+  /** The night, or the day, begins before its time. Only today, and with the same tap it goes on as planned. */
+  private turning({ t, home, ask, told }: Ctx) {
+    const { turned, may } = home.day ?? {}, to = turned ?? may;
+    if (!to) return nothing;
+    return html`<h3 class="lab gap">${t("turn.today")}</h3><button class="r" role="switch" aria-checked=${!!turned} @click=${() => { haptic(this, "selection"); void ask({ type: "tars/home/day", to: turned ? "plan" : to }).catch(() => told(t("home.failed"))); }}><span class="disc ${turned ? "on" : ""}">${icon(to === "night" ? "night" : "active")}</span><span class="t"><b>${t(turned ? `turn.${to}.on` : `turn.${to}`)}</b><small>${t(turned ? `turn.${to}.back` : `turn.${to}.sub`)}</small></span><i class="sw"></i></button>`;
   }
   private inviting(ctx: Ctx, v: Visits) {
     const { t, lang } = ctx, names = v.visits.flatMap((x) => x.people.map((p) => p.name));
@@ -244,6 +259,7 @@ export class TarsHome extends LitElement {
     return html`<tars-sheet .heading=${t("msg.title")} .label=${t("nav.close")} @leaving=${this.leaving} @close=${this.shut}><div class="stack">${all.length ? repeat(all, (x) => x.item.id, ({ item: m, going }) => messageCard(ctx, m, going, () => void dismiss(ctx, [m.id]))) : html`<p class="note">${t("msg.none")}</p>`}
       ${home.messages.length > 1 ? html`<button class="btn" @click=${() => void dismiss(ctx, home.messages.map((m) => m.id))}>${t("msg.all")}</button>` : nothing}</div></tars-sheet>`;
   }
+  private accepted = () => { this.tell(this.t("review.done"), this.offers.undoable()); };
   private leaving = () => { this._away = true; };
   private shut = () => { this._sheet = undefined; this._away = this._leave = false; };
   /** A camera has no switches: whoever taps it looks. */
@@ -266,8 +282,10 @@ export class TarsHome extends LitElement {
     if (!s) return nothing;
     if (s.is === "mode") return this.modes(ctx);
     if (s.is === "messages") return this.messages(ctx);
+    if (s.is === "offer") return ctx.desk ? html`<tars-sheet .heading=${ctx.t("review.title")} .label=${ctx.t("nav.close")} @leaving=${this.leaving} @close=${this.shut}><tars-ai sheet .store=${ctx.desk.store} .ai=${ctx.desk.ai} @next=${() => { this.accepted(); this.shut(); }}></tars-ai></tars-sheet>` : nothing;
     if (s.is === "wake") return ctx.home.wake ? html`<tars-sheet .heading=${ctx.t("wake.title")} .sub=${ctx.home.rooms.find((r) => r.id === ctx.home.wake!.room)?.name ?? ""} .label=${ctx.t("nav.close")} @leaving=${this.leaving} @close=${this.shut}><tars-wake .ctx=${ctx}></tars-wake></tars-sheet>` : nothing;
     if (s.is === "evening") return ctx.home.evening?.length ? html`<tars-sheet .heading=${ctx.t("eve.title")} .label=${ctx.t("nav.close")} @leaving=${this.leaving} @close=${this.shut}><tars-evening .ctx=${ctx}></tars-evening></tars-sheet>` : nothing;
+    if (s.is === "scenes") return html`<tars-scenes .ctx=${ctx} .room=${s.room} @leaving=${this.leaving} @close=${this.shut}></tars-scenes>`;
     if (s.is === "visits") return ctx.visits ? html`<tars-visits .ctx=${ctx} .at=${s.at} @leaving=${this.leaving} @close=${this.shut}></tars-visits>` : nothing;
     // from the air of a room to outside or to a sensor, and back again
     if (s.is === "air") { const [heading, sub] = airHead(ctx, s.room); return html`<tars-sheet .heading=${heading} .sub=${sub} .label=${ctx.t("nav.close")} .back=${s.from === undefined ? "" : ctx.t("nav.back")} @back=${() => (this._sheet = { is: "air", room: s.from! })} @leaving=${this.leaving} @close=${this.shut}><tars-air .ctx=${ctx} .room=${s.room}></tars-air></tars-sheet>`; }
@@ -279,7 +297,7 @@ export class TarsHome extends LitElement {
     // the line of a running moment begins when the page first hears of it, not when the room is opened
     for (const m of this.home.moments) if (m.until) began(m);
     const home = this.home, states = this.hand.over(this.states), t = this.t, page = this.page, room = page.startsWith("room/") ? home.rooms.find((r) => r.id === page.slice(5)) : undefined, dialog = (isCamera(this.path) && !!this.cameras) || (isExtra(this.path) && !!this.extras?.one(extraOf(this.path).id)?.dialog);
-    const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => this.show(id), today: (is) => (this._sheet = { is }), air: (r) => (this._sheet = { is: "air", room: r, ...(this._sheet?.is === "air" ? { from: this._sheet.room } : {}) }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings, visits: this.visits, host: this.visits ? (at) => (this._sheet = { is: "visits", at }) : undefined, cameras: this.cameras, listen: this.listen, extras: this.extras, user: this.user, look: (camera) => this.look(camera) };
+    const ctx: Ctx = { home, states, hand: this.hand, t, lang: home.language, now: this._now, go: (p, from) => this.go(p, from), show: (id) => this.show(id), today: (is) => (this._sheet = { is }), desk: this.offers.now, offer: () => (this._sheet = { is: "offer" }), said: this.accepted, scenes: (r) => (this._sheet = { is: "scenes", room: r }), air: (r) => (this._sheet = { is: "air", room: r, ...(this._sheet?.is === "air" ? { from: this._sheet.room } : {}) }), told: (text, back) => this.tell(text, back), ask: this.ask, settings: this.settings, visits: this.visits, host: this.visits ? (at) => (this._sheet = { is: "visits", at }) : undefined, cameras: this.cameras, listen: this.listen, extras: this.extras, user: this.user, look: (camera) => this.look(camera) };
     const lamps = (room ? lampsOf(home, room.id) : home.devices.filter((d) => d.light)).map((d) => lampNow(d, states)).filter((l) => l.on), lit = [...new Set(lamps.flatMap((l) => l.colors))], look = room ? undefined : lookOf(home, states, this._now), sky = look ? OUTSIDE[look.sky] : SKY[home.day?.phase ?? "day"], light = lit.length ? [lit[0], lit[Math.floor(lit.length / 2)] ?? lit[0]] : sky;
     const tabs = TABS.filter((x) => x !== "climate" || home.devices.some((d) => d.kind === "climate" || d.entities.temperature || d.entities.humidity)), told = this._told;
     // the brighter the light in the room, the brighter behind the words
@@ -296,6 +314,7 @@ export class TarsHome extends LitElement {
       <div class="told" role="status">${told ? html`<p class="${told.back ? "" : "plain"} ${told.going ? "going" : ""}"><span>${told.text}</span>${told.back ? html`<button class="btn small" @click=${() => { void told.back!(); this.hush(); }}>${t("nav.undo")}</button>` : nothing}</p>` : nothing}</div>`;
   }
   static styles = [style, messageStyle, motion, css`
+    tars-ai { --bg: var(--sheet); }
     :host { position: absolute; inset: 0; display: block; background: var(--bg); --side: 16px; }
     .page { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; transition: --glow-a 1.4s, --glow-b 1.4s, --sky-a 1.4s, --sky-b 1.4s; } .swap { display: inline-block; animation: focus .5s var(--out); }
     .left { position: relative; padding: calc(10px + env(safe-area-inset-top)) var(--side) 6px; display: grid; gap: 14px; isolation: isolate; }

@@ -28,6 +28,7 @@ from custom_components import tars as integration
 from custom_components.tars import ai, websocket
 from custom_components.tars import proposal as proposals
 from custom_components.tars.runtime import Tars
+from custom_components.tars.scenes import unique_id
 
 PRIVATE = re.compile(r"(?i)\brobin|\bsam\b|mobile_app|gartenhaus|person\.|hue_?paired|notify\.|secret")
 NARROW = {"all_llm_apis": False, "llm_hass_api": ["tars"], "require_admin": True, "read_only": False}
@@ -228,12 +229,49 @@ async def test_read(hass: HomeAssistant, house: House, opened: Tars, admin: str)
 
 
 async def test_cameras_are_not_listed(hass: HomeAssistant, house: House, opened: Tars, admin: str) -> None:
-    er.async_get(hass).async_get_or_create("camera", "demo", "porch", suggested_object_id="peephole")
-    hass.states.async_set("camera.peephole", "idle", {"friendly_name": "Peephole"})
+    peephole(hass)
     result = await call(hass, admin, "tars_read")
     assert "Peephole" not in json.dumps(result.data)
     assert not [device for device in result.data["devices"] if device["kind"] == "camera"]
-    assert result.data["features"]["camera"]["options"] == {}
+    assert result.data["features"]["camera"]["options"] == {} and "people" not in result.data
+    assert "messages" not in result.data and "messages" not in result.data["now"]
+
+
+def peephole(hass: HomeAssistant) -> None:
+    er.async_get(hass).async_get_or_create("camera", "demo", "porch", suggested_object_id="peephole")
+    hass.states.async_set("camera.peephole", "idle", {"friendly_name": "Peephole"})
+
+
+async def test_people_and_cameras_only_once_somebody_has_allowed_it(
+    hass: HomeAssistant, house: House, panel: Panel, opened: Tars, admin: str
+) -> None:
+    peephole(hass)
+    wish = {"messages": {"Robin": ["danger", "normal"]}, "features": {"guests": {"shared": ["Hallway"]}}}
+    result = await call(hass, admin, "tars_propose", proposal=change(house, **wish))
+    assert result.error and all("has to allow this first" in each for each in result.data["problems"])
+    # an AI can't allow it itself
+    for field in ("whole", "ai_whole", "allow"):
+        assert (await call(hass, admin, "tars_propose", proposal=change(house, **{field: True}))).error
+
+    await panel.ask("tars/subscribe")
+    assert await panel.ask("tars/ai/allow", whole=True) == {"entrance": "open", "ours": True, "whole": True}
+    assert panel.events[-1]["ai"]["whole"] is True
+    told = (await call(hass, admin, "tars_read")).data
+    assert told["people"] == ["Robin", "Sam"] and told["now"]["messages"]["Robin"] == ["danger"]
+    assert [device["name"] for device in told["devices"] if device["kind"] == "camera"] == ["Peephole"]
+    # the name of the Wi-Fi, who is at home and where the phones are stay untold all the same
+    assert not re.search(r"Gartenhaus|person\.|notify|mobile_app|secret|Secret home", json.dumps(told))
+    assert not (await call(hass, admin, "tars_propose", proposal=change(house, **wish))).error
+    shown = opened.ai.proposal_view()
+    assert shown["settings"]["messages"]["people"] == {"person.robin": ["danger", "normal"], "person.sam": ["normal"]}
+
+    # taken back while it waits: what it says about people can't be accepted any more
+    accept = yes(shown, opened.store.revision)
+    await panel.ask("tars/ai/allow", whole=False)
+    assert opened.ai.proposal_view()["settings"] is None
+    assert await panel.ask("tars/proposal/accept", **accept) != {"revision": opened.store.revision}
+    assert opened.store.settings["messages"]["people"]["person.robin"] == ["danger"]
+    assert "people" not in (await call(hass, admin, "tars_read")).data
 
 
 async def test_no_private_word_in_anything(hass: HomeAssistant, house: House, opened: Tars, admin: str) -> None:
@@ -339,6 +377,97 @@ async def test_paste_look_and_accept(house: House, panel: Panel, flat: Tars) -> 
     assert back["settings"]["house"]["modes"]["party"] is True and back["proposal"] is None
 
 
+def saved(tars: Tars, house: House) -> None:
+    """Two scenes somebody has saved in TARS, in the order they want."""
+    look = {house.ids["ceiling"]: [True, 40, 2400, None, None]}
+    tars.scenes._data = {
+        "scenes": {each: {"room": "living_room", "name": each.capitalize(), "looks": look} for each in ("cosy", "late")},
+        "order": {"living_room": {"top": ["own/cosy", "own/late"], "more": []}},
+    }
+    for scene in tars.scenes.saved:
+        entry = er.async_get(tars.hass).async_get_or_create("scene", "tars", unique_id(scene), suggested_object_id=f"tars_{scene}")
+        tars.hass.states.async_set(entry.entity_id, "unknown", {"friendly_name": scene})
+
+
+async def test_scenes_come_with_the_yes_and_go_back_with_it(house: House, panel: Panel, flat: Tars) -> None:
+    saved(flat, house)
+    before = flat.scenes.copy()
+    room = {"top": ["Read", "Late"], "saved": {"Read": {"light": {house.ids["shelf"]: {"brightness": 80}}}, "Cosy": None}}
+    await paste(panel, scenes={"Living room": room}, picture={"name": "sea"})
+    shown = (await panel.ask("tars/get"))["proposal"]
+    assert shown["parts"] == ["page"] and "scenes" not in shown["settings"]
+    assert shown["scenes"] == [{
+        "room": "living_room", "name": "Living room", "new": ["Read"], "gone": ["Cosy"], "light": [], "names": [],
+        "top": ["Read", "Late"], "more": [],
+    }]  # fmt: skip
+    assert flat.scenes.copy() == before
+
+    revision = flat.store.revision
+    assert (await panel.ask("tars/proposal/accept", **yes(shown, revision)))["revision"] == revision + 1
+    assert [scene["name"] for scene in flat.scenes.saved.values()] == ["Late", "Read"]
+    new = next(key for key, scene in flat.scenes.saved.items() if scene["name"] == "Read")
+    assert flat.scenes.copy()["order"]["living_room"] == {"top": [f"own/{new}", "own/late"], "more": []}
+    assert flat.store.settings["look"]["picture"] == "sea"
+
+    await panel.ask("tars/undo", revision=revision + 1)
+    assert flat.scenes.copy() == before and flat.store.settings["look"]["picture"] != "sea"
+
+
+async def test_the_page_takes_back_the_scenes_of_a_proposal(house: House, panel: Panel, flat: Tars) -> None:
+    """It saves the settings of before by itself, whatever else has been changed in between."""
+    saved(flat, house)
+    before = flat.scenes.copy()
+    await paste(panel, scenes={"Living room": {"saved": {"Cosy": None}}})
+    shown = flat.ai.proposal_view()
+    assert await panel.ask("tars/proposal/back", proposal=shown["id"]) == {"scenes": False}
+    await panel.ask("tars/proposal/accept", **yes(shown, flat.store.revision))
+    await panel.ask("tars/save", settings=flat.store.settings | {"language": "de"}, revision=flat.store.revision)
+    assert await panel.ask("tars/proposal/back", proposal="another") == {"scenes": False}
+    assert flat.scenes.copy() != before
+    assert await panel.ask("tars/proposal/back", proposal=shown["id"]) == {"scenes": True}
+    assert flat.scenes.copy() == before
+    assert await panel.ask("tars/proposal/back", proposal=shown["id"]) == {"scenes": False}
+
+
+async def test_undo_leaves_what_somebody_did_to_the_scenes_since(house: House, panel: Panel, flat: Tars) -> None:
+    saved(flat, house)
+    await paste(panel, scenes={"Living room": {"saved": {"Cosy": None}}})
+    revision = flat.store.revision
+    await panel.ask("tars/proposal/accept", **yes(flat.ai.proposal_view(), revision))
+    flat.scenes._data["scenes"]["late"]["name"] = "Later"
+    now = flat.scenes.copy()
+    await panel.ask("tars/undo", revision=revision + 1)
+    assert flat.scenes.copy() == now and flat.store.revision == revision + 2
+
+
+async def test_no_yes_to_scenes_that_are_others_by_now(house: House, panel: Panel, flat: Tars) -> None:
+    saved(flat, house)
+    await paste(panel, scenes={"Living room": {"saved": {"Cosy": {"name": "Calm"}}}})
+    accept = yes(flat.ai.proposal_view(), flat.store.revision)
+    # somebody has deleted it in the meantime
+    del flat.scenes._data["scenes"]["cosy"]
+    before = (flat.scenes.copy(), flat.store.revision)
+    assert isinstance(await panel.ask("tars/proposal/accept", **accept), str)
+    assert (flat.scenes.copy(), flat.store.revision) == before
+
+
+async def test_scenes_stay_if_the_settings_cannot_be_saved(
+    house: House, panel: Panel, flat: Tars, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    saved(flat, house)
+    before = flat.scenes.copy()
+    await paste(panel, scenes={"Living room": {"saved": {"Cosy": None}}})
+    shown = flat.ai.proposal_view()
+
+    async def full(*_args: Any) -> int:
+        raise OSError("no space left")
+
+    monkeypatch.setattr(flat.store, "async_save", full)
+    with pytest.raises(OSError, match="no space"):
+        await flat.ai.async_accept(shown["id"], flat.store.revision, shown["parts"], shown["seal"])
+    assert flat.scenes.copy() == before and flat.ai.waiting
+
+
 async def test_accept_only_a_part(house: House, panel: Panel, flat: Tars) -> None:
     await paste(panel, rooms=[{"name": "Office", "devices": [house.ids["desk"]]}], quiet={"from": "21:00"})
     shown = (await panel.ask("tars/get"))["proposal"]
@@ -350,7 +479,7 @@ async def test_accept_only_a_part(house: House, panel: Panel, flat: Tars) -> Non
     assert flat.ai.home(flat.store.settings)["last_proposal"]["parts"] == ["day"]
 
 
-@pytest.mark.parametrize("parts", [[], ["others"], "day", ["day", "day", "day", "day"]])
+@pytest.mark.parametrize("parts", [[], ["others"], "day", ["day", "day"]])
 async def test_parts_are_those_of_the_page(panel: Panel, flat: Tars, parts: Any) -> None:
     await paste(panel, modes={"party": False})
     accept = yes(flat.ai.proposal_view(), flat.store.revision) | {"parts": parts}
@@ -557,19 +686,19 @@ async def test_opening_adds_a_narrow_entrance(
 
     monkeypatch.setattr(mcp_server, "async_setup_entry", watched)
     await panel.ask("tars/subscribe")
-    assert (await panel.ask("tars/get"))["ai"] == {"entrance": "closed", "ours": False}
-    assert await panel.ask("tars/ai/open") == {"entrance": "open", "ours": True}
+    assert (await panel.ask("tars/get"))["ai"] == {"entrance": "closed", "ours": False, "whole": False}
+    assert await panel.ask("tars/ai/open") == {"entrance": "open", "ours": True, "whole": False}
     # narrow before it was set up: there was no moment in which it served more
     assert at_setup == [NARROW]
     [entry] = mcp_entries(hass)
     assert (dict(entry.data), entry.title) == (NARROW, "TARS")
-    assert panel.events[-1]["ai"] == {"entrance": "open", "ours": True}
-    assert await panel.ask("tars/ai/open") == {"entrance": "open", "ours": True}
+    assert panel.events[-1]["ai"] == {"entrance": "open", "ours": True, "whole": False}
+    assert await panel.ask("tars/ai/open") == {"entrance": "open", "ours": True, "whole": False}
     assert len(mcp_entries(hass)) == 1
 
-    assert await panel.ask("tars/ai/close") == {"entrance": "closed", "ours": False}
+    assert await panel.ask("tars/ai/close") == {"entrance": "closed", "ours": False, "whole": False}
     assert mcp_entries(hass) == []
-    assert await panel.ask("tars/ai/close") == {"entrance": "closed", "ours": False}
+    assert await panel.ask("tars/ai/close") == {"entrance": "closed", "ours": False, "whole": False}
 
 
 def test_the_home_is_short_enough_to_be_pasted() -> None:
@@ -612,7 +741,7 @@ async def test_an_entrance_that_was_there_stays_as_it_is(
     entry = await by_hand(hass)
     before = (dict(entry.data), entry.title)
     assert entry.data["all_llm_apis"] is True
-    assert await panel.ask("tars/ai/open") == {"entrance": "open", "ours": False}
+    assert await panel.ask("tars/ai/open") == {"entrance": "open", "ours": False, "whole": False}
     assert (await instance(hass, admin)).tools
     assert await panel.ask("tars/ai/close") == "not_possible"
     await integration.async_remove_entry(hass, SimpleNamespace())
@@ -649,7 +778,7 @@ async def test_one_that_somebody_changed_is_theirs(
 async def test_an_entrance_that_does_not_run_can_not_be_opened(hass: HomeAssistant, panel: Panel, flat: Tars) -> None:
     entry = await by_hand(hass)
     await switched_off(hass, entry)
-    assert (await panel.ask("tars/get"))["ai"] == {"entrance": "unavailable", "ours": False}
+    assert (await panel.ask("tars/get"))["ai"] == {"entrance": "unavailable", "ours": False, "whole": False}
     assert await panel.ask("tars/ai/open") == "not_possible"
     assert entry.disabled_by and entry.data["all_llm_apis"] is True
 
@@ -662,7 +791,7 @@ async def test_taken_back_with_tars(hass: HomeAssistant, house: House, opened: T
 
 async def test_still_ours_after_a_restart(hass: HomeAssistant, house: House, opened: Tars) -> None:
     again = await house.restart()
-    assert again.ai.view() == {"entrance": "open", "ours": True}
+    assert again.ai.view() == {"entrance": "open", "ours": True, "whole": False}
 
 
 async def test_no_entrance_in_this_home_assistant(
@@ -670,7 +799,7 @@ async def test_no_entrance_in_this_home_assistant(
 ) -> None:
     monkeypatch.setattr(ai, "find_spec", lambda name: None)
     await flat.ai.async_load()
-    assert (await panel.ask("tars/get"))["ai"] == {"entrance": "unavailable", "ours": False}
+    assert (await panel.ask("tars/get"))["ai"] == {"entrance": "unavailable", "ours": False, "whole": False}
     assert await panel.ask("tars/ai/open") == "not_possible"
     assert mcp_entries(hass) == []
 
@@ -681,4 +810,4 @@ async def test_an_entrance_that_can_not_be_narrowed_is_taken_away(
     monkeypatch.setattr(flat.ai, "_narrow", lambda change, entry: None)
     assert await panel.ask("tars/ai/open") == "not_possible"
     assert mcp_entries(hass) == []
-    assert flat.ai.view() == {"entrance": "closed", "ours": False}
+    assert flat.ai.view() == {"entrance": "closed", "ours": False, "whole": False}

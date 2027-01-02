@@ -25,7 +25,7 @@ interface Moment {
   off?: Step[];                                               // only for "room". Missing: the way back, by itself
   looks: { all: Record<string, Goal> } & Partial<Record<Phase, Record<string, Goal>>>;
 }
-interface Step { id: string; track: string; at: number; len: number; to: "look" | "off" | Goal }
+interface Step { id: string; track: string; at: number; len: number; to: "look" | "off" | Goal; stay?: true }
 type Goal = { off: true } | { day: number; kelvin?: number; rgb?: Rgb } | { bri: number; kelvin?: number; rgb?: Rgb };
 ```
 
@@ -35,6 +35,9 @@ type Goal = { off: true } | { day: number; kelvin?: number; rgb?: Rgb } | { bri:
   So one moment fits the whole day, and "at night only the lamps below" is one exception.
 - **Steps** of a track follow each other. A step takes its lamps from wherever they are to its goal. If the next one begins earlier, it goes on
   from there.
+- **Only for who stays** (`stay`, only on the way on of a `room` moment): by then TARS looks whether somebody is still there, with 10 seconds to spare. If not, the step is left out,
+  and begins anew when somebody is back before the light has gone off. Without a sensor somebody always counts as there. The editor offers it from 10 seconds on, before that it means nothing.
+  Such a step is never part of a message to the Hue Bridge.
 - **The way back:** the group that came last goes first. All starts within one second, each fade 1.5 seconds.
 - Lamps that are gone, hidden or without a room are left out. In a `room` moment also those that are in another room by now.
 
@@ -55,6 +58,8 @@ for every moment. It also decides what "below" and "above" is in a proposal. Nob
   - Light on motion: the reason stays `motion`, with the lamps it would have switched. A hold counts.
   - An automation: the reason is `choreo`, a hold counts, nothing is held.
 - **Lamps with `day`** go on with the light of the day afterwards, with their share of it. A colour of their own stays.
+- **With the time of day.** When a new one begins while the moment of a room stands, its lamps go to the look of the new one within 60 seconds. Not one that somebody has started with a tap,
+  and not in a room that is held.
 - **Whoever touches a lamp has it.** A lamp that somebody else changes leaves the moment, the others go on. The same if another part of TARS switches it.
 - **Whoever switches off all that has come on so far wants it dark.** Then nothing comes on minutes later, whether it was a switch on the wall, a group
   or another app.

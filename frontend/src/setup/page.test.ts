@@ -16,7 +16,7 @@ const button = (x: any, label: string): (() => void) | undefined => {
 };
 const open = (change: (s: Settings) => void = () => {}) => {
   const s = suggest(inv, "en"); Object.assign(s.options.guests, { rooms: ["study"], shared: ["landing"], open: { study: ["landing", "living_room"] } }); change(s);
-  const el: any = new (TarsPage as any)(); el.store = new Store(inv, s, { page: "rooms", done: true }); el.page = "rooms"; el.inSettings = true; el.later = () => {}; el._room = "landing";
+  const el: any = new (TarsPage as any)(); el.store = new Store(inv, s, { page: "rooms", done: true }); el.page = "rooms"; el.inSettings = true; el.later = () => {}; el.act = {}; el._room = "landing";
   return { el, store: el.store as Store };
 };
 const names = (s: Settings) => JSON.stringify([s.rooms, s.devices, { ...s.options, choreo: 0 }]).includes('"landing"');
@@ -45,8 +45,40 @@ describe("the setup takes a room away", () => {
   });
 });
 
+describe("what is right without touching it", () => {
+  const pages = { "ask:motion": (el: any) => el.ask("motion"), "ask:evening": (el: any) => el.ask("evening"), "ask:wake": (el: any) => el.ask("wake"), house: (el: any) => el.house() };
+  const all = (change?: (s: Settings) => void) => open((s) => { for (const f of ["motion", "evening", "wake"] as const) s.features[f] = true; change?.(s); });
+  it.each([["ask:evening", "ask.evening.light"], ["ask:wake", "wake.stays"], ["house", "house.dusk"]] as const)("is behind one line on %s, and opens with a tap", (page, key) => {
+    const { el } = all(); el.page = page;
+    expect([text(pages[page](el)).includes(t("more.title")), text(pages[page](el)).includes(t(key))]).toEqual([true, false]);
+    button(pages[page](el), t("more.title"))!();
+    expect([text(pages[page](el)).includes(t("more.less")), text(pages[page](el)).includes(t(key))]).toEqual([true, true]);
+  });
+  it("says from outside that somebody has changed something in there", () => {
+    const { el, store } = all(), says = () => text(el.ask("wake")).includes(t("more.changed"));
+    expect(says()).toBe(false);
+    store.change((s) => (s.options.wake.stays = 45));
+    expect(says()).toBe(true);
+  });
+  it("is asked about one room only behind its name", () => {
+    const { el, store } = all(); el._room = "kitchen";
+    expect(text(el.ask("motion"))).not.toContain(t("apart.hand"));
+    expect(text(el.apartSheet())).toContain(t("apart.hand.back"));
+    expect(text(el.apartSheet())).not.toContain(t("apart.lux"));
+    button(el.apartSheet(), t("apart.hand.back"))!();
+    expect(store.s.options.motion.each).toEqual({ kitchen: { back: { minutes: 20 } } });
+    expect(text(el.ask("motion"))).toContain(t("apart.sum.back"));
+    button(el.apartSheet(), t("apart.reset"))!();
+    expect(store.s.options.motion.each).toEqual({});
+  });
+  it("is not there at all while TARS is being set up", () => {
+    const { el } = all(); el.inSettings = false;
+    for (const f of ["motion", "evening", "wake"]) expect(text(el.ask(f))).not.toContain(t("more.title"));
+  });
+});
+
 describe("when a lamp has power again", () => {
-  const house = (lang: "en" | "de", change?: (s: Settings) => void) => { const x = open((s) => { s.language = lang; change?.(s); }); x.el.page = "house"; return x; };
+  const house = (lang: "en" | "de", change?: (s: Settings) => void) => { const x = open((s) => { s.language = lang; change?.(s); }); x.el.page = "house"; x.el._finer = new Set(["house"]); return x; };
   const blind = (s: Settings) => { for (const d of inv.devices) if (d.kind === "motion" || d.kind === "presence") s.devices[d.id] = { ...s.devices[d.id], hidden: true }; };
   it.each(["en", "de"] as const)("is asked below what you switch by hand, saved, and says what it means (%s)", (lang) => {
     const { el, store } = house(lang), w = say(lang), shown = () => text(el.house());

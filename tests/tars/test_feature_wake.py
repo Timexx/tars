@@ -735,3 +735,82 @@ async def test_nothing_is_left_behind(hass, flat: House, clock) -> None:
     flat.calls.clear()
     await clock.to(at(8))
     assert flat.calls == []
+
+
+# ---------------------------------------------------------------- one after the other, and never brighter than somebody likes
+
+
+def levels(flat: House, name: str) -> list[int]:
+    return [values["brightness_pct"] for values in asked(flat, name) if "brightness_pct" in values]
+
+
+async def test_one_lamp_after_the_other_each_with_its_limit(flat: House, clock) -> None:
+    """The floor first, the ceiling after five minutes up to half, and the lamp beside the bed last and only a little."""
+    each = {flat.ids["ceiling"]: {"after": 5, "most": 50}, flat.ids["reading"]: {"after": 10, "most": 12}}
+    flat.lamp("floor", "bedroom")
+    flat.settings["house"]["curve"]["waking"]["level"] = 60
+    lamps = [flat.ids[name] for name in ("floor", "ceiling", "reading")]
+    await flat.begin("wake", wake={"lamps": lamps, "each": each, "stays": 45})
+    alarm = coming(flat)[0]
+    await clock.to(alarm - timedelta(minutes=20) + timedelta(seconds=1))
+    assert flat.lit() == {"floor"}
+    await clock.to(alarm - timedelta(minutes=15) - timedelta(seconds=1))
+    assert flat.lit() == {"floor"}
+    await clock.to(alarm - timedelta(minutes=15) + timedelta(seconds=1))
+    assert flat.lit() == {"floor", "ceiling"} and flat.level("ceiling") == 1
+    await clock.to(alarm - timedelta(minutes=10) + timedelta(seconds=1))
+    assert flat.lit() == {"floor", "ceiling", "reading"}
+    await clock.to(alarm + timedelta(seconds=1))
+    assert [flat.level(name) for name in ("floor", "ceiling", "reading")] == [60, 50, 12]
+    for name in ("floor", "ceiling", "reading"):
+        assert levels(flat, name) == sorted(levels(flat, name)), name
+    await clock.to(alarm + timedelta(minutes=44, seconds=58))
+    assert flat.lit() == {"floor", "ceiling", "reading"}
+    await clock.to(alarm + timedelta(minutes=45, seconds=1))
+    assert flat.lit() == set()
+
+
+async def test_a_restart_before_a_later_lamp_has_begun(flat: House, clock) -> None:
+    each = {flat.ids["reading"]: {"after": 10}}
+    await flat.begin("wake", wake={"lamps": [flat.ids["ceiling"], flat.ids["reading"]], "each": each})
+    alarm = coming(flat)[0]
+    await clock.to(alarm - timedelta(minutes=14))
+    await flat.restart()
+    await clock.to(alarm - timedelta(minutes=11))
+    assert flat.lit() == {"ceiling"}
+    await clock.to(alarm - timedelta(minutes=9))
+    assert flat.lit() == {"ceiling", "reading"}
+
+
+async def test_who_switches_a_later_lamp_on_is_up(flat: House, clock) -> None:
+    each = {flat.ids["reading"]: {"after": 10}}
+    await flat.begin("wake", wake={"lamps": [flat.ids["ceiling"], flat.ids["reading"]], "each": each})
+    alarm = coming(flat)[0]
+    await clock.to(alarm - timedelta(minutes=14))
+    await flat.set("reading", "on", by=Context(user_id="somebody"), brightness=255)
+    level = flat.level("ceiling")
+    await clock.to(alarm)
+    assert flat.level("ceiling") == level and flat.level("reading") == 100
+
+
+@pytest.mark.parametrize(
+    ("people", "chosen", "wakes"),
+    [
+        ((), True, True),  # nobody is known, so nobody knows
+        (("not_home", "not_home"), True, False),
+        (("not_home", "Office"), True, False),
+        (("not_home", "home"), True, True),
+        (("not_home", "unknown"), True, True),
+        (("unavailable",), True, True),
+        (("not_home",), False, True),
+    ],
+)
+async def test_only_while_somebody_is_at_home(flat: House, clock, people, chosen: bool, wakes: bool) -> None:
+    for index, state in enumerate(people):
+        flat.hass.states.async_set(f"person.someone_{index}", state)
+    await flat.begin("wake", wake={"lamps": [flat.ids["ceiling"]], **({"home": True} if chosen else {})})
+    alarm = coming(flat)[0]
+    await clock.to(alarm)
+    assert flat.on("ceiling") is wakes
+    # the morning after is another one
+    assert coming(flat)[0] > alarm or wakes

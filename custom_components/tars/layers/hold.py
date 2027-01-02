@@ -13,11 +13,10 @@ from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN, MORNING
-from ..settings import Settings
 from ..store import Memory, SettingsStore
 from . import Layer
+from .day import DayLayer, EffectiveDay, tars_date, wall_time
 from .whiles import Kept, Whiles
-from .day import DayLayer, EffectiveDay, effective_day, tars_date, wall_time
 
 
 class _Hold(NamedTuple):
@@ -41,19 +40,19 @@ def _turn(day: EffectiveDay, until: str) -> float:
     return wall_time(day.date, day.plan[phase])
 
 
-def _first_day(settings: Settings, holiday: bool, until: str, now: datetime) -> date:
+def _first_day(layer: DayLayer, until: str, now: datetime) -> date:
     """The first TARS day whose night or morning is still to come."""
     today = tars_date(now)
     for offset in (-1, 0):
-        day = effective_day(settings, holiday, today + timedelta(days=offset))
+        day = layer.plan_of(today + timedelta(days=offset))
         if _turn(day, until) > now.timestamp():
             return day.date
     return today + timedelta(days=1)
 
 
-def _turn_of(settings: Settings, holiday: bool, until: str, day: date) -> datetime:
+def _turn_of(layer: DayLayer, until: str, day: date) -> datetime:
     """The night or morning of this TARS day."""
-    return dt_util.utc_from_timestamp(_turn(effective_day(settings, holiday, day), until))
+    return dt_util.utc_from_timestamp(_turn(layer.plan_of(day), until))
 
 
 def next_clock(at: time, now: datetime) -> datetime:
@@ -88,18 +87,11 @@ class HoldLayer(Layer):
         self.whiles = Whiles(hass, memory, self)
 
     async def async_start(self) -> None:
-        self._holds = {
-            room: _Hold(
-                saved["until"],
-                dt_util.parse_datetime(saved["end"], raise_on_error=True),
-                date.fromisoformat(saved["day"]) if saved.get("day") else None,
-                dt_util.parse_datetime(saved["asked"]) if saved.get("asked") else None,
-            )
-            for room, saved in (self.memory.get("hold") or {}).items()
-        }
+        self._holds = {room: _loaded(saved) for room, saved in (self.memory.get("hold") or {}).items()}
         self._unsubscribe = [
             self.store.async_listen(self._async_review),
             self.day.mode.async_listen(self._async_review),
+            self.day.turns.async_listen(self._async_review),
             self.hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, self._async_config_changed),
         ]
         self.whiles.start()
@@ -171,7 +163,7 @@ class HoldLayer(Layer):
                 translation_domain=DOMAIN, translation_key="unknown_room", translation_placeholders={"room": unknown[0]}
             )
         chosen = settings["house"]["hold"] if until is None else until
-        hold = self._hold(settings, chosen)
+        hold = self._hold(chosen)
         self._async_take(self._holds | dict.fromkeys(rooms, hold._replace(asked=hold.end)))
 
     @callback
@@ -180,7 +172,7 @@ class HoldLayer(Layer):
         end, and this only makes it longer."""
         if (settings := self.store.settings) is None or self.taken(room):
             return
-        hold, old = self._hold(settings, settings["house"]["hold"]), self._holds.get(room)
+        hold, old = self._hold(settings["house"]["hold"]), self._holds.get(room)
         if old is None or self.is_by_hand(room) or old.end < hold.end:
             self._async_take(self._holds | {room: hold._replace(asked=old.asked if old else None)})
 
@@ -190,7 +182,35 @@ class HoldLayer(Layer):
         if self.is_by_hand(room):
             self._async_take({other: hold for other, hold in self._holds.items() if other != room})
 
-    def _hold(self, settings: Settings, chosen: str | time) -> _Hold:
+    @callback
+    def lend(self, room: str) -> dict[str, Any] | None:
+        """End a hold by hand for a while. `give_back` takes what this returns. None: there is none."""
+        if not self.is_by_hand(room):
+            return None
+        lent = _saved(self._holds[room])
+        self.release_by_hand(room)
+        return lent
+
+    def still(self, lent: dict[str, Any]) -> bool:
+        """Whether a hold that was lent would still go on now."""
+        return dt_util.utcnow() < self._moved(_loaded(lent)).end
+
+    @callback
+    def give_back(self, room: str, lent: dict[str, Any]) -> bool:
+        """It goes on as if nothing had been. False if it would be over by now, or somebody has used the room since."""
+        if self.is_held(room) or not self.still(lent):
+            return False
+        self._async_take(self._holds | {room: self._moved(_loaded(lent))})
+        return True
+
+    def _moved(self, hold: _Hold) -> _Hold:
+        """With the end that the plan has for it now."""
+        if hold.day is None or self.store.settings is None:
+            return hold
+        end = _turn_of(self.day, hold.until, hold.day)
+        return hold._replace(end=end, asked=end if hold.asked == hold.end else hold.asked)
+
+    def _hold(self, chosen: str | time) -> _Hold:
         now = dt_util.utcnow()
         match chosen:
             case time():
@@ -198,12 +218,11 @@ class HoldLayer(Layer):
             case "hour":
                 return _Hold("hour", now + timedelta(hours=1))
             case "night" | "morning":
-                holiday = self.day.mode.is_on("holiday")
                 # in the night "until the night" is over in the morning, and not a whole day later
                 ends = []
                 for until in ("morning", "night") if chosen == "night" else ("morning",):
-                    first = _first_day(settings, holiday, until, now)
-                    ends.append(_Hold(until, _turn_of(settings, holiday, until, first), first))
+                    first = _first_day(self.day, until, now)
+                    ends.append(_Hold(until, _turn_of(self.day, until, first), first))
                 return min(ends, key=lambda hold: hold.end)
             case _:
                 raise ValueError(f"unknown end of a hold: {chosen}")
@@ -230,17 +249,13 @@ class HoldLayer(Layer):
         """Move the ends that depend on the plan, and drop what is over or has lost its room."""
         settings = self.store.settings
         known = {room["id"] for room in settings["rooms"]} if settings else set()
-        holiday = self.day.mode.is_on("holiday")
         now = dt_util.utcnow()
         holds: dict[str, _Hold] = {}
         for room, hold in self._holds.items():
             if settings is None or room not in known:
                 continue
-            if hold.day is not None:
-                end = _turn_of(settings, holiday, hold.until, hold.day)
-                hold = hold._replace(end=end, asked=end if hold.asked == hold.end else hold.asked)
-            if now < hold.end:
-                holds[room] = hold
+            if now < (moved := self._moved(hold)).end:
+                holds[room] = moved
         self._async_take(holds)
 
     @callback
@@ -254,18 +269,7 @@ class HoldLayer(Layer):
                 self.hass, self._async_review, min(hold.end for hold in holds.values())
             )
         if changed:
-            self.memory.async_set(
-                "hold",
-                {
-                    room: {
-                        "until": hold.until,
-                        "end": hold.end.isoformat(),
-                        "day": hold.day.isoformat() if hold.day else None,
-                        "asked": hold.asked.isoformat() if hold.asked else None,
-                    }
-                    for room, hold in holds.items()
-                },
-            )
+            self.memory.async_set("hold", {room: _saved(hold) for room, hold in holds.items()})
             self.async_tell()
 
     @callback
@@ -273,6 +277,24 @@ class HoldLayer(Layer):
         if self._timer:
             self._timer()
             self._timer = None
+
+
+def _saved(hold: _Hold) -> dict[str, Any]:
+    return {
+        "until": hold.until,
+        "end": hold.end.isoformat(),
+        "day": hold.day.isoformat() if hold.day else None,
+        "asked": hold.asked.isoformat() if hold.asked else None,
+    }
+
+
+def _loaded(saved: dict[str, Any]) -> _Hold:
+    return _Hold(
+        saved["until"],
+        dt_util.parse_datetime(saved["end"], raise_on_error=True),
+        date.fromisoformat(saved["day"]) if saved.get("day") else None,
+        dt_util.parse_datetime(saved["asked"]) if saved.get("asked") else None,
+    )
 
 
 def nowhere(room: str) -> bool:

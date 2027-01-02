@@ -16,12 +16,16 @@ Take what fits you. What you don't need stays off. On the right is the name you 
 | Late at night it is as bright as an office | The light gets warmer and calmer bit by bit | Light follows the day |
 | The alarm goes off in the dark | It slowly gets light before that | Waking up gently |
 | You have a train to catch on Sunday | Tap the day and pull the sun to the time, only for that day | Waking up gently |
+| There is cosy light in the kitchen, and you only fetch some water | It gets bright, and afterwards the cosy light is back | It makes way and comes back |
+| The hallway should go dark sooner than the bathroom | Every room can have a time of its own | Should a room be different? |
 | You want to read on in peace | The lamp you switched on stays on | What you switch by hand stays |
 | The baby sleeps in the living room | TARS leaves this room alone | Pause |
 | You want it a little darker | Slide over the room, and all its lamps follow | Rooms |
 | You are in bed, and there is light downstairs | One tap, and everything is off | All lights off |
+| Somebody has left the light on in the basement | At your time everything goes off at night, but not where somebody still is | Everything off at night |
 | After the switch on the wall the lamp is glaring | It gets the light that fits the time | When a lamp has power again |
 | The film begins | The lamps go down one after the other, like in a cinema | Light moments |
+| The light is just perfect | You save it as a scene and put it where you look for it | All scenes |
 | You want a bath, with candlelight and in peace | One tap: the light goes down, and nobody's motion changes it | Room modes |
 | The kitchen becomes the dance floor | Colours on, and at four in the morning it is over by itself | Room modes |
 | Your Hue lamps come on one by one | They begin in the same moment | Hue |
@@ -32,6 +36,8 @@ Take what fits you. What you don't need stays off. On the right is the name you 
 |---|---|---|
 | Up early on workdays, sleeping in on Sundays | Days off have times of their own | Your day |
 | You have time off and stay at home | Every day runs like a day off | Holiday at home |
+| You are going to bed early today | One tap, and the night begins now, only today | Night now |
+| You are up before everybody else | Your day begins in the bathroom, and whoever is still asleep is woken as planned | Whoever is in the bathroom early is up |
 | Friends are here, and it gets late | The evening light stays until you end the party | Party |
 | Your parents stay for the night | A glow stays on at night, so that they find the bathroom | Guests |
 
@@ -92,7 +98,7 @@ TARS also uses what UniFi Protect, Reolink and Frigate record. So far this has o
 | You want to know everything, the others only what matters | Everybody gets what you choose, and at night only urgent things ring | Who gets what |
 | You don't know where to begin | TARS suggests rooms, devices and your day | Set up TARS |
 | You already have automations | TARS only takes over what you say yes to | Other automations |
-| You would rather say it than tap it | Your AI suggests it, you say yes or no | AI access |
+| You would rather say it than tap it | Your AI can suggest every setting, also scenes and light moments. It waits on the overview: read it, say yes or no | AI access |
 | The tablet in the hallway should show your home | Home Assistant opens with TARS | Start page |
 | Your home page should look like yours | Nine pictures, or your light alone. They go with your lamps, the time of day and the snow | Cover picture |
 | A lamp has ended up in the wrong room | One tap takes it back | Undo |

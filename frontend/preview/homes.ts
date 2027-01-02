@@ -58,7 +58,9 @@ export function inventory(id: HomeId | "empty", lang: Lang, bridge = false): Inv
 }
 /** One entry of dev/homes/*.yaml as TARS would find it. A camera says how TARS gets its pictures, and `by` which recorder. */
 export function device(d: any, name: string): Inventory["devices"][number] {
-  const kind = d.kind as Kind, camera = kind === "camera" ? { camera: { how: d.how ?? "video", ...(d.by ? { by: d.by as string } : {}), saves: !!d.saves }, entities: { main: `camera.${d.id}` } } : {};
+  const kind = d.kind as Kind, camera = kind === "camera" ? { camera: { how: d.how ?? "video", ...(d.by ? { by: d.by as string } : {}), saves: !!d.saves }, entities: { main: `camera.${d.id}` } }
+    // some sensors measure the light as well, as far as these homes show it
+    : d.state?.lux >= 30 ? { entities: { lux: `sensor.${d.id}_illuminance` } } : {};
   return { id: d.id, name, kind, area: d.area, can: d.can, hue: d.via === "hue", ...(d.via === "hue" && d.can === "color" ? { candle: true } : {}), power: d.power, ...camera };
 }
 /** the played day is one in winter, in minutes of the day */

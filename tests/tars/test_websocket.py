@@ -38,6 +38,8 @@ VALID: dict[str, dict[str, Any]] = {
     "tars/mode/back": {},
     "tars/ai": {"copy": True},
     "tars/ai/open": {},
+    "tars/ai/allow": {"whole": True},
+    "tars/proposal/back": {"proposal": "x"},
     "tars/ai/close": {},
     "tars/proposal/paste": {"text": '{"tars": 1}'},
     "tars/proposal/accept": {"proposal": "demo", "revision": 1, "parts": ["day"], "seal": "0" * 64},

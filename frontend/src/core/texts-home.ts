@@ -75,7 +75,6 @@ export const HOME = {
   "room.turnon.sub": ["Fits the time of day: {0}", "Passend zur Tageszeit: {0}"],
   "room.off.done": ["{0}: light off", "{0}: Licht aus"],
   "room.scenes": ["Scenes", "Szenen"],
-  "room.scenes.all": ["Show all {0}", "Alle {0} zeigen"],
   "room.both": ["Light moments and scenes", "Lichtmomente und Szenen"],
   "room.lamps": ["Lamps", "Lampen"],
   "room.lamps.sub": ["{0} of {1} on", "{0} von {1} an"],

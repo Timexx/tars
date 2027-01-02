@@ -66,20 +66,28 @@ describe("a room that goes", () => {
     dropRoom(after, "hallway");
     const r = review(inv, s, after);
     expect(r.unseen).toEqual([]);
-    expect(r.features.find((f) => f.feature === "camera")?.options).toMatchObject([{ option: "cameras", gone: ["hall_cam"] }]);
+    expect(r.features.find((f) => f.feature === "camera")?.options).toEqual([]);
+    expect(r.features.find((f) => f.feature === "camera")?.finer).toEqual([
+      { key: "camera.cameras", unit: "where", about: { of: "device", id: "hall_cam" }, was: ["hallway"], is: undefined },
+      { key: "camera.cameras", unit: "where", about: { of: "device", id: "kitchen_cam" }, was: ["hallway", "kitchen"], is: ["kitchen"] },
+    ]);
   });
-  it("is all a proposal may do to the cameras", () => {
+  it("says all a proposal does to the cameras, and never lets somebody in whom nobody knows", () => {
     const { inv, s } = start();
     for (const [change, where] of [
-      [(x: Settings) => (x.features.camera = true), "features.camera"],
       [(x: Settings) => (x.options.camera.sound = true), "camera.sound"],
-      [(x: Settings) => x.options.camera.people.push("somebody"), "camera.people"],
       [(x: Settings) => x.options.camera.cameras.pop(), "camera.cameras"],
     ] as const) {
       const after = structuredClone(s);
       change(after);
-      expect(review(inv, s, after).unseen).toContain(where);
+      const r = review(inv, s, after);
+      expect([r.unseen, r.features.find((f) => f.feature === "camera")!.finer.map((d) => d.key)]).toEqual([[], [where]]);
     }
+    const on = structuredClone(s); on.features.camera = true;
+    // one that begins to film says everything it films, where, and when
+    expect(review(inv, s, on).features.find((f) => f.feature === "camera")!.finer.map((d) => d.key)).toEqual(expect.arrayContaining(["camera.cameras", "camera.watch"]));
+    on.options.camera.people.push("somebody");
+    expect(review(inv, s, on).unseen).toEqual(["camera.people.unknown"]);
   });
 });
 

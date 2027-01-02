@@ -23,6 +23,7 @@ import type { TryMode } from "./room-modes";
 import "./extras";
 import type { ExtraActions } from "./extras";
 import { sensorChips } from "./cameras";
+import { apartRows, apartSheet, apartStyle, wakeRows, wakeSheet, type Desk } from "./apart";
 import { box, boxStyle, line, lines, roomLine } from "./box";
 import { same } from "../core/review";
 import type { Live } from "../moments/editor";
@@ -69,6 +70,8 @@ export interface Actions {
   mode?: TryMode;
   /** what people have built themselves. Missing where there is no Home Assistant to ask. */
   extras?: ExtraActions;
+  /** what a light sensor says right now. Missing where there is none to ask */
+  lux?(entity: string): number | undefined;
   /** the still picture of a camera, as Home Assistant hands it out. Missing where there is none */
   picture?(entity: string): string | undefined;
   /** the disk with the recordings, for administrators. Fails while there are no cameras. */
@@ -82,7 +85,7 @@ export interface Actions {
   open?(where: "network" | "password"): void;
 }
 
-type Sheet = "" | "room" | "new" | "merge" | "move" | "device" | "group" | "sure" | "look";
+type Sheet = "" | "room" | "new" | "merge" | "move" | "device" | "group" | "sure" | "look" | "apart" | "waking";
 /** An example of a day off, for people who have no times of their own for it yet. */
 const later = (plan: DayPlan): DayPlan => ([["night", 60], ["winddown", 60], ["evening", 30], ["day", 90], ["active", 90], ["waking", 90], ["early", 60]] as [Phase, number][]).reduce((p, [phase, by]) => movePhase(p, { phase, to: p[phase] + by }), plan);
 const ROOM_TYPES: [Key, string][] = [
@@ -95,7 +98,7 @@ const mouse = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
 export class TarsPage extends LitElement {
   static properties = {
     store: { attribute: false }, page: { type: String }, act: { attribute: false }, inSettings: { type: Boolean }, moment: {},
-    _sheet: { state: true }, _room: { state: true }, _sel: { state: true }, _toast: { state: true }, _looked: { state: true }, _free: { state: true },
+    _sheet: { state: true }, _finer: { state: true }, _room: { state: true }, _sel: { state: true }, _toast: { state: true }, _looked: { state: true }, _free: { state: true },
     _pair: { state: true }, _left: { state: true }, _how: { state: true }, _held: { state: true }, _phone: { state: true }, _front: { state: true }, _lost: { state: true }, _again: { state: true }, _over: { state: true }, _drag: { state: true }, _demo: { state: true }, _typed: { state: true },
   };
   store!: Store;
@@ -106,6 +109,7 @@ export class TarsPage extends LitElement {
   moment = "";
 
   private _sheet: Sheet = "";
+  private _finer = new Set<string>();
   /** the automation that is being decided about */
   private _about = "";
   private _room = "";
@@ -168,7 +172,7 @@ export class TarsPage extends LitElement {
     const there = [...this._sel].filter((id) => this.inv.devices.some((d) => d.id === id));
     if (there.length < this._sel.size) { this._sel = new Set(there); if (!there.length && ["move", "device", "group"].includes(this._sheet)) this.close(); }
     if (c.has("page")) {
-      this._sheet = ""; this._sel = new Set(); this._phone = false; this._toast = null;
+      this._sheet = ""; this._finer = new Set(); this._sel = new Set(); this._phone = false; this._toast = null;
       if (this.page === "rooms" && !this.inSettings && !this._looked) this.later("look", () => (this._looked = true), 2200);
       this.stopDemo(); this.giveUp(); this._how = "";
       if (this.page === "hue") this.askBridge();
@@ -180,7 +184,7 @@ export class TarsPage extends LitElement {
   private emit(name: string, detail?: unknown) { this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true })); }
   private go(place: Partial<Place>) { this.emit("go", place); }
   private open(sheet: Sheet, room = "") {
-    this._sheet = sheet;
+    this._sheet = sheet; this._finer = new Set();
     if (room) this._room = room;
     this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".sheet")?.focus({ preventScroll: true }));
   }
@@ -214,6 +218,10 @@ export class TarsPage extends LitElement {
       <button class="round" aria-label=${this.t("house.later", label)} ?disabled=${!!range && value >= range[1]} @click=${() => set(value + step)}>${icon("plus")}</button></span>`;
   }
   private pending?: number;
+  /** What the sheets for one room and for one lamp need of this page. */
+  private get desk(): Desk {
+    return { t: this.t, s: this.s, inv: this.inv, change: (what) => this.store.change(what), segment: (a, b, c, e) => this.segment(a, b, c, e), pick: (a, b, c, e) => this.pick(a, b, c, e), time: (a, b, c, e) => this.time(a, b, c, e), lux: this.act.lux };
+  }
   private flip(list: string[], id: string) { const i = list.indexOf(id); if (i < 0) list.push(id); else list.splice(i, 1); }
   private roomName(id?: string) { return this.s.rooms.find((r) => r.id === id)?.name ?? ""; }
   private kind(d: Device) {
@@ -579,10 +587,13 @@ export class TarsPage extends LitElement {
         <div class="clocks" role="radiogroup" aria-label=${t("house.title")}>${PHASES.map((p) => html`<button role="radio" class=${skip.includes(p) ? "out" : ""} aria-checked=${now === p} aria-label="${name(p)}, ${skip.includes(p) ? t("house.off") : clock(plan[p])}" style="--c:${PHASE_COLOR[p]}" @click=${() => show(p)}>${icon(p === "night" ? "sleep" : p, 22)}<b>${name(p)}</b><span class="num">${skip.includes(p) ? t("house.off") : clock(plan[p])}</span></button>`)}</div>
         <div class="below"><button class="btn small" @click=${() => this.renderRoot.querySelector<TarsDay>("tars-day")!.play()}>${icon("play", 18)}${t("house.play")}</button>${moved ? html`<button class="btn small" @click=${() => this.resetPlan()}>${icon("undo", 18)}${t(this._free ? "house.follow" : "house.reset")}</button>` : html`<span class="note">${times.length ? t("house.learned", listed(times.map((l) => clock(l.at)), this.s.language)) : t("house.suggested")}</span>`}</div></section>
       ${this._free ? html`<section><h2 class="lab">${t("house.freedays")}</h2><div class="chips days">${[0, 1, 2, 3, 4, 5, 6].map((d) => this.pick(t(`day.${d}` as Key), h.freeDays.includes(d), () => this.store.change((s) => { s.house.freeDays = h.freeDays.includes(d) ? h.freeDays.filter((x) => x !== d) : [...h.freeDays, d].sort(); })))}</div><p class="note">${t("house.freedays.eve")}</p></section>` : nothing}
-      ${PHASES.every((p) => p !== "evening" || !skip.includes(p)) ? html`<section>${this.toggle({ on: h.dusk, title: t("house.dusk"), sub: this.inv.sun?.set ? `${t("house.dusk.sub")} ${t("house.dusk.today", clock(this.inv.sun.set))}` : t("house.dusk.sub"), icon: icon("evening"), flip: () => this.store.change((s) => (s.house.dusk = !s.house.dusk)) })}</section>` : nothing}
       <div class="cols"><section><h2 class="lab">${t("house.modes")}</h2><div class="stack">${mode("holiday", "home")}${mode("away", "guard")}${mode("guests", "person")}${mode("party", "flash")}</div></section>
-      <div class="col">${this.curveCard(this._mode === "holiday" ? h.plan.free : plan, this._mode === "holiday" ? h.skip.free : skip)}<section><h2 class="lab">${t("house.hold")}</h2>${this.segment(t("house.hold"), [["hour", t("house.hold.hour")], ["night", t("house.hold.night")], ["morning", t("house.hold.morning")]], h.hold, (v) => this.store.change((s) => (s.house.hold = v)))}</section>
-        ${sensed ? html`<section><h2 class="lab">${t("house.power")}</h2><div class="stack">${this.segment(t("house.power"), [["usual", t("house.power.usual")], ["stay", t("house.power.stay")]], h.power, (v) => this.store.change((s) => (s.house.power = v)))}<p class="note" aria-live="polite">${t(`house.power.${h.power}.sub`)}</p></div></section>` : nothing}</div></div>`;
+      <div class="col">${this.curveCard(this._mode === "holiday" ? h.plan.free : plan, this._mode === "holiday" ? h.skip.free : skip)}</div></div>
+      <div class="ask">${this.finer("house", t("more.house"), !!h.up, () => html`
+        ${PHASES.every((p) => p !== "evening" || !skip.includes(p)) ? box({ title: t("house.dusk"), note: this.inv.sun?.set ? `${t("house.dusk.sub")} ${t("house.dusk.today", clock(this.inv.sun.set))}` : t("house.dusk.sub"), turn: { on: h.dusk, flip: () => this.store.change((s) => (s.house.dusk = !s.house.dusk)) } }) : nothing}
+        ${this.up()}
+        ${box({ title: t("house.hold") }, this.segment(t("house.hold"), [["hour", t("house.hold.hour")], ["night", t("house.hold.night")], ["morning", t("house.hold.morning")]], h.hold, (v) => this.store.change((s) => (s.house.hold = v))))}
+        ${sensed ? box({ title: t("house.power"), note: t(`house.power.${h.power}.sub`) }, this.segment(t("house.power"), [["usual", t("house.power.usual")], ["stay", t("house.power.stay")]], h.power, (v) => this.store.change((s) => (s.house.power = v)))) : nothing}`)}</div>`;
   }
 
   // ------------------------------------------------------------------ messages
@@ -634,7 +645,7 @@ export class TarsPage extends LitElement {
   /** What the lamps of the evening look like: the light of the day from its evening to its night, or always as bright as somebody wants it. */
   private shine() {
     const t = this.t, s = this.s, e = s.options.evening, own = e.level !== undefined, { work: plan } = s.house.plan, skip = s.house.skip.work, curve = s.house.curve;
-    const from = plan.evening, to = e.until?.work ?? (skip.includes("night") ? 1620 : plan.night), cosy = curve.evening, calm = skip.includes("winddown") ? cosy : curve.winddown, at = (m: number) => { const day = lightAt(plan, skip, curve, m, "normal") ?? cosy; return { level: own ? e.level! : Math.min(Math.max(day.level, calm.level), cosy.level), kelvin: Math.min(Math.max(day.kelvin, calm.kelvin), cosy.kelvin) }; };
+    const from = plan.evening, to = e.until?.work ?? e.offAt?.work ?? (skip.includes("night") ? 1620 : plan.night), cosy = curve.evening, calm = skip.includes("winddown") ? cosy : curve.winddown, at = (m: number) => { const day = lightAt(plan, skip, curve, m, "normal") ?? cosy; return { level: own ? e.level! : Math.min(Math.max(day.level, calm.level), cosy.level), kelvin: Math.min(Math.max(day.kelvin, calm.kelvin), cosy.kelvin) }; };
     const colour = (m: number) => { const { level, kelvin } = at(m); return `color-mix(in srgb, ${tone(kelvin)} ${Math.round(16 + level * 0.84)}%, #1d1916)`; }, word = (kelvin: number) => t(`warmth.${([2100, 2400, 2900, 3600, 4500].findIndex((k) => kelvin <= k) + 1 || 6) as 1 | 2 | 3 | 4 | 5 | 6}`);
     const stops = (["evening", "winddown"] as const).filter((p) => !skip.includes(p) && plan[p] < to).map((p) => { const { level, kelvin } = own ? { ...curve[p], level: e.level! } : curve[p]; const dusk = p === "evening" && e.when === "dark"; return { at: plan[p], when: dusk ? t("ask.evening.first") : clock(plan[p]), name: dusk ? t("ask.evening.first.sub") : t(`phase.${p}`), says: t("ask.evening.level", level, word(kelvin)) }; });
     const x = (m: number) => `${(((m - from) / Math.max(1, to - from)) * 100).toFixed(1)}%`;
@@ -649,8 +660,28 @@ export class TarsPage extends LitElement {
     // never before it begins, as far as that is known: sunset is another one every day
     const first = (key: "work" | "free") => (when === "evening" && !s.house.skip[key].includes("evening") ? Math.max(900, s.house.plan[key].evening + 15) : 900), late = (key: "work" | "free", x: number) => Math.min(1620, Math.max(first(key), x));
     const set = (key: "work" | "free") => (v: number) => this.store.change((x) => (x.options.evening.until![key] = late(key, v)));
-    return box({ title: t("ask.evening.end"), note: t(until ? "ask.evening.end.own.sub" : night ? "ask.evening.end.night.sub" : "ask.evening.off.none") }, html`${this.segment(t("ask.evening.end"), [["night", t("ask.evening.at", night ?? clock(180))], ["own", t("ask.evening.end.own")]], until ? "own" : "night", (v) => this.store.change((x) => { const e = x.options.evening; if (v === "own") e.until ??= { work: late("work", ends("work")), free: late("free", ends("free")) }; else delete e.until; }))}
+    return box({ title: t("ask.evening.end"), note: t(until ? "ask.evening.end.own.sub" : s.options.evening.offAt ? "night.with.sub" : night ? "ask.evening.end.night.sub" : "ask.evening.off.none") }, html`${this.segment(t("ask.evening.end"), [["night", t("ask.evening.at", s.options.evening.offAt ? clock(s.options.evening.offAt.work) : night ?? clock(180))], ["own", t("ask.evening.end.own")]], until ? "own" : "night", (v) => this.store.change((x) => { const e = x.options.evening; if (v === "own") e.until ??= { work: late("work", ends("work")), free: late("free", ends("free")) }; else delete e.until; }))}
       ${until ? lines((["work", "free"] as const).map((key) => line(t(`ask.evening.end.${key}`), this.time(until[key], set(key), t(`ask.evening.end.${key}`), [first(key), 1620])))) : nothing}`);
+  }
+  /** When everything goes off at night: with the night, or at a time of its own. */
+  private last(night?: string) {
+    const t = this.t, s = this.s, { offAt } = s.options.evening, usual = (key: "work" | "free") => (s.house.skip[key].includes("night") ? 1620 : s.house.plan[key].night), within = (x: number) => Math.min(1620, Math.max(900, x));
+    return html`<div class="lines"><div class="line"><span class="t"><b>${t("night.at")}</b><small>${t(offAt ? "night.own.sub" : night ? "ask.evening.off.sub" : "ask.evening.off.none")}</small></span><div class="more">${this.segment(t("night.at"), [["night", t("ask.evening.at", night ?? clock(180))], ["own", t("ask.evening.end.own")]], offAt ? "own" : "night", (v) => this.store.change((x) => { const e = x.options.evening; if (v === "own") e.offAt ??= { work: within(usual("work") + 60), free: within(usual("free") + 60) }; else delete e.offAt; }))}</div></div>
+      ${offAt ? (["work", "free"] as const).map((key) => line(t(`ask.evening.end.${key}`), this.time(offAt[key], (v) => this.store.change((x) => (x.options.evening.offAt![key] = within(v))), t(`ask.evening.end.${key}`), [900, 1620]))) : nothing}</div>`;
+  }
+  /** What is right without anybody touching it, behind one line. `changed`: somebody has. */
+  private finer(key: string, topics: string, changed: boolean, body: () => unknown) {
+    const open = this._finer.has(key), t = this.t;
+    return html`<button class="morebar" aria-expanded=${open} @click=${() => { const next = new Set(this._finer); if (open) next.delete(key); else next.add(key); this._finer = next; }}><span class="t"><b>${t(open ? "more.less" : "more.title")}</b><small>${topics[0].toUpperCase()}${topics.slice(1)}</small></span>${changed ? html`<i class="own" title=${t("more.changed")}></i><span class="sr">${t("more.changed")}</span>` : nothing}${icon("chevron", 18)}</button>${open ? body() : nothing}`;
+  }
+  /** Whoever stays in the bathroom early in the morning is up: where, and from when on. */
+  private up() {
+    const t = this.t, s = this.s, { up } = s.house, rooms = s.rooms.filter((r) => devicesIn(this.inv, s, r.id).some((d) => d.kind === "motion" || d.kind === "presence"));
+    if (!rooms.length) return nothing;
+    const bath = rooms.find((r) => /shower|bath/.test(r.icon)) ?? rooms[0];
+    return box({ title: t("up.title"), note: t("up.sub"), turn: { on: !!up, flip: () => this.store.change((x) => { if (x.house.up) delete x.house.up; else x.house.up = { rooms: [bath.id], from: 300 }; }) } }, up ? lines(
+      line(t("up.from"), this.time(up.from, (v) => this.store.change((x) => (x.house.up!.from = Math.min(720, Math.max(180, v)))), t("up.from"), [180, 720])),
+      html`<div class="line"><span class="t"><b>${t("up.rooms")}</b></span><div class="more chips">${rooms.map((r) => this.pick(r.name, up.rooms.includes(r.id), () => this.store.change((x) => { this.flip(x.house.up!.rooms, r.id); if (!x.house.up!.rooms.length) delete x.house.up; }), roomIcon(r.icon, 18)))}</div></div>`) : nothing);
   }
   /** The same light before the day begins, for those who like it. */
   private morning() {
@@ -675,21 +706,26 @@ export class TarsPage extends LitElement {
       const blind = chosen.filter((r) => !devicesIn(this.inv, s, r.id).some((d) => d.entities?.lux));
       return html`${hero}${box(question, this.optionRooms(o.motion.rooms, withKind("motion", "presence"), (x) => x.options.motion.rooms))}
         ${box({ title: t("ask.motion.time"), note: t("ask.motion.time.sub") }, html`${this.segment(t("ask.motion.time"), [...new Set([1, 3, 5, 10, ...after.map((l) => l.minutes)])].sort((a, b) => a - b).map((n) => [n, t("ask.minutes", n)] as [number, string]), o.motion.minutes, (v) => this.store.change((x) => (x.options.motion.minutes = v)))}${this.taken(after.find((l) => l.minutes === o.motion.minutes)?.from)}`)}
-        ${several.length ? box({ title: t("ask.motion.lamps"), wide: true }, html`<div class="byroom">${several.map(({ r, lamps }) => roomLine(roomIcon(r.icon, 20), r.name, chips(lamps, lamps.map((d) => d.id).filter((id) => !o.motion.without.includes(id)), (id) => this.store.change((x) => this.flip(x.options.motion.without, id)))))}</div>`) : nothing}
-        ${blind.length ? box({ title: t("ask.motion.dark"), note: t("ask.motion.dark.sub"), wide: true }, this.optionRooms(o.motion.dark, blind, (x) => x.options.motion.dark)) : nothing}`;
+        ${this.inSettings && chosen.length ? box({ title: t("apart.title"), note: t("apart.note"), wide: true }, apartRows(this.desk, chosen, (room) => this.open("apart", room))) : nothing}
+        ${this.inSettings ? nothing : several.length ? box({ title: t("ask.motion.lamps"), wide: true }, html`<div class="byroom">${several.map(({ r, lamps }) => roomLine(roomIcon(r.icon, 20), r.name, chips(lamps, lamps.map((d) => d.id).filter((id) => !o.motion.without.includes(id)), (id) => this.store.change((x) => this.flip(x.options.motion.without, id)))))}</div>`) : nothing}
+        ${!this.inSettings && blind.length ? box({ title: t("ask.motion.dark"), note: t("ask.motion.dark.sub"), wide: true }, this.optionRooms(o.motion.dark, blind, (x) => x.options.motion.dark)) : nothing}`;
     }
     if (f === "evening") {
       const night = [s.house.skip.work, s.house.skip.free].every((x) => x.includes("night")) ? undefined : clock(s.house.plan.work.night), off = o.evening.off, dark = o.evening.when === "dark", sunset = this.inv.sun?.set;
-      const rooms = lit.map((r) => ({ r, ids: lampsOf(r.id).map((d) => d.id).filter((id) => !o.evening.until || !o.evening.on.includes(id)) })).filter((x) => x.ids.length);
+      const rooms = lit.map((r) => ({ r, ids: lampsOf(r.id).map((d) => d.id).filter((id) => this.inSettings || !o.evening.until || !o.evening.on.includes(id)) })).filter((x) => x.ids.length);
       return html`${hero}${box({ ...question, wide: true }, this.byRoom((d) => isLamp(d, s), o.evening.on, (x, ids, on) => { const e = x.options.evening; e.on = some(e.on, ids, on); if (e.morning) e.morning.lamps = e.morning.lamps.filter((id) => e.on.includes(id)); if (on) e.off = some(e.off, ids, true); }))}
         ${box({ title: t("ask.evening.when"), note: !dark ? t("ask.evening.evening.sub") : sunset ? t("house.dusk.today", clock(sunset)) : t("ask.evening.dark.sub") }, this.segment(t("ask.evening.when"), [["dark", t("ask.evening.dark")], ["evening", t("ask.evening.at", clock(s.house.plan.work.evening))]], o.evening.when, (v) => this.store.change((x) => (x.options.evening.when = v))))}
-        ${this.ending(night)}${this.shine()}${this.morning()}
-        ${rooms.length ? box({ title: t("ask.evening.off", night ?? clock(180)), note: t(!night ? "ask.evening.off.none" : o.evening.until ? "ask.evening.off.own" : "ask.evening.off.sub"), wide: true }, html`<div class="chips">${rooms.map(({ r, ids }) => { const n = ids.filter((id) => off.includes(id)).length; return this.pick(n && n < ids.length ? t("ask.evening.part", r.name, n, ids.length) : r.name, n > 0, () => this.store.change((x) => (x.options.evening.off = some(off, ids, n < ids.length))), roomIcon(r.icon, 18)); })}</div>`) : nothing}`;
+        ${this.ending(night)}${this.inSettings ? nothing : html`${this.shine()}${this.morning()}`}
+        ${rooms.length ? box(this.inSettings ? { title: t("night.title"), note: t("night.title.sub"), wide: true } : { title: t("ask.evening.off", night ?? clock(180)), note: t(!night ? "ask.evening.off.none" : o.evening.until ? "ask.evening.off.own" : "ask.evening.off.sub"), wide: true }, [html`<div class="chips">${rooms.map(({ r, ids }) => { const n = ids.filter((id) => off.includes(id)).length; return this.pick(n && n < ids.length ? t("ask.evening.part", r.name, n, ids.length) : r.name, n > 0, () => this.store.change((x) => (x.options.evening.off = some(off, ids, n < ids.length))), roomIcon(r.icon, 18)); })}</div>`, this.inSettings && off.length ? this.last(night) : nothing]) : nothing}
+        ${this.inSettings ? this.finer("evening", t("more.evening"), o.evening.level !== undefined || !!o.evening.morning, () => html`${this.shine()}${this.morning()}`) : nothing}`;
     }
     if (f === "follow") return html`${hero}${box({ ...question, wide: true }, this.byRoom((d) => isLamp(d, s) && !!d.can, o.follow.lamps, (x, ids, on) => (x.options.follow.lamps = some(x.options.follow.lamps, ids, on))))}`;
     if (f === "wake") return html`${hero}${box(question, html`<div class="chips" role="radiogroup" aria-label=${question.title}>${lit.map((r) => this.pick(r.name, o.wake.room === r.id, () => this.store.change((x) => { x.options.wake.room = r.id; x.options.wake.lamps = lampsOf(r.id).map((d) => d.id); }), roomIcon(r.icon, 18)))}</div>`)}
       ${box({ title: t("ask.wake.at"), note: t("ask.wake.at.sub") }, lines((["work", "free"] as const).map((key) => { const on = !s.house.skip[key].includes("waking"), day = t(`house.${key}`); return line(day, html`<span class="ctl">${on ? this.time(s.house.plan[key].waking, (v) => this.setPhase("waking", v, key), day, limits("waking")) : nothing}<button class="swb" role="switch" aria-checked=${on} aria-label=${`${day}: ${t("ask.wake.on")}`} @click=${() => this.skipPhase("waking", key)}><span class="sw"></span></button></span>`, t(on ? "ask.wake.on" : "ask.wake.off")); })))}
-      ${o.wake.room ? box({ title: t("ask.wake.lamps"), wide: true }, html`<div class="chips">${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}</div>${this.taken(woke && woke.lamps.length === o.wake.lamps.length && woke.lamps.every((id) => o.wake.lamps.includes(id)) ? woke.from : undefined)}`) : nothing}`;
+      ${o.wake.room ? box({ title: t("ask.wake.lamps"), wide: true }, html`<div class="chips">${chips(lampsOf(o.wake.room), o.wake.lamps, (id) => this.store.change((x) => this.flip(x.options.wake.lamps, id)))}</div>${this.taken(woke && woke.lamps.length === o.wake.lamps.length && woke.lamps.every((id) => o.wake.lamps.includes(id)) ? woke.from : undefined)}`) : nothing}
+      ${this.inSettings ? this.finer("wake", t("more.wake"), !!o.wake.each || o.wake.stays !== undefined, () => html`${this.inv.devices.filter((d) => o.wake.lamps.includes(d.id) && d.can).length > 1 ? box({ title: t("wake.order"), note: t("wake.order.sub"), wide: true }, wakeRows(this.desk, (lamp) => { this._about = lamp; this.open("waking"); })) : nothing}
+      ${box({ title: t("wake.stays"), note: t("wake.stays.sub") }, this.segment(t("wake.stays"), [...new Set([30, 45, 60, 90, o.wake.stays ?? 60])].sort((a, b) => a - b).map((n) => [n, t("ask.minutes", n)] as [number, string]), o.wake.stays ?? 60, (v) => this.store.change((x) => { if (v === 60) delete x.options.wake.stays; else x.options.wake.stays = v; })))}
+      ${box({ title: t("wake.home"), note: t(this.inv.people.length ? "wake.home.sub" : "wake.home.none"), turn: { on: !!o.wake.home, disabled: !this.inv.people.length, flip: () => this.store.change((x) => { if (x.options.wake.home) delete x.options.wake.home; else x.options.wake.home = true; }) } })}`) : nothing}`;
     if (f === "timer") return html`${hero}${box({ ...question, wide: true }, this.byRoom((d) => ["plug", "media"].includes(d.kind) && !isLamp(d, s), o.timer.devices, (x, ids, on) => (x.options.timer.devices = some(x.options.timer.devices, ids, on))))}`;
     if (f === "climate") {
       const set = (k: "from" | "to", d: number) => this.store.change((x) => { const c = x.options.climate; c[k] = Math.min(k === "from" ? c.to - 5 : 80, Math.max(k === "to" ? c.from + 5 : 20, c[k] + d)); });
@@ -873,8 +909,15 @@ export class TarsPage extends LitElement {
     if (p.startsWith("ask:")) return this.ask(p.slice(4) as Ask);
     return { language: () => this.language(), why: () => this.why(), way: () => this.way(), ai: () => this.ai(), rooms: () => this.rooms(), devices: () => this.devices(), hue: () => this.hue(), house: () => this.house(), messages: () => this.messages(), features: () => this.features(), moments: () => html`<tars-moments .store=${this.store} .live=${this.act.live} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-moments>`, modes: () => html`<tars-room-modes .store=${this.store} .live=${this.act.live} .real=${this.act.mode} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)} @told=${(e: CustomEvent<string>) => this.say(e.detail)}></tars-room-modes>`, extras: () => (this.act.extras ? html`<tars-extras .s=${this.s} .act=${this.act.extras} .open=${this.moment} @open=${(e: CustomEvent<string>) => this.emit("moment", e.detail)}></tars-extras>` : nothing), cameras: () => html`${this.hero("camera")}${this.cameras()}`, others: () => this.others(), overview: () => this.overview(), picture: () => html`${this.head(this.t("look.title"), this.t("look.lead"))}<tars-look .store=${this.store}></tars-look>`, front: () => this.front(), help: () => html`<tars-help .store=${this.store} .report=${this.act.report}></tars-help>`, done: () => this.finished() }[p as Exclude<PageId, `ask:${Ask}`>]();
   }
+  private apartSheet() {
+    const room = this.s.rooms.find((r) => r.id === this._room);
+    if (!room) return nothing;
+    // what the sensor says is only true for a moment
+    this.later("lux", () => { if (this._sheet === "apart") this.requestUpdate(); }, 4000);
+    return apartSheet(this.desk, room, (a, b) => this.sheetHead(a, b), () => this.close(), (topics, changed, body) => this.finer("apart", listed(topics, this.s.language), changed, body));
+  }
   private sheetBody() {
-    return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), "": () => nothing }[this._sheet]();
+    return { room: () => this.roomSheet(), new: () => this.newSheet(), merge: () => this.mergeSheet(), move: () => this.moveSheet(), device: () => this.deviceSheet(), group: () => this.groupSheet(), sure: () => this.sureSheet(), look: () => this.lookSheet(), apart: () => this.apartSheet(), waking: () => wakeSheet(this.desk, this._about, (a, b) => this.sheetHead(a, b), () => this.close()), "": () => nothing }[this._sheet]();
   }
   render() {
     if (!this.store) return nothing;
@@ -890,7 +933,7 @@ export class TarsPage extends LitElement {
       ${drag ? html`<div class="ghost" style="left:${this._drag!.x}px;top:${this._drag!.y}px">${this.deviceIcon(drag, 16)}<span>${this._sel.size > 1 ? this.t("rooms.count", this._sel.size) : nameOf(this.s, drag)}</span></div>` : nothing}`;
   }
 
-  static styles = [style, artStyle, boxStyle, css`
+  static styles = [style, artStyle, boxStyle, apartStyle, css`
     :host { display: block; }
     /* the editor for light moments fills the window instead of growing */
     .wrap { container-type: inline-size; } .cols, .col { display: grid; gap: 22px; align-content: start; }

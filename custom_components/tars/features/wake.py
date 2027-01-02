@@ -8,20 +8,22 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Final, Literal, NamedTuple
 
-from homeassistant.const import STATE_ON
+from homeassistant.const import STATE_HOME, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from ..const import PHASES
-from ..layers.day import effective_day, tars_date, wall_time
+from ..layers.day import tars_date, wall_time
 from . import Feature, Finding, Json
 
 MEMORY: Final = "wake"
 # one step a minute before the alarm time, each with a fade as long as the step
 STEPS: Final = 20
 STEP: Final = 60
-# seconds after the alarm time until the light goes off again
-STAYS: Final = 3600
+# minutes after the alarm time until the light goes off again
+STAYS: Final = 60
+# a person about whom nobody knows anything may be asleep upstairs
+MAY_BE_HOME: Final = frozenset({STATE_HOME, STATE_UNKNOWN, STATE_UNAVAILABLE})
 # from deep orange to warm apricot, and lamps that only know white stay at their warmest
 DEEP: Final = (255, 118, 38)
 APRICOT: Final = (255, 165, 85)
@@ -173,15 +175,14 @@ class Wake(Feature):
     def _mornings(self) -> list[_Morning]:
         """The mornings that are still to come. Today's is one of them until its alarm time has passed or its light is
         over."""
-        if (settings := self.store.settings) is None:
+        if self.store.settings is None:
             return []
-        holiday = self.tars.mode.is_on("holiday")
         now = dt_util.utcnow()
         over = self._done if self._run is None or self._run.day != self._done else None
         found: list[_Morning] = []
         for offset in range(AHEAD + 2):
-            plan = effective_day(settings, holiday, tars_date(now) + timedelta(days=offset))
-            if plan.date.isoformat() == over:
+            plan = self.tars.day.planned(tars_date(now) + timedelta(days=offset))
+            if plan.date.isoformat() == over or self.tars.day.is_up(plan.date):
                 continue
             usual = None if "waking" in plan.skip else plan.plan["waking"]
             morning = _Morning(plan.date, self._days.get(plan.date.isoformat(), usual), usual)
@@ -229,6 +230,9 @@ class Wake(Feature):
         ):
             self.async_review()
             return
+        if "home" in self.options and self._nobody_home():
+            self.async_review()
+            return
         # Switching off the light in the evening holds the room, and that is over now. What somebody asked for is not.
         hold = self.tars.hold
         for each in self.rooms():
@@ -244,11 +248,24 @@ class Wake(Feature):
         passed = dt_util.utcnow().timestamp() - (run.at - STEPS * STEP)
         return max(0, min(STEPS, int((passed + 1) // STEP)))
 
-    def _level(self, minute: int) -> int:
-        """Slowly at first: the eye sees twice as much light as one step."""
+    def _nobody_home(self) -> bool:
+        """Only if that is certain: of every person it is known that they are somewhere else."""
+        people = self.hass.states.async_all("person")
+        return bool(people) and not any(each.state in MAY_BE_HOME for each in people)
+
+    def _level(self, lamp: str, minute: int) -> int:
+        """Slowly at first: the eye sees twice as much light as one step. 0: this lamp only begins later."""
         assert self.store.settings is not None
-        goal = self.store.settings["house"]["curve"]["waking"]["level"]
-        return round(1 + (goal - 1) * (minute / STEPS) ** 2)
+        own = self.options.get("each", {}).get(lamp, {})
+        begins = own.get("after", 0)
+        if minute < begins:
+            return 0
+        goal = min(self.store.settings["house"]["curve"]["waking"]["level"], own.get("most", 100))
+        return round(1 + (goal - 1) * ((minute - begins) / (STEPS - begins)) ** 2)
+
+    def _ends(self, run: _Run) -> float:
+        """When the light goes off again."""
+        return run.at + self.options.get("stays", STAYS) * 60
 
     @callback
     def _step(self) -> None:
@@ -262,31 +279,38 @@ class Wake(Feature):
             if minute < STEPS:
                 self.at("step", _moment(run.at - (STEPS - minute - 1) * STEP), self._step)
             else:
-                self.at("off", _moment(run.at + STAYS), self._off)
+                self.at("off", _moment(self._ends(run)), self._off)
         self._keep()
 
     async def _async_brighten(self, run: _Run, minute: int) -> None:
-        level, last = self._level(minute), minute == STEPS
+        last = minute == STEPS
         colour = [round(deep + (end - deep) * minute / STEPS) for deep, end in zip(DEEP, APRICOT, strict=True)]
-        dim = {"brightness_pct": level, "transition": STEP}
-        data: dict[str | None, dict[str, Any] | None] = {
-            "color": {**dim, "rgb_color": colour},
-            "temp": {**dim, "color_temp_kelvin": WARMEST},
-            "dim": dim,
-            None: None,
+        shade: dict[str, dict[str, Any]] = {
+            "color": {"rgb_color": colour},
+            "temp": {"color_temp_kelvin": WARMEST},
+            "dim": {},
         }
-        groups: dict[str | None, list[str]] = {}
+        # the lamps that do the same: what they can, and how bright they are
+        groups: dict[tuple[str | None, int], list[str]] = {}
         for lamp in self._lamps():
-            if self._restarted and self._brighter(lamp, level):
+            if not (level := self._level(lamp, minute)) or (self._restarted and self._brighter(lamp, level)):
                 continue
             can = self.things.devices[lamp].get("can")
             can = "color" if can == "gradient" else can
             # what can only be on or off waits for the alarm time
             if can or last:
-                groups.setdefault(can, []).append(lamp)
+                groups.setdefault((can, level if can else 100), []).append(lamp)
         # They do not go with the day afterwards: that is only just getting brighter, and the light would drop again.
         results = await asyncio.gather(
-            *(self.tars.automatic.async_switch(lamps, True, "wake", data[can]) for can, lamps in groups.items())
+            *(
+                self.tars.automatic.async_switch(
+                    lamps,
+                    True,
+                    "wake",
+                    {"brightness_pct": level, "transition": STEP, **shade[can]} if can else None,
+                )
+                for (can, level), lamps in groups.items()
+            )
         )
         if self._run is not run:
             return
@@ -302,7 +326,7 @@ class Wake(Feature):
         """Layer 4 has something new to say: has somebody touched one of the lamps?"""
         if (run := self._run) is None:
             return
-        if dt_util.utcnow().timestamp() >= run.at + STAYS and not self.waits("off"):
+        if dt_util.utcnow().timestamp() >= self._ends(run) and not self.waits("off"):
             # one that could not go off in time may be able to now
             self.after("off", 0, self._off)
         for lamp in list(run.lamps):
@@ -359,20 +383,20 @@ class Wake(Feature):
             if not ramp:
                 # what somebody did stays, the rest still goes off
                 run.lamps = [lamp for lamp in run.lamps if lamp not in touched]
-            elif touched or any(self._brighter(lamp, self._level(self._minute(run))) for lamp in self._lamps()):
+            elif touched or any(self._brighter(lamp, self._level(lamp, self._minute(run))) for lamp in self._lamps()):
                 self._end()
                 return
         # otherwise what comes next is planned already
-        if self.waits("step") or self.waits("off"):
+        if self.waits("step"):
             return
         if ramp:
             self._step()
-        else:
-            self.at("off", _moment(run.at + STAYS), self._off)
+        else:  # also when it is planned: how long it stays may have been changed
+            self.at("off", _moment(self._ends(run)), self._off)
 
     @callback
     def _off(self) -> None:
-        """The hour is over. What is in use or out of reach right now goes off when that is over."""
+        """Its time is over. What is in use or out of reach right now goes off when that is over."""
         if (run := self._run) is None:
             return
         later = [lamp for lamp in run.lamps if self._is_not_ours_now(lamp)]

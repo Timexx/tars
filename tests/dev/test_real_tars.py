@@ -71,14 +71,14 @@ class TarsHome(Instance):
 
         return asyncio.run(run())
 
-    def listen(self, *actions: dict) -> list:
-        """What a visitor is told about the home: at once, and after each of these, done by them."""
+    def listen(self, *actions: dict, admin: bool = False) -> list:
+        """What a visitor is told about the home, or an administrator: at once, and after each of these, done by them."""
 
         async def run() -> list:
             url = self.login["url"].replace("http", "ws") + "/api/websocket"
             async with aiohttp.ClientSession() as session, session.ws_connect(url, max_msg_size=0) as ws:
                 await ws.receive_json()
-                await ws.send_json({"type": "auth", "access_token": self.login["visitor"]["token"]})
+                await ws.send_json({"type": "auth", "access_token": self.login["admin" if admin else "visitor"]["token"]})
                 assert (await ws.receive_json())["type"] == "auth_ok"
                 told: list = []
 
@@ -187,7 +187,7 @@ def test_visitors_get_nothing(home):
         {"type": "tars/get"}, {"type": "tars/subscribe"}, {"type": "tars/undo", "revision": 0},
         {"type": "tars/save", "settings": SUGGESTED, "revision": 0}, {"type": "tars/place", "page": "rooms"},
         {"type": "tars/start"}, {"type": "tars/replace", "found": "automation.x"}, {"type": "tars/test_message"}, {"type": "tars/blink", "devices": ["light.x"]},
-        {"type": "tars/ai", "copy": True}, {"type": "tars/ai/open"}, {"type": "tars/ai/close"},
+        {"type": "tars/ai", "copy": True}, {"type": "tars/ai/open"}, {"type": "tars/ai/allow", "whole": True}, {"type": "tars/proposal/back", "proposal": "x"}, {"type": "tars/ai/close"},
         {"type": "tars/proposal/paste", "text": '{"tars": 1}'}, {"type": "tars/proposal/decline"},
         {"type": "tars/proposal/accept", "proposal": "x", "revision": 0, "parts": ["day"], "seal": "0" * 64},
     ]  # fmt: skip
@@ -448,9 +448,9 @@ def test_wrong_calls_are_refused_with_words(home):
 
 def test_an_ai_can_only_propose(home):
     """Through the MCP server of Home Assistant, as the app of an AI comes in."""
-    assert home.ask({"type": "tars/get"})[0]["ai"] == {"entrance": "closed", "ours": False}
+    assert home.ask({"type": "tars/get"})[0]["ai"] == {"entrance": "closed", "ours": False, "whole": False}
     assert (home.entrances(), home.mcp("tools/list")[0]) == ([], 404)
-    assert home.ask({"type": "tars/ai/open"}) == [{"entrance": "open", "ours": True}]
+    assert home.ask({"type": "tars/ai/open"}) == [{"entrance": "open", "ours": True, "whole": False}]
     [entry] = home.entrances()
     assert (entry["title"], entry["state"]) == ("TARS", "loaded")
 
@@ -481,9 +481,57 @@ def test_an_ai_can_only_propose(home):
     assert back["settings"] == before["settings"]
 
     # closed, the address stays until the next start of Home Assistant, but there is nothing behind it
-    assert home.ask({"type": "tars/ai/close"}) == [{"entrance": "closed", "ours": False}]
+    assert home.ask({"type": "tars/ai/close"}) == [{"entrance": "closed", "ours": False, "whole": False}]
     assert (home.entrances(), home.mcp("tools/list")[1]["result"]["tools"]) == ([], [])
-    assert home.ask({"type": "tars/ai/open"}) == [{"entrance": "open", "ours": True}]
+    assert home.ask({"type": "tars/ai/open"}) == [{"entrance": "open", "ours": True, "whole": False}]
+
+
+def test_an_ai_sets_everything_a_person_says_yes_to(home):
+    """Light moments, room modes, scenes and the cover picture in one proposal: it waits on the overview of those who decide,
+    happens with their yes, and is gone again with their undo."""
+
+    def call(tool: str, **arguments) -> dict:
+        return json.loads(home.mcp("tools/call", {"name": tool, "arguments": arguments})[1]["result"]["content"][0]["text"])
+
+    told = call("tars_read")
+    now, lights = told["now"], {device["id"] for device in told["devices"] if device["kind"] == "light"}
+    room = next(each for each in now["rooms"] if len(lights & set(each["devices"])) >= 2)
+    first, second = [device for device in room["devices"] if device in lights][:2]
+    look = {first: {"brightness": 20, "kelvin": 2200}, second: "off"}
+    wish = {
+        "tars": 1, "say": "For long evenings",
+        "moments": {"Film night": {"room": room["name"], "icon": "film", "looks": {"all": look}}},
+        "room_modes": {"Story time": {"room": room["name"], "icon": "read", "light": look, "empty": 20}},
+        "scenes": {room["name"]: {"saved": {"Ember": {"light": {first: {"brightness": 10, "kelvin": 2000}}}}, "top": ["Ember"]}},
+        "picture": {"name": "sea"},
+    }  # fmt: skip
+    # people and cameras stay untold until somebody allows it
+    assert "people" not in told and call("tars_check", proposal={"tars": 1, "messages": {}})["problems"]
+    answer = call("tars_propose", proposal=wish)
+    assert answer["proposed"], answer
+
+    assert home.listen(admin=True)[0]["offer"] == "proposal" and home.listen()[0]["offer"] is None
+    before = home.ask({"type": "tars/get"})[0]
+    waiting = before["proposal"]
+    assert waiting["parts"] == ["moments", "page"] and waiting["scenes"][0]["new"] == ["Ember"]
+    yes = {"type": "tars/proposal/accept", "proposal": waiting["id"], "revision": before["revision"]}
+    yes |= {"parts": waiting["parts"], "seal": waiting["seal"]}
+    assert home.ask(yes, visitor=True) == ["unauthorized"]
+    assert home.ask(yes)[0]["revision"] == before["revision"] + 1
+
+    def there() -> set[str]:
+        names = {state["attributes"].get("friendly_name", "") for state in home.states().values()}
+        return {name for name in ("Film night", "Story time", "Ember") if any(each.endswith(name) for each in names)}
+
+    wait_for(lambda: there() == {"Film night", "Story time", "Ember"})
+    scenes = next(each["scenes"] for each in home.listen(admin=True)[0]["rooms"] if each["name"] == room["name"])
+    assert scenes[0]["name"] == "Ember" and home.listen(admin=True)[0]["offer"] != "proposal"
+
+    # as the page takes it back: the settings of before, and the scenes that came along
+    saved = {"type": "tars/save", "settings": before["settings"], "revision": before["revision"] + 1}
+    assert home.ask(saved)[0]["revision"] == before["revision"] + 2
+    assert home.ask({"type": "tars/proposal/back", "proposal": waiting["id"]}) == [{"scenes": True}]
+    wait_for(lambda: there() == set())
 
 
 def test_everything_is_still_there_after_a_restart(home):
@@ -500,7 +548,7 @@ def test_everything_is_still_there_after_a_restart(home):
     panels = home.ask({"type": "get_panels"})[0]
     assert (panels["tars"]["title"], panels["tars-settings"]["title"]) == ("TARS", "TARS settings")
     assert opens_with(home) == ("tars", False)
-    assert after["ai"] == {"entrance": "open", "ours": True}
+    assert after["ai"] == {"entrance": "open", "ours": True, "whole": False}
     assert len(home.mcp("tools/list")[1]["result"]["tools"]) == 3
 
 

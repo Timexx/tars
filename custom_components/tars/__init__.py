@@ -21,12 +21,13 @@ from .features import camera
 from .features.guests import PAGE, STORE
 from .guests import door, hosts
 from .runtime import Tars, TarsConfigEntry
+from .scenes import STORE as SCENES
 from .store import Memory, SettingsStore
 
 __all__ = ["async_register_extra"]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.SCENE, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SCENE, Platform.SENSOR, Platform.SWITCH]
 # the door for guests. Registered once, who is behind it changes with every reload.
 DOOR: HassKey[door.Door] = HassKey(f"{DOMAIN}_door")
 # the same for photos and videos of the cameras
@@ -126,3 +127,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: TarsConfigEntry) -> Non
     await Memory(hass).async_remove()
     await camera.async_remove(hass, tars.store.language)
     await Store(hass, 1, STORE).async_remove()
+    await Store(hass, 1, SCENES).async_remove()

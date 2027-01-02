@@ -4,13 +4,13 @@ import { Shelf } from "./extras";
 import { GARDEN } from "../src/core/air";
 import { compose } from "../src/core/compose";
 import { lightAt, type Mode } from "../src/core/curve";
-import type { Home, HomeDevice, HomeMessage, HomeMoment, HomeRoom, HomeRoomMode, HomeScene, ModeName } from "../src/core/home";
+import type { Home, HomeDevice, HomeMessage, HomeMoment, HomeRoom, HomeRoomMode, HomeScene, ModeName, SceneColour } from "../src/core/home";
 import type { Ent, States } from "../src/core/live";
 import { NATURE, PHASES, isLamp, suggest, type Device, type Inventory, type Lang, type Moment, type Phase, type Settings } from "../src/core/model";
 import { lengthOf, resolve, shineOf, type Cue } from "../src/core/moment";
 import { ideas } from "../src/core/room-mode";
 import { say } from "../src/core/texts";
-import { FIRST, rgbOf, type Place, type Rgb, type Tone } from "../src/core/tone";
+import { FIRST, alike, hsOf as wheel, rgbOf, type Place, type Rgb, type Tone } from "../src/core/tone";
 import { Eyes, type Wish } from "./cameras";
 import { HOMES, SUN, inventory, type HomeId } from "./homes";
 import { Hosts } from "./hosts";
@@ -116,6 +116,7 @@ export class World extends EventTarget {
     if (weather) this.write("weather.home", "cloudy", { ...weather, temperature_unit: "°C", friendly_name: this.de("Weather", "Wetter") });
     this.write("zone.home", String(persons.length), { latitude: location.latitude, longitude: location.longitude, radius: 100, passive: false, persons: persons.map((p: any) => `person.${p.id}`), editable: true, icon: "mdi:home", friendly_name: this.inv.name });
     this.home = this.firstHome();
+    this.arrange();
     for (const [mode, m] of Object.entries(this.home.modes)) this.write(m.entity, m.on ? "on" : "off", { friendly_name: `TARS ${mode}` });
     this.eyes = new Eyes(cameras, lang, this.inv, {
       home: () => this.home, states: () => this.draft, write: (id, state, attributes) => this.write(id, state, attributes),
@@ -268,12 +269,13 @@ export class World extends EventTarget {
       return { id: d.id, name: s.devices[d.id]?.name ?? d.name, kind: d.kind, ...(room && rooms.has(room) ? { room } : {}), light: isLamp(d, s), ...(s.features.timer && s.options.timer.devices.includes(d.id) ? { timer: true } : {}), ...(d.kind === "light" && d.can ? { can: d.can } : {}), entities, ...(segments ? { segments } : {}) };
     }).sort(byName);
     const placed: { room: string; scene: HomeScene }[] = HOMES[this.id].scenes.flatMap((x: any) => {
-      const group = this.inv.groups.find((g) => g.id === x.group), own = x.area ?? group?.area;
-      const inside = [...new Set((group?.members ?? []).map((m) => s.devices[m]?.room))], room = own ?? (inside.length === 1 ? inside[0] : undefined);
+      const group = this.inv.groups.find((g) => g.id === x.group), count = Map.groupBy((group?.members ?? []).filter((m) => rooms.has(s.devices[m]?.room ?? "")), (m) => s.devices[m]!.room!);
+      // the room with most of its lamps, as the server does it
+      const [room, ...also] = x.area ? [x.area] : s.rooms.map((r) => r.id).filter((r) => count.has(r)).sort((a, b) => count.get(b)!.length - count.get(a)!.length);
       if (!room || !rooms.has(room)) return [];
       // a zone that leaves out lamps of the room is only a part of it
-      const part = group?.source === "hue_zone" && devices.some((d) => d.light && d.room === room && !group.members.includes(d.id));
-      return [{ room, scene: { id: `scene.${x.id}`, name: x.name[lang], ...(part ? { part: group.name } : {}) } }];
+      const part = !also.length && group?.source === "hue_zone" && devices.some((d) => d.light && d.room === room && !group.members.includes(d.id));
+      return [{ room, scene: { id: `scene.${x.id}`, name: x.name[lang], ...(part ? { part: group.name } : {}), ...(also.length ? { also } : {}) } }];
     });
     const list: HomeRoom[] = s.rooms.map((r) => ({
       id: r.id, name: r.name, icon: r.icon, ...(r.floor ? { floor: r.floor } : {}), groups: r.groups, scenes: placed.filter((p) => p.room === r.id).map((p) => p.scene).sort((a, b) => +!!a.part - +!!b.part || byName(a, b)), automatic: r.id === "hallway",
@@ -335,11 +337,14 @@ export class World extends EventTarget {
   private on(mode: ModeName) { return !!this.home.modes[mode]?.on; }
 
   /** The plan of one day: its morning follows the day itself, its evening the day after it */
-  private planOf(date: Date) {
+  private turn?: { to: "night" | "up"; day: string; minute: number };
+  private planOf(date: Date, usual = false) {
     const h = this.settings.house, off = (days: number) => this.on("holiday") || h.freeDays.includes((new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getDay() + 6) % 7);
     const morning = off(0), evening = off(1), kind = (p: Phase) => ((ASLEEP.includes(p) ? morning : evening) ? "free" : "work");
     const plan = Object.fromEntries(PHASES.map((p) => [p, h.plan[kind(p)][p]])) as Record<Phase, number>;
-    return { plan, skip: PHASES.filter((p) => h.skip[kind(p)].includes(p)), off: (p: Phase) => (ASLEEP.includes(p) ? morning : evening) };
+    const skip = PHASES.filter((p) => h.skip[kind(p)].includes(p)), turn = this.turn?.day === date.toDateString() ? this.turn : undefined;
+    if (turn && !usual) for (const p of PHASES.slice(0, PHASES.indexOf(turn.to === "night" ? "night" : "active") + 1)) plan[p] = Math.min(plan[p], turn.minute);
+    return { plan, skip, off: (p: Phase) => (ASLEEP.includes(p) ? morning : evening) };
   }
 
   /** Phase, what comes next and the light for this moment */
@@ -364,7 +369,11 @@ export class World extends EventTarget {
     const i = row.findLastIndex((x) => x.at <= now), current = row[Math.max(0, i)];
     const { plan, skip } = this.planOf(today), minute = now.getHours() * 60 + now.getMinutes();
     const mode: Mode = this.on("away") ? "away" : this.on("party") ? "party" : this.on("guests") ? "guests" : this.on("holiday") ? "holiday" : "normal";
-    const day = { phase: current.phase, off: current.off, next: row.slice(i + 1).filter((x) => x.at.getTime() <= now.getTime() + 86400_000).slice(0, 6).map((x) => ({ phase: x.phase, at: x.at.toISOString() })) };
+    const day = { phase: current.phase, off: current.off, next: row.slice(i + 1).filter((x) => x.at.getTime() <= now.getTime() + 86400_000).slice(0, 6).map((x) => ({ phase: x.phase, at: x.at.toISOString() })) } as NonNullable<Home["day"]>;
+    // the night, or the day, before its time
+    const gone = Math.floor((now.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 60_000), { plan: would } = this.planOf(today, true), sleeps = ["night", "early", "waking"].includes(current.phase);
+    if (this.turn?.day === today.toDateString() && gone < would[this.turn.to === "night" ? "night" : "active"]) day.turned = this.turn.to;
+    if (!day.turned) { if (!sleeps && gone < would.night) day.may = "night"; else if (sleeps && today.getDate() === now.getDate() && gone < would.active) day.may = "up"; }
     const light = lightAt(plan, skip, this.settings.house.curve, minute < 180 ? minute + 1440 : minute, mode, this.settings.house.dusk && !skip.includes("evening") ? SUN.set : undefined) ?? null;
     const wake = this.waking(now), evening = this.evening(now);
     // whoever looks in the evening finds its lamps on
@@ -380,7 +389,7 @@ export class World extends EventTarget {
     if (!this.settings.features.wake || this.on("away") || !w.room || !w.lamps.length) return null;
     const minute = now.getHours() * 60 + now.getMinutes(), name = (d: Date) => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10);
     const days = Array.from({ length: 15 }, (_, i) => {
-      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), { plan, skip } = this.planOf(day), date = name(day), usual = skip.includes("waking") ? null : plan.waking;
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), { plan, skip } = this.planOf(day, true), date = name(day), usual = skip.includes("waking") ? null : plan.waking;
       return { date, usual, at: date in this.mornings ? this.mornings[date] : usual };
     });
     const ahead = days.filter((_, i) => i > 0 || minute < (days[0].at ?? days[0].usual ?? 0)).slice(0, 14), next = ahead.find((d) => d.at !== null || d.usual !== null) ?? ahead[0], [y, m, d] = next.date.split("-").map(Number);
@@ -508,8 +517,58 @@ export class World extends EventTarget {
     if (d?.power) this.sensor(d, "power", on ? HOMES[this.id].devices.find((x: any) => x.id === d.id).state?.watts ?? 0 : 0);
   }
 
+  /** Light that was saved here, and the order somebody has made */
+  private saved = new Map<string, { scene: HomeScene; room: string; lights: Record<string, unknown> }>();
+  private sorted: Record<string, { top: string[]; more: string[] }> = {};
+  private deleted = new Map<string, { scene: HomeScene; room: string; lights: Record<string, unknown> }>();
+  private looks(rooms: string[]) {
+    return Object.fromEntries(this.home.devices.filter((d) => d.light && rooms.includes(d.room ?? "")).map((d) => { const e = this.draft[d.entities.main], a = e?.attributes ?? {}; return [d.id, { on: e?.state === "on", ...(a.brightness ? { bri: Math.max(1, Math.round(a.brightness / 2.55)) } : {}), ...(a.color_mode === "color_temp" ? { kelvin: a.color_temp_kelvin } : a.xy_color ? { xy: a.xy_color } : {}) }]; }));
+  }
+  /** As custom_components/tars/scenes.py does it: without an order by name, new ones of TARS above, others below. */
+  private arrange() {
+    const colours = (id: string): HomeScene["colors"] => {
+      const all = Object.values<any>([...this.saved.values()].find((x) => x.scene.id === id)?.lights ?? this.extra.get(id) ?? HOMES[this.id].scenes.find((x: any) => `scene.${x.id}` === id)?.lights ?? {}).filter((l) => l.on).map((l): SceneColour => ({ ...(l.h !== undefined ? { h: l.h, s: l.s } : l.xy ? wheel(rgbOfXy(l.xy)) : { k: l.kelvin ?? 2700 }), l: l.bri ?? 100 }));
+      return all.filter((c, i) => all.findIndex((x) => alike(x, c)) === i).slice(0, 5);
+    };
+    this.tell({ rooms: this.home.rooms.map((r) => {
+      const own = [...this.saved].filter(([, x]) => x.room === r.id).map(([, x]) => x.scene), all = [...r.scenes.filter((x) => !x.own).map(({ more: _, ...x }) => x), ...own].sort((a, b) => +!!a.part - +!!b.part || a.name.localeCompare(b.name)), by = new Map(all.map((x) => [x.id, x])), o = this.sorted[r.id];
+      const top = o ? [...o.top.filter((id) => by.has(id)), ...own.map((x) => x.id).filter((id) => !o.top.includes(id) && !o.more.includes(id))] : all.slice(0, 8).map((x) => x.id), more = all.map((x) => x.id).filter((id) => !top.includes(id));
+      if (o) more.sort((a, b) => o.more.indexOf(a) - o.more.indexOf(b));
+      const seen = (id: string): HomeScene => { const colors = colours(id); return { ...by.get(id)!, ...(colors?.length ? { colors } : {}) }; };
+      return { ...r, scenes: [...top.map(seen), ...more.map((id) => ({ ...seen(id), more: true }))] };
+    }) });
+  }
+  /** `&scenes=40`: so many more in the living room, to see how that looks */
+  many(count: number) {
+    const names = this.de("Sunset,Reading,Film,Breakfast,Concentrate,Energise,Nightlight,Dinner,Forest,Lake,Candles,Autumn,Winter morning,Cleaning,Guests,Music,Storm,First light,Meadow,Harbour", "Sonnenuntergang,Lesen,Film,Frühstück,Konzentrieren,Energie,Nachtlicht,Essen,Waldweg,See,Kerzenschein,Herbst,Wintermorgen,Putzen,Besuch,Musik,Gewitter,Erstes Licht,Wiese,Hafen").split(",");
+    const first = HOMES[this.id].scenes[0], room = this.home.rooms.find((r) => r.scenes.some((x) => x.id === `scene.${first.id}`))!;
+    for (let i = 0; i < count; i++) {
+      const scene: HomeScene = { id: `scene.more_${i}`, name: names[i % names.length] + (i < names.length ? "" : ` ${Math.floor(i / names.length) + 1}`), ...(i % 7 === 3 ? { part: this.de("Sofa corner", "Sofaecke") } : {}) };
+      room.scenes.push(scene); this.write(scene.id, "unknown", { friendly_name: scene.name }); this.extra.set(scene.id, Object.fromEntries(Object.keys(first.lights).map((id, n) => [id, { on: true, bri: 25 + ((i * 17 + n * 9) % 70), ...(i % 3 === 0 ? { kelvin: 2200 + ((i * 700 + n * 300) % 3600) } : { h: (i * 47 + n * 16) % 360, s: 55 + (i % 4) * 12 }) }])));
+    }
+    this.arrange(); this.publish();
+  }
+  private extra = new Map<string, Record<string, unknown>>();
+  private scenes(m: Data): unknown {
+    const what = m.type.slice("tars/home/scenes/".length);
+    if (what === "sort") { this.sorted[m.room] = { top: m.top, more: m.more }; this.arrange(); return null; }
+    if (what === "save") {
+      const own = `own_${this.saved.size + this.deleted.size + 1}`, id = `scene.tars_${own}`, lights = this.looks([m.room, ...m.with]);
+      this.saved.set(own, { room: m.room, lights, scene: { id, name: m.name, own, ...(m.with.length ? { also: m.with } : {}) } });
+      this.write(id, "unknown", { friendly_name: m.name }); this.arrange();
+      return { scene: own };
+    }
+    const was = this.saved.get(m.scene) ?? this.deleted.get(m.scene);
+    if (!was) throw new Error("There is no such thing right now");
+    if (m.do === "delete") { this.saved.delete(m.scene); this.deleted.set(m.scene, was); }
+    else if (m.do === "back") { this.deleted.delete(m.scene); this.saved.set(m.scene, was); }
+    else this.saved.set(m.scene, m.do === "light" ? { ...was, lights: this.looks([was.room, ...(was.scene.also ?? [])]) } : { ...was, scene: { ...was.scene, name: m.name } });
+    this.arrange();
+    return null;
+  }
+
   private scene(id: string) {
-    const scene = HOMES[this.id].scenes.find((x: any) => `scene.${x.id}` === id);
+    const own = [...this.saved.values()].find((x) => x.scene.id === id)?.lights ?? this.extra.get(id), scene = own ? { lights: own } : HOMES[this.id].scenes.find((x: any) => `scene.${x.id}` === id);
     for (const [device, s] of Object.entries<any>(scene.lights)) {
       const main = this.mainOf(device);
       if (this.draft[main]?.state === "unavailable") continue;
@@ -601,6 +660,7 @@ export class World extends EventTarget {
         id: m.id, name: m.name, icon: m.icon, room: m.room, plays: m.plays,
         // for the light of a room: who lights up and when, so that the screen can play along
         on: starts(room ? on.filter((c) => c.on) : on), ...(room ? { off: starts(this.cues(m, false)) } : {}),
+        ...(room ? {} : { colors: ((last) => (last.length ? last : on.filter((c) => c.on)))([...new Map(on.map((c) => [c.lamp, c])).values()].filter((c) => c.on)).map((c): SceneColour => ({ ...(c.rgb ? wheel(c.rgb) : { k: c.kelvin ?? 2700 }), l: Math.round(c.level ?? 100) })).filter((c, i, all) => all.findIndex((x) => alike(x, c)) === i).slice(0, 5) }),
         ...(stands ? { now: true } : {}), ...(run?.until && run.until > Date.now() ? { until: new Date(run.until).toISOString() } : {}),
       }];
     }).sort((a, b) => +(b.plays === "room") - +(a.plays === "room"));
@@ -692,6 +752,8 @@ export class World extends EventTarget {
   }
 
   /** Everybody is out and TARS is watching already, for looking at it without waiting. */
+  /** a proposal of an AI waits, or it has been answered */
+  waits(on: boolean) { const offer = on ? "proposal" as const : null; if (this.home.offer !== offer) this.tell({ offer }); }
   away() {
     const mode = this.home.modes.away;
     if (mode) { this.tell({ modes: { ...this.home.modes, away: { ...mode, on: true } } }); this.write(mode.entity, "on", this.draft[mode.entity]!.attributes); }
@@ -717,6 +779,7 @@ export class World extends EventTarget {
     if (typeof m.type === "string" && m.type.startsWith("tars/guests/")) return this.hosts.ask(m as { type: string });
     if (typeof m.type === "string" && m.type.startsWith("tars/extras/")) return this.shelf.ask(m);
     if (m.type === "tars/home/moment") { this.moment(m); return null; }
+    if (typeof m.type === "string" && m.type.startsWith("tars/home/scenes/")) return this.scenes(m);
     if (m.type === "tars/home/mode") { this.roomMode(m); this.refresh(); return null; }
     if (m.type === "tars/home/tones") {
       const room = this.home.rooms.find((r) => r.id === m.room), tones = m.tones as Place[] | undefined;
@@ -731,6 +794,12 @@ export class World extends EventTarget {
       return null;
     }
     if (m.type === "tars/start_page") { this.tell({ offer: null }); return { on: m.on, asked: true }; }
+    if (m.type === "tars/home/day") {
+      const now = new Date(), today = new Date(now.getTime() - 180 * 60_000);
+      this.turn = m.to === "plan" ? undefined : { to: m.to as "night", day: today.toDateString(), minute: now.getHours() * 60 + now.getMinutes() + (now.getDate() === today.getDate() ? 0 : 1440) };
+      this.clockwork();
+      return null;
+    }
     if (m.type === "tars/home/wake") {
       const w = this.home.wake, date = (m.date as string | undefined) ?? (w && w.days.find((d) => d.at !== null || d.usual !== null)?.date), day = w?.days.find((d) => d.date === date);
       if (!day) throw new Error("There is no such thing right now");

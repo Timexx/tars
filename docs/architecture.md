@@ -180,7 +180,7 @@ answer finds the same question once on the overview. `start_page.py` does what t
   never settings, people or other automations.
 - Files of the interface can be loaded without signing in, as with every integration. They never contain anything about
   the home. That only comes over the signed-in connection.
-- An AI can propose settings. Only a person can accept them, start TARS or replace an automation.
+- An AI can propose every setting, those about people, guests and cameras only if an administrator has allowed it. Only a person can accept a proposal, start TARS or replace an automation.
 - The key for a paired Hue Bridge lies in a file of its own in `.storage`. It is in no setting, export, answer or log, and
   only goes to the bridge that showed the same certificate as while pairing.
 - Recordings of the cameras are only for administrators and the people they have chosen, checked on the server for every single request. Nobody else learns that there are any,

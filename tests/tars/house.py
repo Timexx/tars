@@ -74,7 +74,7 @@ class House:
         settings["others"] = {}
         settings["roomModes"] = []
         settings["options"] = {
-            "motion": {"rooms": [], "minutes": 5, "without": [], "dark": []},
+            "motion": {"rooms": [], "minutes": 5, "without": [], "dark": [], "each": {}},
             "evening": {"on": [], "off": [], "when": "dark"},
             "follow": {"lamps": []},
             "wake": {"lamps": []},

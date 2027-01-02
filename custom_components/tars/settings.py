@@ -9,7 +9,20 @@ from typing import Any
 
 import probatio as vol
 
-from .const import DAY_END, DAY_START, FEATURES, HOLDS, KEPT_MONTHS, LANGUAGES, LEVELS, MOTIONS, PHASES, PICTURES, POWERS
+from .const import (
+    DARK_LUX,
+    DAY_END,
+    DAY_START,
+    FEATURES,
+    HOLDS,
+    KEPT_MONTHS,
+    LANGUAGES,
+    LEVELS,
+    MOTIONS,
+    PHASES,
+    PICTURES,
+    POWERS,
+)
 
 VERSION = 1
 MAX_ROOMS = 100
@@ -42,6 +55,7 @@ def _number(low: int, high: int) -> vol.All:
     return vol.All(_whole, vol.Range(min=low, max=high))
 
 
+TRUE = vol.All(bool, vol.Equal(True))
 ID = _text(255, 1)
 NAME = _text(80, 1)
 IDS = vol.All([ID], vol.Length(max=MAX_ITEMS), _unique)
@@ -98,7 +112,7 @@ def _one_colour(goal: dict[str, Any]) -> dict[str, Any]:
 
 
 GOAL = vol.Any(
-    {vol.Required("off"): vol.All(bool, vol.Equal(True))},
+    {vol.Required("off"): TRUE},
     vol.All({vol.Required("day"): _number(1, 200), **_COLOUR}, _one_colour),
     vol.All({vol.Required("bri"): _number(1, 100), **_COLOUR}, _one_colour),
 )
@@ -119,6 +133,8 @@ STEPS = vol.All(
                 vol.Required("at"): _number(0, LONGEST),
                 vol.Required("len"): _number(0, LONGEST),
                 vol.Required("to"): vol.Any("look", "off", GOAL),
+                # only if somebody is still there by then
+                vol.Optional("stay"): TRUE,
             },
             _within,
         )
@@ -138,6 +154,8 @@ def _moment(moment: dict[str, Any]) -> dict[str, Any]:
             raise vol.Invalid("a step belongs to lamps that do not exist")
     if "off" in moment and moment["plays"] != "room":
         raise vol.Invalid("only the light of a room has a way off")
+    if any("stay" in step for step in (*(moment["on"] if moment["plays"] != "room" else ()), *moment.get("off", ()))):
+        raise vol.Invalid("only the light of a room can wait for somebody to stay")
     return moment
 
 
@@ -239,6 +257,35 @@ MORNING_LIGHT = vol.All(
 )
 
 
+def _dark_before_bright(room: dict[str, Any]) -> dict[str, Any]:
+    if "bright" in room and room["bright"] <= room.get("lux", DARK_LUX):
+        raise vol.Invalid("a room is bright below the point at which it is dark")
+    return room
+
+
+# what light on motion does differently in one room, see "One room of its own" in docs/features.md. Without an entry, or
+# without a field, a room is like all others.
+MOTION_ROOM = vol.All(
+    {
+        # seconds after which the light goes off behind somebody
+        vol.Optional("after"): _number(5, 14_400),
+        # below so many lux it is dark, and above so many the light goes off again although somebody is there
+        vol.Optional("lux"): _number(1, 2000),
+        vol.Optional("bright"): _number(2, 5000),
+        # what somebody has set by hand ends as soon as the room is empty
+        vol.Optional("empty"): TRUE,
+        # Light somebody has chosen gives way to the normal one while somebody is there, and comes back afterwards. Not
+        # after more minutes than these, and only while there is light in the room `with`.
+        vol.Optional("back"): {vol.Required("minutes"): _number(1, 240), vol.Optional("with"): ID},
+        # also while nobody is at home
+        vol.Optional("away"): TRUE,
+    },
+    _dark_before_bright,
+)
+# how one of the lamps that wake is different: it begins so many minutes later, and never gets brighter than this
+WAKE_LAMP = {vol.Optional("after"): _number(1, 19), vol.Optional("most"): _number(1, 100)}
+
+
 def _no_picture() -> dict[str, Any]:
     return {"picture": "none", "animals": True}
 
@@ -249,18 +296,30 @@ OPTIONS = {
         vol.Required("minutes"): _number(1, 240),
         vol.Required("without"): IDS,
         vol.Required("dark"): IDS,
+        # missing in the same way as `house.power`
+        vol.Optional("each", default=dict): vol.All({ID: MOTION_ROOM}, vol.Length(max=MAX_ROOMS)),
     },
     vol.Required("evening"): {
         vol.Required("on"): IDS,
         vol.Required("off"): IDS,
         vol.Required("when"): vol.In(("dark", "evening")),
-        # without these three it is as bright as the day wants it, until the night begins, and only in the evening
+        # without these it is as bright as the day wants it, until the night begins, and only in the evening
         vol.Optional("level"): _number(1, 100),
         vol.Optional("until"): {vol.Required("work"): LATE, vol.Required("free"): LATE},
         vol.Optional("morning"): MORNING_LIGHT,
+        # the time at which everything in `off` goes off, instead of the beginning of the night
+        vol.Optional("offAt"): {vol.Required("work"): LATE, vol.Required("free"): LATE},
     },
     vol.Required("follow"): {vol.Required("lamps"): IDS},
-    vol.Required("wake"): {vol.Optional("room"): ID, vol.Required("lamps"): IDS},
+    vol.Required("wake"): {
+        vol.Optional("room"): ID,
+        vol.Required("lamps"): IDS,
+        vol.Optional("each"): vol.All({ID: WAKE_LAMP}, vol.Length(max=MAX_ITEMS)),
+        # minutes after the alarm time until it goes off. Missing: an hour
+        vol.Optional("stays"): _number(5, 240),
+        # not while TARS knows that nobody is at home
+        vol.Optional("home"): TRUE,
+    },
     vol.Required("timer"): {vol.Required("devices"): IDS},
     vol.Required("climate"): {
         vol.Required("rooms"): IDS,
@@ -352,6 +411,8 @@ SCHEMA = vol.Schema(
                 # whether the light turns into that of the evening when the sun sets, also before the evening begins.
                 # Missing in the same way. Nobody's light changes with an update.
                 vol.Optional("dusk", default=False): bool,
+                # whoever stays in one of these rooms in the morning, from this minute on, is up. So the day begins.
+                vol.Optional("up"): {vol.Required("rooms"): IDS, vol.Required("from"): _number(DAY_START, 720)},
             },
             vol.Required("messages"): {
                 vol.Required("people"): vol.All(

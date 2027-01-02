@@ -35,6 +35,8 @@ class Look:
     level: float | None = None
     kelvin: int | None = None
     rgb: Rgb | None = None
+    # such as a candle. It has colours of its own, so it comes without one.
+    effect: str | None = None
 
     @property
     def coloured(self) -> bool:
@@ -44,10 +46,20 @@ class Look:
 DARK: Final = Look(False, 0)
 
 
+def packed(look: Look) -> list[Any]:
+    """To be saved."""
+    return [look.on, look.level, look.kelvin, list(look.rgb) if look.rgb else None, look.effect]
+
+
+def unpacked(saved: list[Any]) -> Look:
+    on, level, kelvin, rgb, *effect = saved  # without an effect until version 1.2
+    return Look(on, level, kelvin, (rgb[0], rgb[1], rgb[2]) if rgb else None, effect[0] if effect else None)
+
+
 @dataclass(frozen=True, slots=True)
 class Cue:
     """What one lamp does, and when. `share`: it goes with the light of the day, with that many percent of it.
-    `own`: it has a colour of its own."""
+    `own`: it has a colour of its own. `stay`: only if somebody is still there by then."""
 
     lamp: str
     at: int
@@ -55,6 +67,7 @@ class Cue:
     look: Look
     share: int | None = None
     own: bool = False
+    stay: bool = False
 
 
 def _round(value: float) -> int:
@@ -120,7 +133,7 @@ def resolve(
             if step["to"] != "off":
                 goal = goal_of(moment, lamp, phase) if step["to"] == "look" else step["to"]
             own = "kelvin" in goal or "rgb" in goal
-            cues.append(Cue(lamp, step["at"], step["len"], look_of(goal, light), goal.get("day"), own))
+            cues.append(Cue(lamp, step["at"], step["len"], look_of(goal, light), goal.get("day"), own, "stay" in step))
     return sorted(cues, key=lambda cue: cue.at)
 
 

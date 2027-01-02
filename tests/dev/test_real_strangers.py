@@ -37,6 +37,11 @@ FOR_EVERYBODY = {
     "tars/home/moment": {"room": "living_room", "on": True},
     "tars/home/mode": {"mode": "mode_trial", "on": True},
     "tars/home/press": {"message_id": "x", "button": 0},
+    "tars/home/day": {"to": "night"},
+    # "!" is a scene that somebody of this home has saved
+    "tars/home/scenes/sort": {"room": "living_room", "top": [], "more": ["!"]},
+    "tars/home/scenes/save": {"room": "living_room", "name": "Theirs"},
+    "tars/home/scenes/change": {"scene": "!", "do": "delete"},
     "tars/extras": {},
     "tars/extras/remember": {"extra": "trial", "key": "seen", "value": 1},
 }
@@ -58,6 +63,7 @@ ACTIONS = {
     "play": {"room": "living_room"},
     "light": {"room": "living_room", "on": False},
     "record": {"place": "x"},
+    "day": {"to": "night"},
 }
 
 
@@ -138,7 +144,9 @@ class Strangers(CameraNight):
         entries = sorted(each["entry_id"] for each in self.request("/api/config/config_entries/entry"))
         extras = self.ask({"type": "tars/extras/list"}), self.extras(self.login["token"])["order"]
         reports = len(self.ask({"type": "tars/camera/list", "count": 50})[0]["reports"])
-        return now["settings"], now["revision"], lamps, entries, extras, reports
+        scenes = json.loads((self.folder / ".storage" / "tars.scenes").read_text(encoding="utf-8"))["data"]
+        phase = self.states()["sensor.tars_day_phase"]["state"]
+        return now["settings"], now["revision"], lamps, entries, extras, reports, scenes, phase
 
 
 @pytest.fixture(scope="module")
@@ -172,6 +180,11 @@ def home(tmp_path_factory):
         _, found = instance.ask({"type": "tars/extras/list"}, {"type": "tars/extras/set", "extra": "trial", "key": "word", "value": "mine"})
         assert [each["id"] for each in found] == ["trial"]
         instance.ask({"type": "tars/extras/turn", "extra": "trial", "on": True})
+        main = next(each["entities"]["main"] for each in devices if each["id"] == lamp)
+        instance.call("light.turn_on", {"entity_id": main})
+        wait_for(lambda: instance.states()[main]["state"] == "on", 20)
+        [made] = instance.ask({"type": "tars/home/scenes/save", "room": "living_room", "name": "Ours"})
+        instance.scene = made["scene"]
         yield instance
     finally:
         instance.stop()
@@ -209,13 +222,22 @@ def test_who_only_looks_changes_nothing(home) -> None:
     before = home.everything()
     device = next(each["id"] for each in home.ask({"type": "tars/get"})[0]["inventory"]["devices"] if each["kind"] == "media")
     for name, values in FOR_EVERYBODY.items():
-        values = {key: device if value == "?" else value for key, value in values.items()}
+        values = {key: {"?": device, "!": home.scene}.get(str(value), value) for key, value in values.items()}
         [answer] = home.tried("reader", {"type": name, **values})
         assert (answer is None) == (name in LOOKING | {"tars/home/dismiss"}) or answer in NO, (name, answer)
     for action, data in ACTIONS.items():
         with pytest.raises(urllib.error.HTTPError) as refused:
             home.request(f"/api/services/tars/{action}", data, token=home.login["reader"]["token"])
         assert refused.value.code == 401, action
+    assert home.everything() == before
+
+
+def test_who_may_switch_no_lamp_of_a_scene_hears_nothing_of_it(home) -> None:
+    """Also not whether there is one: the answer is the same as for one nobody has ever saved."""
+    before = home.everything()
+    for what in ({"do": "delete"}, {"do": "light"}, {"do": "back"}, {"name": "Theirs"}):
+        answers = home.tried("reader", *({"type": "tars/home/scenes/change", "scene": scene, **what} for scene in (home.scene, "never")))
+        assert set(answers) <= NO, (what, answers)
     assert home.everything() == before
 
 

@@ -1,6 +1,6 @@
 // Design preview: the real assistant and settings with a played Home Assistant around them.
 import type { Paired } from "../src/core/bridge";
-import { playAi, proposed, spare } from "./ai";
+import { calm, playAi, proposed, spare } from "./ai";
 import { played } from "./report";
 import "@fontsource-variable/geist/wght.css";
 import { LitElement, css, html, nothing } from "lit";
@@ -56,6 +56,7 @@ class Preview extends LitElement {
     // ?extras: what people have built themselves, one of them with a mistake. ?extras=own: what you are building right now
     this.engine = q.has("extras") ? engineOf(this.world.shelf) : undefined;
     if (trouble) this.world.trouble();
+    if (q.has("scenes")) this.world.many(Number(q.get("scenes")));
     this.world.addEventListener("change", () => this.requestUpdate()); this.world.play();
     // ?guests: somebody is here already
     const spare = this.store.s.options.guests.rooms[0];
@@ -117,6 +118,7 @@ class Preview extends LitElement {
       subscribeMessage: (heard: (x: never) => void, m: { type: string }) => { const w = (this.world ??= this.playing()); if (m.type === "tars/home") { heard(w.home as never); return Promise.resolve(() => Promise.resolve()); } return w.listen(heard, m); },
     }) as never, () => (this.world ??= this.playing()).states, () => ({ name: "Robin", admin: true }), () => this.store.s.language, load),
     report: async () => played(this.store),
+    lux: (entity) => (entity.includes("kitchen") ? 120 : 38) + Math.round(5 * Math.sin(Date.now() / 9000)),
     // &lost: the sound of a camera can't be taken out
     space: async () => { const { now } = (this.world ??= this.playing()).eyes; if (!now?.keep) throw new Error("Unknown command"); return { ...now.keep, lost: new URLSearchParams(location.search).has("lost") ? now.cameras.slice(0, 1).map((c) => c.name) : [] }; },
     older: async (months) => (await (this.world ??= this.playing()).ask<{ count: number }>({ type: "tars/camera/older", months })).count,
@@ -137,13 +139,16 @@ class Preview extends LitElement {
     this.begin(home, q.get("view") === "settings" ? "settings" : "home"); if (q.has("trouble")) this.enter(true);
     // &page=moments&moment=arrive_living_room opens a page of the settings
     // &picture=forest&animals=off&sky=dark&snow=now: a cover picture, see world.ts for the sky
-    // &proposal: an AI has suggested something already
-    if (q.has("proposal")) { spare(this.store.s); this.store.hears(proposed(this.store, "mcp", this.lang)); }
+    // &proposal: an AI has suggested something already, &proposal=small something that needs no second look
+    // &whole: it may also see and set people, guests and cameras
+    if (q.has("whole")) this.store.hears(this.store.proposal, { ...this.store.ai, whole: true });
+    if (q.has("proposal")) { spare(this.store.s); this.store.hears(q.get("proposal") === "small" ? calm(this.store, this.lang) : proposed(this.store, "mcp", this.lang)); this.world?.waits(true); this.store.addEventListener("change", () => this.world?.waits(!!this.store.proposal)); }
     const page = q.get("page");
     if (page) this.shows(page, q.get("moment") ?? "");
+    // &path=room/living_room&open=scenes&scenes=40: all scenes of a room, and so many more of them
     // &open=wake, &open=evening or &open=living_blind: a sheet. &at=2027-01-07T20:40 is another time of the day, see index.html
     const open = q.get("open");
-    if (open) void this.updateComplete.then(() => { const el = this.renderRoot.querySelector("tars-home") as unknown as { _sheet: unknown; updateComplete: Promise<unknown> } | null; void el?.updateComplete.then(() => (el._sheet = open === "wake" || open === "evening" ? { is: open } : { is: "device", id: open })); });
+    if (open) void this.updateComplete.then(() => { const el = this.renderRoot.querySelector("tars-home") as unknown as { _sheet: unknown; updateComplete: Promise<unknown> } | null; void el?.updateComplete.then(() => (el._sheet = open === "wake" || open === "evening" ? { is: open } : open === "scenes" ? { is: "scenes", room: this.path.slice(5) } : { is: "device", id: open })); });
   }
   private shows(page: string, moment = "") { void this.updateComplete.then(() => this.renderRoot.querySelector("tars-settings")?.dispatchEvent(new CustomEvent("show", { detail: { page, moment } }))); }
   private opens(page?: string) { this.view = "settings"; const [name = "", moment] = (page ?? "").split("/"); if (name) this.shows(name, moment); }
@@ -160,9 +165,10 @@ class Preview extends LitElement {
       <section><div class="card"><h2>${t("pause.title")}</h2><p class="note">${t("pause.text")}</p><button class="btn pri" @click=${() => (this.view = "setup")}>${t("pause.resume")}</button></div>
       <button class="notice" @click=${() => (this.view = "setup")}>${icon("bell")}<span>${this.w("notice")}</span></button></section></div>`;
   }
+  private desk = async () => ({ store: this.store, ai: playAi(() => this.store), settled: async () => {}, close: () => {} });
   private live() {
     const w = this.world!;
-    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${(page?: string) => this.opens(page)} .cameras=${w.eyes.now} .listen=${w.listen} .extras=${this.engine} .user=${{ name: "Robin", admin: true }} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
+    return html`<tars-home .home=${w.home} .visits=${w.home.guests ? w.hosts.now : undefined} .states=${w.states} .path=${this.path} .call=${w.call} .ask=${w.ask} .settings=${(page?: string) => this.opens(page)} .desk=${this.desk} .cameras=${w.eyes.now} .listen=${w.listen} .extras=${this.engine} .user=${{ name: "Robin", admin: true }} @go=${(e: CustomEvent<string>) => { this.path = e.detail; this.requestUpdate(); }}></tars-home>`;
   }
   render() {
     const v = this.view;

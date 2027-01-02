@@ -141,6 +141,11 @@ describe("the scene a room is in", () => {
     expect(of(scene("cosy", 10), on("a", 11, "off"), on("b", 11, "off"))).toBeUndefined();
     expect(of(ent("scene.cosy", "unknown"), on("a", 1), on("b", 1))).toBeUndefined();
   });
+  it("is the same one, whichever of several with its name was used", () => {
+    const twins = room({ scenes: [{ id: "scene.cosy", name: "Cosy", twins: ["scene.cosy_2"] }, { id: "scene.bright", name: "Bright" }] });
+    expect(sceneNow(twins, lamps, states(scene("cosy", 10), scene("bright", 20), scene("cosy_2", 30), on("a", 31), on("b", 31)))).toBe("scene.cosy");
+    expect(watched(home([], { rooms: [twins] }))).toContain("scene.cosy_2");
+  });
   it("is not upset by a lamp that dropped out later", () => expect(of(scene("cosy", 10), on("a", 11), on("b", 50, "unavailable"))).toBe("scene.cosy"));
 });
 

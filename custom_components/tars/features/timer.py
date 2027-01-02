@@ -13,6 +13,7 @@ from homeassistant.core import Event, State, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from ..const import EVENT_TIMER
 from ..layers.automatic import ENDABLE, NOTHING, lamp_entity
 from . import Feature, Json
 
@@ -79,9 +80,12 @@ class Timer(Feature):
         if self.hass.states.get(entity) is None and er.async_get(self.hass).async_get(device) is None:
             return False
         self._unfail(device)
-        self._drop(device)
-        if minutes is not None:
-            self._ends[device] = _End(dt_util.utcnow() + timedelta(minutes=minutes), self._is_on(device))
+        if minutes is None:
+            self._drop(device, "cancelled")
+        else:
+            self._drop(device)
+            self._ends[device] = end = _End(dt_util.utcnow() + timedelta(minutes=minutes), self._is_on(device))
+            self._say(device, "set", {"minutes": minutes, "at": dt_util.as_local(end.at).isoformat()})
         self.async_review()
         return True
 
@@ -100,7 +104,7 @@ class Timer(Feature):
     def async_review(self) -> None:
         chosen = self._chosen_devices() if self.active else set()
         for device in self._ends.keys() - chosen:
-            self._drop(device)
+            self._drop(device, "cancelled")
         for device in list(self._failed):
             if device not in chosen or self._is_off(device):
                 self._unfail(device)
@@ -170,7 +174,8 @@ class Timer(Feature):
         else:
             self._unfail(device)
             if end and end.seen_on:
-                self._drop(device)
+                # somebody was faster, unless it is TARS that is just switching it off
+                self._drop(device, "ended" if device in self._trying else "cancelled")
         self._keep()
 
     @callback
@@ -191,7 +196,7 @@ class Timer(Feature):
                     self.after(f"end {device}", AGAIN, partial(self._due, device))
                     return
                 failed = True
-        self._drop(device)
+        self._drop(device, "failed" if failed else "ended")
         if failed:
             self._failed.add(device)
         self._keep()
@@ -200,10 +205,18 @@ class Timer(Feature):
             await self.tars.messages.async_notify("normal", message, tag=_tag(device))
 
     @callback
-    def _drop(self, device: str) -> None:
-        self._ends.pop(device, None)
+    def _drop(self, device: str, why: str | None = None) -> None:
+        """`why` is for the others, see `_say`."""
+        if self._ends.pop(device, None) is not None and why:
+            self._say(device, why)
         self._trying.pop(device, None)
         self.forget(f"end {device}")
+
+    @callback
+    def _say(self, device: str, what: str, more: Json | None = None) -> None:
+        """For your own automations: "set", "ended", "cancelled" or "failed". docs/build.md promises it."""
+        entity_id = self._entity(device) or device
+        self.hass.bus.async_fire(EVENT_TIMER, {"entity_id": entity_id, "what": what, **(more or {})})
 
     @callback
     def _unfail(self, device: str) -> None:

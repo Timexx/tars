@@ -3,7 +3,7 @@
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { arrange, canSplit, leave, newId, ownWayOff, reorder, split, type Target } from "../core/compose";
 import { lightAt } from "../core/curve";
-import { PHASES, isLamp, nameOf, type Device, type Glow, type Goal, type Moment, type Phase } from "../core/model";
+import { PHASES, isLamp, nameOf, type Device, type Glow, type Goal, type Moment, type Phase, type Step } from "../core/model";
 import { goalOf, lengthOf, stepsOf } from "../core/moment";
 import type { Store } from "../core/store";
 import { say, type Key, type Say } from "../core/texts";
@@ -29,6 +29,8 @@ export interface Live {
 export const MOMENT_ICONS: IconName[] = ["arrive", "film", "dinner", "winddown", "evening", "read", "party", "night", "early", "day", "media", "flash", "guests", "bulb", "moment"];
 const WHITES = [2200, 2700, 4000], AMBER: Rgb = [255, 140, 58], ORANGE: Rgb = [255, 112, 34];
 
+/** milliseconds: before this, whoever has come in counts as there anyway (see `_somebody` in choreo.py) */
+const STAYS = 10_000;
 export class TarsMoment extends LitElement {
   static properties = { store: { attribute: false }, live: { attribute: false }, mid: {}, _on: { state: true }, _phase: { state: true }, _track: { state: true }, _step: { state: true }, _lamps: { state: true }, _pic: { state: true }, _said: { state: true }, _making: { state: true }, _joining: { state: true }, _draft: { state: true }, _playing: { state: true }, _real: { state: true }, _tried: { state: true }, _wheel: { state: true }, _more: { state: true }, _add: { state: true }, _moved: { state: true } };
   store!: Store;
@@ -282,7 +284,7 @@ export class TarsMoment extends LitElement {
     return html`<section class="card insp" aria-live="off"><div class="ih">${some.length ? html`<button class="round" aria-label=${t("nav.back")} @click=${() => { this._lamps = []; this._moved = false; }}>${icon("back", 18)}</button><h2>${some.length > 1 ? t("moment.lamps.n", some.length) : this.name(some[0])}</h2>` : html`<input class="nm2" aria-label=${t("moment.track.name")} maxlength="80" autocomplete="off" .value=${x.name} @change=${(e: Event) => { const el = e.target as HTMLInputElement, v = el.value.trim(); if (v) this.edit((m) => (m.tracks.find((y) => y.id === x.id)!.name = v)); else el.value = x.name; }} @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") (e.target as HTMLElement).blur(); }}><i class="pen" aria-hidden="true">${icon("edit", 15)}</i>`}
         ${!some.length && mine.length > 1 ? html`<div class="seg mini" role="radiogroup">${mine.map((y, i) => html`<button role="radio" aria-label=${t("moment.step.n", i + 1)} aria-checked=${y.id === s?.id} @click=${() => (this._step = y.id)}>${i + 1}</button>`)}</div>` : nothing}</div>
       ${auto ? html`<p class="note">${t("moment.way.back")}</p><button class="btn" @click=${() => this.edit((m) => (m.off = ownWayOff(m)))}>${t("moment.way.own")}</button>` : html`${this.goalCard()}
-        ${some.length || !s ? nothing : html`<div class="dials">${dial("at", s.at)}${dial("len", s.len)}</div>`}
+        ${some.length || !s ? nothing : html`<div class="dials">${dial("at", s.at)}${dial("len", s.len)}</div>${this._on && this.m.plays === "room" && (s.stay || s.at >= STAYS) ? this.staying(s) : nothing}`}
         ${some.length ? this.moving(some) : html`<div class="acts">${mine.length < 6 ? html`<button class="chip" @click=${() => { let id = ""; this.edit((m) => { const list = this.stepsIn(m), next = andThen(list, x.id); id = next.id; list.push(next); }); this._step = id; }}>${icon("next", 16)}${t("moment.step.add")}</button>` : nothing}
           ${mine.length > 1 && s ? html`<button class="chip" @click=${() => { this.edit((m) => { const list = this.stepsIn(m), i = list.findIndex((y) => y.id === s.id); list.splice(i, 1); }); this._step = ""; }}>${icon("trash", 16)}${t("moment.step.remove")}</button>` : nothing}
           ${one ? html`<button class="chip" @click=${() => { this._lamps = [x.lamps[0]]; this._moved = true; }}>${icon("swap", 16)}${t("moment.lamp.move")}</button>` : nothing}
@@ -290,6 +292,12 @@ export class TarsMoment extends LitElement {
           ${!one && this.m.tracks.length > 1 ? html`<button class="chip" aria-expanded=${this._joining} @click=${() => (this._joining = !this._joining)}>${icon("merge", 16)}${t("moment.group.join")}</button>` : nothing}
           ${!this._on ? html`<button class="chip" @click=${() => { this.edit((m) => { delete m.off; }); this._step = ""; }}>${icon("undo", 16)}${t("moment.way.auto")}</button>` : nothing}</div>
           ${this._joining ? html`<div class="join"><h3 class="lab">${t("moment.group.join.with")}</h3><div class="chips">${this.m.tracks.filter((y) => y !== x).map((y) => html`<button class="chip" @click=${() => { this.put([...x.lamps], { track: y.id }); this._lamps = []; }}>${y.name}</button>`)}</div></div>` : nothing}`}`}</section>`;
+  }
+  /** A step much later can be only for whoever stays: nobody needs it bright when they have only passed through. */
+  private staying(s: Step) {
+    const t = this.t, on = !!s.stay, sensed = this.store.inv.devices.some((d) => (d.kind === "motion" || d.kind === "presence") && this.s.devices[d.id]?.room === this.m.room && !this.s.devices[d.id].hidden);
+    // without a sensor somebody always counts as there
+    return !sensed && !on ? nothing : html`<button class="stays" role="switch" aria-checked=${on} @click=${() => { haptic(this, "selection"); this.edit((m) => { const x = m.on.find((y) => y.id === s.id)!; if (x.stay) delete x.stay; else x.stay = true; }); }}><b>${t("moment.stay")}</b><i class="sw"></i></button>`;
   }
   /** A new group by hand: tap the lamps, give it a name, done. The groups of the room from the settings are a short cut. */
   private making({ name }: { name: string }) {
@@ -332,6 +340,7 @@ export class TarsMoment extends LitElement {
     .only { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; line-height: 1.35; color: var(--warm); } .only span { flex: 1 1 150px; } .only button { min-height: 44px; margin: -10px 0; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; color: var(--text); }
     .sws { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; } .swatch { width: 44px; height: 44px; border-radius: 50%; background: var(--c); color: #2a1c10; display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); transition: transform .5s var(--spring), box-shadow .24s; } .swatch:active { transform: scale(.9); transition-duration: .12s; } .swatch[aria-checked="true"], .own { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--text); } .any { color: var(--text); } .any:not(.own) { background: conic-gradient(from 90deg, #c8503c, #c9a13c, #57a35a, #4a94a8, #4f63b5, #a4559a, #c8503c); }
     .own { color: #1b1410; } tars-wheel { animation: come .4s var(--out); padding: 6px 0; } tars-wheel::part(w) { max-width: 240px; }
+    .stays { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 56px; padding: 10px 14px 10px 16px; border-radius: 18px; background: var(--row); text-align: left; } .stays b { font-weight: 450; }
     .dials { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .dial .lab { margin-bottom: 4px; } .time { display: flex; align-items: center; justify-content: space-between; gap: 2px; } .time .round { background: var(--row-hi); } .time b { font-weight: 450; font-size: 14.5px; letter-spacing: -.02em; text-align: center; line-height: 1.15; white-space: nowrap; } @container (max-width: 340px) { .time b { font-size: 12.5px; white-space: normal; } }
     .acts { display: flex; flex-wrap: wrap; gap: 8px; } .insp .chip:not([aria-pressed="true"]) { background: var(--row-hi); } .chip small { font-size: 12.5px; opacity: .7; margin-right: -2px; }
     .when { display: grid; gap: 14px; } .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; } .go { min-width: 126px; } .live { display: flex; align-items: center; gap: 10px; min-height: 44px; } .fast { font-size: 14px; } .way { flex: 0 0 220px; margin-left: auto; } header .way { display: none; } .add { display: grid; gap: 10px; justify-items: start; } .pop { animation: come .4s var(--out); }

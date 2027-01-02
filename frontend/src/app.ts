@@ -6,10 +6,12 @@ import type { Home } from "./core/home";
 import { watched, type States } from "./core/live";
 import type { Lang } from "./core/model";
 import { tendBar, type Bar } from "./core/sidebar";
-import type { Connection } from "./core/sync";
+import { Sync, type Connection } from "./core/sync";
 import type { Visits } from "./guest/types";
 import { say } from "./core/texts";
 import "./home/home";
+import type { Desk } from "./home/offer";
+import { aiActions } from "./setup/ai-link";
 import type { Extras } from "./core/extras";
 import { Engine } from "./extras/engine";
 import { kit } from "./extras/kit";
@@ -105,6 +107,12 @@ export class TarsApp extends LitElement {
     else navigate(to, here.startsWith("extra/") && path.startsWith("extra/"));
   }
 
+  /** A proposal of an AI waits: the settings it is about. Home Assistant gives them to administrators only. */
+  private desk = async (): Promise<Desk> => {
+    const link = this.link!, sync = new Sync(link, () => {}), store = await sync.open(this._home!.language).catch((e) => { sync.close(); throw e; });
+    return { store, ai: aiActions(() => link, () => sync), settled: () => sync.settled(), close: () => sync.close() };
+  };
+
   render() {
     const home = this._home, hass = this.hass, lang: Lang = home?.language ?? (hass?.language?.startsWith("de") ? "de" : "en"), t = say(lang);
     if (!home || !hass) return html`<div class="mid" role="status">${this._lost ? html`<h1 class="h">${t("home.lost")}</h1><p class="lead">${t("home.lost.sub")}</p>` : html`<i class="spin"></i><p>${t("home.wait")}</p>`}</div>`;
@@ -112,7 +120,7 @@ export class TarsApp extends LitElement {
     return html`<tars-home .home=${home} .visits=${this._visits} .cameras=${this._cameras} .extras=${this.extras} .user=${{ name: hass.user?.name ?? "", admin: !!hass.user?.is_admin }} .states=${hass.states} .path=${(this.route?.path ?? "").replace(/^\/|\/$/g, "")}
       .listen=${(callback: (event: unknown) => void, m: { type: string }) => this.hass!.connection.subscribeMessage(callback, m, { resubscribe: false })}
       .call=${(domain: string, service: string, data: object, ids: string[]) => this.hass!.callService(domain, service, data, { entity_id: ids }, false)}
-      .ask=${(m: { type: string }) => this.hass!.connection.sendMessagePromise(m)} .settings=${home.admin ? (page = "") => navigate(`/tars-settings${page && `/${page}`}`) : undefined}
+      .ask=${(m: { type: string }) => this.hass!.connection.sendMessagePromise(m)} .settings=${home.admin ? (page = "") => navigate(`/tars-settings${page && `/${page}`}`) : undefined} .desk=${home.admin ? this.desk : undefined}
       .menu=${this.narrow ? () => this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true })) : undefined}
       @go=${(e: CustomEvent<string>) => this.goTo(e.detail)}></tars-home>${nothing}`;
   }

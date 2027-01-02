@@ -1,6 +1,7 @@
 # How a release is made
 
-1. Raise `version` in `custom_components/tars/manifest.json` and on the badge of both README, and commit it.
+1. Raise `version` in `custom_components/tars/manifest.json` and on the badge of both README, run `.local/venv-ha/bin/python tools/release/keep.py`, and commit it.
+   That keeps the settings of an invented home as this version writes them. Every later version is tested with them, so that no update loses anything. What is new in the settings belongs into `extras` there.
 2. `sh dev/check.sh all` on a computer that has the private blocklist. GitHub only knows the public rules.
 3. Tag that commit with the same version, `v1.1.0`, and push the tag.
 4. GitHub runs all checks, builds the interface, packs `tars.zip` and makes a **draft**. Nobody else sees it.

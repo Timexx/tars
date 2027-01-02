@@ -20,11 +20,12 @@ from homeassistant.util.ulid import ulid_now
 
 from ..layers.automatic import Order, seen
 from ..layers.curve import Glow
-from ..layers.day import light_of, moment_at
+from ..layers.day import light_of
+from ..scene_looks import colours
 from . import Feature, Json
 from .by_hand import alike
 from .follow import COLOURS
-from .moments import DARK, Cue, Goal, Look, Moment, length_of, look_of, resolve, value
+from .moments import DARK, Cue, Goal, Look, Moment, length_of, look_of, packed, resolve, unpacked, value
 
 if TYPE_CHECKING:
     from ..hue import Wave
@@ -44,6 +45,10 @@ SHOWN_RUNNING: Final = 10_000
 SLACK: Final = 20
 # seconds, for what makes up for lost time
 SOFT: Final = 1.0
+# seconds in which a moment turns into how it looks at the next time of day
+TURN: Final = 60.0
+# who has left so shortly before may only be out of sight
+OUT_OF_SIGHT: Final = timedelta(seconds=10)
 # seconds for which the lamps of before the first try can be brought back
 BACK_LASTS: Final = 3600
 
@@ -114,6 +119,9 @@ class Choreo(Feature):
         self._back: tuple[datetime, dict[str, Look]] | None = None
         # entity -> lamp, of everything that is watched
         self._entities: dict[str, str] = {}
+        # by moment: lamps that would have got brighter had somebody stayed
+        self._missed: dict[str, set[str]] = {}
+        self._phase: str | None = None
 
     def begin(self) -> None:
         self._load()
@@ -125,6 +133,7 @@ class Choreo(Feature):
         self.stops += [
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._lamp_changed, event_filter=concerns),
             self.tars.automatic.async_listen(self._verify),
+            self.tars.day.async_listen(self._day_changed),
         ]
 
     async def async_stop(self) -> None:
@@ -143,6 +152,7 @@ class Choreo(Feature):
             for run in list(self._runs.values()):
                 self._end(run)
             self._stands.clear()
+            self._missed.clear()
             self._forget_back()
         else:
             for run in list(self._runs.values()):
@@ -157,6 +167,8 @@ class Choreo(Feature):
                 if (found := self.moment(moment)) is None or not self.things.room(found["room"]):
                     del self._stands[moment]
             self._verify()
+            # it may have become another time of day before the last start
+            self._day_changed()
         self._changed()
 
     # ------------------------------------------------------------------ what there is
@@ -223,8 +235,14 @@ class Choreo(Feature):
             found["on"] = _starts(resolve(moment, True, phase, light, lamps), lit=True)
             if moment["plays"] == "room":
                 found["off"] = _starts(resolve(moment, False, phase, light, lamps), lit=False)
-            elif (stand := self._stands.get(moment["id"])) and stand.lamps:
-                found["now"] = True
+            else:
+                if (stand := self._stands.get(moment["id"])) and stand.lamps:
+                    found["now"] = True
+                # how it looks at its end, or on the way there if it ends in the dark
+                cues = resolve(moment, True, phase, light, lamps)
+                last = {cue.lamp: cue.look for cue in cues}
+                if seen_as := colours(last.values()) or colours(cue.look for cue in cues):
+                    found["colors"] = seen_as
             ends = [
                 run.start + run.length / 1000
                 for run in self._runs.values()
@@ -271,6 +289,7 @@ class Choreo(Feature):
             for run in [run for run in self._runs.values() if run.moment == moment and not run.tried]:
                 self._end(run)
         self._take({cue.lamp for cue in cues})
+        self._missed.pop(moment, None)
         run = self._run(found, on, cues, phase, by=by, reason=reason, start=dt_util.utcnow().timestamp())
         if found["plays"] == "button" and on:
             self._stands[moment] = _Stand(run.key, set(), False)
@@ -359,6 +378,139 @@ class Choreo(Feature):
         )
         return True
 
+    def goals(self, room: str, lamps: Collection[str]) -> dict[str, Look]:
+        """What the light of a room makes of these lamps when somebody comes."""
+        if (light := self.light()) is None:
+            return {}
+        if (moment := self.moment(self.of_room(room) or "")) is None:
+            return dict.fromkeys(lamps, Look(True, light.level, light.kelvin))
+        usable = [lamp for lamp in self._usable(moment) if lamp in lamps]
+        return {cue.lamp: cue.look for cue in resolve(moment, True, self.tars.day.phase, light, usable)}
+
+    def _somebody(self, room: str) -> bool:
+        """Whether somebody is there. Where no sensor answers, nobody knows that the room is empty."""
+        states = [self.things.state(sensor) for sensor in self.things.sensors(room, "motion", "presence")]
+        seen = [state for state in states if state]
+        now = dt_util.utcnow()
+        return not seen or any(state.state == STATE_ON or now - state.last_changed < OUT_OF_SIGHT for state in seen)
+
+    @callback
+    def again(self, room: str) -> None:
+        """Somebody is back before the light has gone off: what waited for somebody to stay begins anew."""
+        moment = self.of_room(room)
+        if moment is None or not self._missed.get(moment) or any(run.moment == moment for run in self._runs.values()):
+            return
+        found, light, missed = self.moment(moment), self.light(), self._missed.pop(moment)
+        if found is None or light is None:
+            return
+        phase = self.tars.day.phase
+        mine = [lamp for lamp in missed if self._is_of(lamp, moment)]
+        if cues := [cue for cue in resolve(found, True, phase, light, mine) if cue.stay]:
+            start = dt_util.utcnow().timestamp()
+            run = self._run(found, True, cues, phase, by=None, reason="motion", start=start)
+            self._runs[run.key] = run
+            self._watch()
+            self._tick(run)
+            self._changed()
+
+    def _is_of(self, lamp: str, moment: str) -> bool:
+        """Whether the lamp is as this moment has left it on its way on."""
+        return self.tars.automatic.mark(lamp).rsplit("/", 2)[:-1] == [moment, "on"]
+
+    # ------------------------------------------------------------------ with the time of day
+
+    @callback
+    def _day_changed(self) -> None:
+        if (phase := self.tars.day.phase) != self._phase:
+            self._phase = phase
+            self._turn()
+
+    @callback
+    def _turn(self) -> None:
+        """Another time of day: the light of a room slowly becomes what its moment looks like now. Not where somebody
+        has changed it, and not a moment that somebody has started: it stays what they have chosen."""
+        if not self.active or self.away or (light := self.light()) is None:
+            return
+        automatic, hold, phase = self.tars.automatic, self.tars.hold, self.tars.day.phase
+        for moment in self.options["moments"]:
+            # one that is playing is looked at once more at its end
+            if moment["plays"] != "room" or any(run.moment == moment["id"] for run in self._runs.values()):
+                continue
+            mine = [lamp for lamp in self._usable(moment) if self._is_of(lamp, moment["id"])]
+            lit = [lamp for lamp in mine if (state := self.things.state(lamp)) and state.state == STATE_ON]
+            # who has asked TARS for this light still has it, also in the room that is held because of that
+            person, held = any(map(automatic.by_person, lit)), hold.is_held(moment["room"])
+            if not lit or (held and not (person and hold.is_by_hand(moment["room"]))):
+                continue
+            there = self._somebody(moment["room"])
+            last = {cue.lamp: cue for cue in resolve(moment, True, phase, light, mine) if there or not cue.stay}
+            groups: dict[str, tuple[Order, str, str, list[str]]] = {}
+            for lamp, cue in last.items():
+                if (why := automatic.why(lamp)) is None or self._is_so(lamp, cue):
+                    continue
+                values = light_values(cue.look) if cue.look.on else {}
+                follow = cue.look.on and cue.share is not None
+                order = Order(cue.look.on, {"transition": TURN, **values}, follow, cue.share or 100, follow and cue.own)
+                mark = automatic.mark(lamp)
+                groups.setdefault(repr((order, mark, why["reason"])), (order, mark, why["reason"], []))[3].append(lamp)
+            for order, mark, reason, lamps in groups.values():
+                self.do(
+                    automatic.async_switch(
+                        lamps, order.on, reason, order.data, urgent=held, follow=order.follow, share=order.share,
+                        own=order.own, ticket=mark, person=person,
+                    )
+                )  # fmt: skip
+
+    def _is_so(self, lamp: str, cue: Cue) -> bool:
+        """Whether a lamp has been asked for just this already."""
+        state, automatic = self.things.state(lamp), self.tars.automatic
+        if state is None or (state.state == STATE_ON) != cue.look.on:
+            return state is None
+        if not cue.look.on:
+            return True
+        values, asked = light_values(cue.look), automatic.asked(lamp) or {}
+        if cue.share is not None:
+            if lamp not in automatic.following or automatic.light_share(lamp) != (cue.share, cue.own):
+                return False
+            # the light of the day takes care of the rest
+            values = {key: value for key, value in values.items() if cue.own and key != "brightness_pct"}
+        elif lamp in automatic.following:
+            return False
+        return all(asked.get(key) == value for key, value in values.items())
+
+    @callback
+    def let_go(self, lamps: Iterable[str]) -> None:
+        """Something else switches these lamps now."""
+        self._take(set(lamps))
+        self._changed()
+
+    @callback
+    def show(self, looks: Mapping[str, Look], *, by: Context | None, seconds: float = SOFT) -> bool:
+        """A scene that somebody has saved: each lamp as it was then."""
+        if (by is None and self.away) or not looks:
+            return False
+        if by is not None:
+            lit: dict[str, bool] = {}
+            for lamp, look in looks.items():
+                if room := self.things.room_of(lamp):
+                    lit[room] = lit.get(room, False) or look.on
+            for room, on in lit.items():
+                self.tars.features["by_hand"].used(room, on)
+        self._take(set(looks))
+        self._changed()
+        self._ask(looks, OWN, seconds, by=by, urgent=by is not None)
+        return True
+
+    @callback
+    def _ask(self, looks: Mapping[str, Look], reason: str, seconds: float, *, by: Context | None, urgent: bool) -> None:
+        """Lamps that are to look the same go in one call."""
+        groups: dict[Look, list[str]] = {}
+        for lamp, look in looks.items():
+            groups.setdefault(look if look.on else DARK, []).append(lamp)
+        for look, lamps in groups.items():
+            data: Json = {"transition": seconds, **(light_values(look) if look.on else {})}
+            self.do(self.tars.automatic.async_switch(lamps, look.on, reason, data, urgent=urgent, by=by))
+
     def _run(
         self,
         moment: Moment,
@@ -394,6 +546,10 @@ class Choreo(Feature):
         if self._runs.get(run.key) is not run:
             return
         now = self._elapsed(run) + SLACK
+        self._leave_out(run, now)
+        if self._runs.get(run.key) is not run:
+            self._changed()
+            return
         begun: dict[str, Cue] = {}
         pieces: dict[str, float] = {}
         for lamp, track in run.tracks.items():
@@ -416,6 +572,23 @@ class Choreo(Feature):
         self._plan(run)
 
     @callback
+    def _leave_out(self, run: _Run, now: float) -> None:
+        """Nobody is there any more: what only whoever stays was to see does not happen."""
+        waiting = {
+            lamp: cues
+            for lamp, track in run.tracks.items()
+            if (cues := [cue for cue in track.cues[track.next :] if cue.stay and cue.at <= now])
+        }
+        if not waiting or run.tried or self._somebody(run.room):
+            return
+        self._missed.setdefault(run.moment, set()).update(waiting)
+        for lamp, cues in waiting.items():
+            track = run.tracks[lamp]
+            track.cues = [cue for cue in track.cues if cue not in cues]
+            if not track.cues:
+                self._drop(run, lamp)
+
+    @callback
     def _plan(self, run: _Run) -> None:
         if self._runs.get(run.key) is not run:
             return
@@ -428,6 +601,8 @@ class Choreo(Feature):
                     self._end(run)
                     self._verify()
                     self._changed()
+                    if run.phase != self.tars.day.phase:
+                        self._turn()
                 return
             coming = [run.length]
         when = dt_util.utc_from_timestamp(run.start + min(coming) / 1000)
@@ -716,6 +891,7 @@ class Choreo(Feature):
     def _catch_up(self, run: _Run, now: float) -> None:
         """Bring the lamps to where they would be by now, and go on from there."""
         orders: dict[str, Order] = {}
+        self._leave_out(run, now + SLACK)
         for lamp, track in run.tracks.items():
             index = sum(1 for cue in track.cues if cue.at <= now + SLACK)
             if not index:
@@ -750,7 +926,7 @@ class Choreo(Feature):
             until, looks = self._back
             kept["back"] = {
                 "until": until.isoformat(),
-                "lamps": {lamp: _packed(look) for lamp, look in looks.items()},
+                "lamps": {lamp: packed(look) for lamp, look in looks.items()},
             }
         if kept != (self.memory.get(MEMORY) or {}):
             self.memory.async_set(MEMORY, kept)
@@ -767,7 +943,7 @@ class Choreo(Feature):
         }
         if (back := saved.get("back")) and (until := dt_util.parse_datetime(back["until"])):
             if until > dt_util.utcnow():
-                self._back = until, {lamp: _unpacked(look) for lamp, look in back["lamps"].items()}
+                self._back = until, {lamp: unpacked(look) for lamp, look in back["lamps"].items()}
                 self.at("back", until, self._forget_back)
         self._watch()
 
@@ -817,12 +993,7 @@ class Choreo(Feature):
         for run in [run for run in self._runs.values() if run.tried]:
             self._end(run)
         self._take(set(looks))
-        groups: dict[Look, list[str]] = {}
-        for lamp, look in looks.items():
-            groups.setdefault(look, []).append(lamp)
-        for look, lamps in groups.items():
-            data: dict[str, Any] = {"transition": SOFT, **(light_values(look) if look.on else {})}
-            self.do(self.tars.automatic.async_switch(lamps, look.on, REASON, data, urgent=True, by=by))
+        self._ask(looks, REASON, SOFT, by=by, urgent=True)
         self._changed()
         return True
 
@@ -852,7 +1023,7 @@ class Choreo(Feature):
             self.at("back", self._back[0], self._forget_back)
         looks = self._back[1]
         for lamp in lamps:
-            if lamp not in looks and (look := self.look_of_lamp(lamp)):
+            if lamp not in looks and (look := self.look_of_lamp(lamp, effects=True)):
                 looks[lamp] = look
 
     @callback
@@ -872,11 +1043,12 @@ class Choreo(Feature):
         if (settings := self.store.settings) is None:
             return None
         now = dt_util.utcnow()
-        moment = moment_at(settings, self.tars.mode.is_on("holiday"), now)
+        moment = self.tars.day.moment(now)
         return light_of(settings["house"]["curve"], moment, now.timestamp(), "normal")
 
-    def look_of_lamp(self, lamp: str) -> Look | None:
-        """How a lamp looks, or None if nobody can know."""
+    def look_of_lamp(self, lamp: str, *, effects: bool = False) -> Look | None:
+        """How a lamp looks, or None if nobody can know. `effects`: as what it shows by itself, such as a candle, and
+        not only as the colour it has at this moment."""
         if (state := self.things.state(lamp)) is None:
             return None
         if state.state != STATE_ON:
@@ -884,6 +1056,8 @@ class Choreo(Feature):
         attributes = state.attributes
         level = attributes.get("brightness")
         level = 100 if level is None else round(level / 2.55, 2)
+        if effects and (effect := attributes.get("effect")) and effect.lower() not in ("off", "none"):
+            return Look(True, level, effect=effect)
         if attributes.get("color_mode") in COLOURS:
             rgb = attributes.get("rgb_color")
             if not rgb and (colour := attributes.get("hs_color")):
@@ -902,7 +1076,9 @@ def light_values(look: Look) -> dict[str, Any]:
     values: dict[str, Any] = {}
     if look.level is not None:
         values["brightness_pct"] = min(100, max(1, int(look.level + 0.5)))
-    if look.rgb:
+    if look.effect:
+        values["effect"] = look.effect
+    elif look.rgb:
         values["rgb_color"] = list(look.rgb)
     elif look.kelvin:
         values["color_temp_kelvin"] = look.kelvin
@@ -924,15 +1100,6 @@ def _order(run: _Run, cue: Cue, look: Look, seconds: float, last: bool) -> Order
     return Order(True, data | values, follow, share, follow and cue.own)
 
 
-def _packed(look: Look | None) -> list[Any] | None:
-    return None if look is None else [look.on, look.level, look.kelvin, list(look.rgb) if look.rgb else None]
-
-
-def _unpacked(saved: list[Any]) -> Look:
-    on, level, kelvin, rgb = saved
-    return Look(on, level, kelvin, (rgb[0], rgb[1], rgb[2]) if rgb else None)
-
-
 def _saved(run: _Run) -> Json:
     return {
         "key": run.key,
@@ -947,12 +1114,12 @@ def _saved(run: _Run) -> Json:
         "phase": run.phase,
         "tracks": {
             lamp: {
-                "cues": [[cue.at, cue.len, _packed(cue.look), cue.share, cue.own] for cue in track.cues],
+                "cues": [[cue.at, cue.len, packed(cue.look), cue.share, cue.own, cue.stay] for cue in track.cues],
                 "marks": sorted(track.marks),
                 "was": track.was,
                 "next": track.next,
                 "more": track.more,
-                "before": _packed(track.before),
+                "before": packed(track.before) if track.before else None,
                 "switched": track.switched,
             }
             for lamp, track in run.tracks.items()
@@ -963,12 +1130,13 @@ def _saved(run: _Run) -> Json:
 def _loaded(saved: Mapping[str, Any]) -> _Run:
     tracks = {
         lamp: _Track(
-            [Cue(lamp, at, len_, _unpacked(look), share, own) for at, len_, look, share, own in track["cues"]],
+            # without `stay` until version 1.2
+            [Cue(lamp, at, len_, unpacked(look), *how) for at, len_, look, *how in track["cues"]],
             set(track["marks"]),
             track["was"],
             track["next"],
             track["more"],
-            _unpacked(track["before"]) if track["before"] else None,
+            unpacked(track["before"]) if track["before"] else None,
             track["switched"],
         )
         for lamp, track in saved["tracks"].items()

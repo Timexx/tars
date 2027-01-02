@@ -388,3 +388,60 @@ async def test_an_asked_hold_stays_asked_for_until_its_end(hass: HomeAssistant, 
     tars.hold.hold_by_hand("kitchen")  # the settings say "until night", which is longer
     assert not tars.hold.is_by_hand("kitchen")  # until 13:00 it is still what somebody asked for
     await tars.stop()
+
+
+async def test_a_room_is_lent_and_goes_on_as_if_nothing_had_been(
+    hass: HomeAssistant, clock: Clock, home: dict[str, Any]
+) -> None:
+    tars = await run(hass, home)
+    assert tars.hold.lend("kitchen") is None  # nobody is in charge there
+    tars.hold.hold_by_hand("kitchen")
+    lent = tars.hold.lend("kitchen")
+    assert lent and not tars.hold.is_held("kitchen") and tars.hold.still(lent)
+    await clock.to(at(10, 15))
+    assert tars.hold.give_back("kitchen", lent)
+    # until the same end as before, and still only because of what somebody did by hand
+    assert tars.hold.holds == {"kitchen": at(10, 22, 45)} and tars.hold.is_by_hand("kitchen")
+    await tars.stop()
+
+
+async def test_what_somebody_asked_for_is_never_lent(hass: HomeAssistant, home: dict[str, Any]) -> None:
+    tars = await run(hass, home)
+    await tars.hold.async_hold(["kitchen"], "morning")
+    assert tars.hold.lend("kitchen") is None and tars.hold.holds == {"kitchen": at(11, 5, 30)}
+    await tars.stop()
+
+
+async def test_somebody_else_has_used_the_room_since(hass: HomeAssistant, home: dict[str, Any]) -> None:
+    tars = await run(hass, home)
+    tars.hold.hold_by_hand("kitchen")
+    lent = tars.hold.lend("kitchen")
+    assert lent
+    await tars.hold.async_hold(["kitchen"], "hour")
+    assert not tars.hold.give_back("kitchen", lent)
+    assert tars.hold.holds == {"kitchen": at(10, 13)} and not tars.hold.is_by_hand("kitchen")
+    await tars.stop()
+
+
+async def test_what_was_lent_for_too_long_does_not_come_back(
+    hass: HomeAssistant, clock: Clock, home: dict[str, Any]
+) -> None:
+    tars = await run(hass, home)
+    tars.hold.hold_by_hand("kitchen")
+    lent = tars.hold.lend("kitchen")
+    assert lent
+    await clock.to(at(10, 22, 46))
+    assert not tars.hold.still(lent) and not tars.hold.give_back("kitchen", lent)
+    assert not tars.hold.is_held("kitchen")
+    await tars.stop()
+
+
+async def test_the_end_of_what_is_lent_moves_with_the_plan(hass: HomeAssistant, home: dict[str, Any]) -> None:
+    tars = await run(hass, home)
+    tars.hold.hold_by_hand("kitchen")
+    lent = tars.hold.lend("kitchen")
+    assert lent
+    home["house"]["plan"]["work"]["night"] = 1410
+    await tars.change(home)
+    assert tars.hold.give_back("kitchen", lent) and tars.hold.holds == {"kitchen": at(10, 23, 30)}
+    await tars.stop()

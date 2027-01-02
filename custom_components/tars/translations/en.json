@@ -126,6 +126,13 @@
         "night": "Until night",
         "morning": "Until morning"
       }
+    },
+    "day": {
+      "options": {
+        "night": "It is night",
+        "up": "Everybody is up",
+        "plan": "As planned"
+      }
     }
   },
   "services": {
@@ -260,6 +267,16 @@
     "home": {
       "name": "Ask about the home",
       "description": "Answers with rooms, lamps and what is going on, for your own automations."
+    },
+    "day": {
+      "name": "Night or day, now",
+      "description": "The night or the day begins before its time, only today.",
+      "fields": {
+        "to": {
+          "name": "What begins",
+          "description": "“As planned” takes it back."
+        }
+      }
     }
   }
 }

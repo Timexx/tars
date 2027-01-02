@@ -34,6 +34,8 @@ REASON: Final = "mode"
 AFTER: Final = "mode_over"
 # seconds for the light to come and go
 FADE: Final = 3
+# a room that has been empty for so long is, whoever says otherwise from the sofa
+EMPTY: Final = timedelta(minutes=2)
 CANDLE: Final = "candle"
 
 type Mode = Mapping[str, Any]
@@ -216,11 +218,12 @@ class RoomModes(Feature):
     def _end(self, room: str, *, person: bool = False) -> None:
         """What comes after it: the light of the day for whoever is there, and darkness in an empty room.
 
-        A person who ends it is there, whatever a sensor says: it can't see somebody who lies still.
+        A person who ends it is there, even if no sensor says so: one for motion can't see somebody who lies still. One
+        that knows who is there can, and then it was somebody on the sofa.
         """
         mode = self.mode(self._on.pop(room).mode)
         if mode is not None and not self.away:
-            lit = person or self._somebody(room)
+            lit = not self._surely_empty(room) if person else self._somebody(room)
             # first its own lamps, as long as nothing else of TARS has heard that the room is free
             after = self._after(room) if lit else []
             dark = [lamp for lamp in self.lamps_of(mode["id"]) if lamp not in after and self._is_lit(lamp)]
@@ -256,19 +259,21 @@ class RoomModes(Feature):
             return None
         return max(self._on[room].since, *(state.last_changed for state in states)) if room in self._on else None
 
+    def _surely_empty(self, room: str) -> bool:
+        """Whether sensors that also see who sits still have seen nobody for a while."""
+        states = [self.things.state(sensor) for sensor in self.things.sensors(room, "presence")]
+        now = dt_util.utcnow()
+        return bool(states) and all(
+            state and state.state == STATE_OFF and now - state.last_changed >= EMPTY for state in states
+        )
+
     def _somebody(self, room: str) -> bool:
         """Whether a sensor sees somebody, or did until a moment ago."""
         states = self._states(room)
         return any(
-            state.state == STATE_ON or dt_util.utcnow() - state.last_changed < timedelta(minutes=self._minutes)
+            state.state == STATE_ON or dt_util.utcnow() - state.last_changed < self._motion.behind(room)
             for state in states
         )
-
-    @property
-    def _minutes(self) -> int:
-        """How long the light stays on behind somebody, as with light on motion."""
-        assert self.store.settings is not None
-        return self.store.settings["options"]["motion"]["minutes"]
 
     @callback
     def _moved(self, event: Event[Any]) -> None:
@@ -319,7 +324,7 @@ class RoomModes(Feature):
             self._end(room)
             return
         if empty and mode["motion"] == "use" and not on.dark:
-            goes_out = empty + timedelta(minutes=self._minutes)
+            goes_out = empty + self._motion.behind(room)
             if goes_out <= now:
                 self._leave(room, mode)
             else:
@@ -370,7 +375,7 @@ class RoomModes(Feature):
         if self._tried is None or self._tried.until <= now:
             self._tried = _Tried(now + timedelta(seconds=BACK_LASTS))
         for lamp in lamps:
-            if lamp not in self._tried.looks and (look := self._choreo.look_of_lamp(lamp)):
+            if lamp not in self._tried.looks and (look := self._choreo.look_of_lamp(lamp, effects=True)):
                 self._tried.looks[lamp] = look
         self._set({lamp: look_of(mode["light"][lamp], glow) for lamp in lamps}, SOFT, by, set(mode["candle"]))
         return True

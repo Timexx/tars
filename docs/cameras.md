@@ -118,7 +118,8 @@ Administrators, and the people chosen in `options.camera.people`. A person is fo
   and every camera, without a name: also while the cameras are switched off, for a camera that is chosen only later, and for one that is in another room by then.
 - Photos in messages only go to phones of people who may see them. Everybody else gets the same message without. A phone that belongs to two people gets one only if both may see it.
 - A camera as a device (`kind: "camera"`) is only in the `tars/home` of people who may see it. What Home Assistant itself shows is up to Home Assistant.
-- An AI may not switch it on, release anybody or see a picture. It only learns that the feature exists.
+- An AI never sees a picture. That there are cameras it only learns once an administrator has switched on "People, guests and cameras" under "AI access". Then it may propose which ones film
+  and who may see them, and nothing of it happens before an administrator has read it and said yes. A camera in a bedroom or a bathroom it can't propose. See [ai.md](ai.md).
 
 ## Settings
 

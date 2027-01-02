@@ -1,5 +1,7 @@
 """Evening light: on when it gets dark or when the evening begins, off when the night begins or at a time of its own.
-Who likes it has the same light in the morning. For one evening, every lamp can stay on longer or off."""
+Who likes it has the same light in the morning. For one evening, every lamp can stay on longer or off.
+
+And "Everything off at night": with a time of its own it is a last look around, see docs/features.md."""
 
 from __future__ import annotations
 
@@ -7,7 +9,8 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any, Final, Literal
+from functools import partial
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from homeassistant.const import (
     ATTR_ENTITY_ID,
@@ -22,16 +25,21 @@ from homeassistant.util import dt as dt_util
 
 from ..const import DAY_END, PHASES
 from ..layers.curve import Glow
-from ..layers.day import EffectiveDay, effective_day, tars_date, wall_time
+from ..layers.day import EffectiveDay, tars_date, wall_time
 from ..takeover.decide import darkens, lights
 from . import Feature, Finding, Json
 from .by_hand import SETTLE
+
+if TYPE_CHECKING:
+    from .motion import Motion
 
 # the TARS days for which the light has gone on and off, the lamps that still have to go off, and what was chosen for once
 MEMORY: Final = "evening"
 # seconds in which the evening comes and goes, slower than a switch: nobody has asked for it
 FADE_ON: Final = 5
 FADE_OFF: Final = 20
+# seconds until it is looked whether everything has really gone off, and between two looks for somebody who is still up
+CHECK, LOOK = 15, 60
 # and when somebody has
 FADE_ASKED: Final = 1
 DAY: Final = timedelta(days=1)
@@ -68,6 +76,8 @@ class Evening(Feature):
     def begin(self) -> None:
         self._began = dt_util.utcnow()
         self._lamps: set[str] = set()
+        # lamps that go off once the review has been written down
+        self._dark: list[str] = []
         # the lamps that go off at night, as they were when it was looked at last
         self._known: set[str] | None = None
         self._told: Json | None = None
@@ -174,8 +184,7 @@ class Evening(Feature):
     # ------------------------------------------------------------------ the times of a day
 
     def _day(self, day: date) -> EffectiveDay:
-        assert self.store.settings is not None
-        return effective_day(self.store.settings, self.tars.mode.is_on("holiday"), day)
+        return self.tars.day.plan_of(day)
 
     def _phase_at(self, day: date, phase: str) -> datetime:
         return _moment(day, self._day(day).plan[phase])
@@ -206,7 +215,16 @@ class Evening(Feature):
         """With the night, or at a time of its own."""
         if until := self.options.get("until"):
             return _moment(day, until["free" if self._day(day).free_evening else "work"])
-        return self._night_at(day)
+        return self._off_at(day)
+
+    def _off_at(self, day: date) -> datetime:
+        """When everything goes off: with the night, or at a time of its own. Whoever begins the night early means that
+        as well."""
+        night = self._night_at(day)
+        if (own := self.options.get("offAt")) is None:
+            return night
+        at = _moment(day, own["free" if self._day(day).free_evening else "work"])
+        return min(at, night) if self.tars.day.is_early(day) else at
 
     def _evening_of(self, day: date) -> _Time | None:
         """None if the sun only sets when it would be over."""
@@ -287,6 +305,8 @@ class Evening(Feature):
             saved["ended"] = [
                 lamp for lamp in saved.get("ended", []) if lamp not in lamps or not isinstance(to, datetime)
             ]
+        if (last := saved.get("round")) and last["day"] == time.day.isoformat() and isinstance(to, datetime):
+            last["lamps"] = [*dict.fromkeys([*last["lamps"], *lamps])]
         self.memory.async_set(MEMORY, saved)
         if now >= time.begins:
             states = {lamp: state.state for lamp in lamps if (state := self.things.state(lamp))}
@@ -314,7 +334,7 @@ class Evening(Feature):
 
     def async_review(self) -> None:
         if not self.active:
-            for name in ("on", "off", "look", "settled"):
+            for name in ("on", "off", "look", "settled", "round", "check"):
                 self.forget(name)
             self._known = None
             if self.memory.get(MEMORY):
@@ -342,6 +362,7 @@ class Evening(Feature):
         self._known = set(ends)
         self._evening(now, day, done)
         self._night(now, day, over, done)
+        self._round(now, day, done)
         self._morning(now, today, done)
         first = (day - DAY).isoformat()
         if once := {name: lamps for name, lamps in done.pop("once", {}).items() if lamps and name.split(" ")[1] >= first}:
@@ -350,13 +371,19 @@ class Evening(Feature):
             self.memory.async_set(MEMORY, done)
         self._plan(now, day, today)
         self._tell()
+        # only now: what this changes leads to the next review
+        dark, self._dark = self._dark, []
+        if dark:
+            self._all_off(dark)
 
     def _ends(self, day: date) -> dict[str, datetime]:
-        """When each lamp goes off on this day."""
-        night, time = self._night_at(day), self._evening_of(day)
-        ends = dict.fromkeys(self.options["off"], night)
+        """When each lamp goes off on this day. Not what the last look around takes care of."""
+        off, time = self._off_at(day), self._evening_of(day)
+        ends: dict[str, datetime] = {} if "offAt" in self.options else dict.fromkeys(self.options["off"], off)
         if time:
             own = {lamp: end for lamp in self.options["on"] if (end := self._end(time, lamp))}
+            if "offAt" in self.options:
+                own = {lamp: end for lamp, end in own.items() if end < off or lamp not in self.options["off"]}
             ends |= own
         return ends
 
@@ -365,6 +392,9 @@ class Evening(Feature):
         """Look again when the next of them begins or ends, or when the next day does."""
         begins: list[datetime] = []
         ends = [self._morning_at(day + DAY), *(end for each in (day, day + DAY) for end in self._ends(each).values())]
+        if "offAt" in self.options:
+            ends += [self._off_at(each) for each in (day, day + DAY)]
+            ends += [self._last(day, lamp) for lamp in self.options["off"]]
         for each in (DAY * 0, DAY):
             for time in (self._evening_of(day + each), self._morning_of(today + each)):
                 if time:
@@ -428,8 +458,73 @@ class Evening(Feature):
         if lamps:
             self.do(self.tars.automatic.async_switch(lamps, False, "night", {"transition": FADE_OFF}))
 
-    def _may_go_off(self, lamps: list[str], now: datetime) -> tuple[list[str], list[str]]:
-        """Those that have to wait, and those that are on and can go off now."""
+    # ------------------------------------------------------------------ everything off, at a time of its own
+
+    @callback
+    def _round(self, now: datetime, day: date, done: Json) -> None:
+        """Once a night, also where somebody has set the light by hand. Where somebody still is, it waits for them."""
+        if "offAt" not in self.options:
+            done.pop("round", None)
+            self.forget("round")
+            return
+        begun = now >= self._off_at(day)
+        if "round" not in done:
+            # chosen just now: if it is later than that already, this night is over for TARS
+            done["round"] = {"day": (day if begun else day - DAY).isoformat(), "lamps": []}
+        if begun and done["round"]["day"] != day.isoformat():
+            done["round"] = {"day": day.isoformat(), "lamps": list(self.options["off"])}
+        waiting: list[str] = done["round"]["lamps"] if begun else []
+        if self.away or not waiting:
+            done["round"]["lamps"] = []
+            self.forget("round")
+            return
+        if self.tars.mode.is_on("party"):
+            return
+        # somebody wants these on for longer tonight
+        longer = [lamp for lamp in waiting if self._last(day, lamp) > now]
+        due = [lamp for lamp in waiting if lamp in self.options["off"] and lamp not in longer]
+        busy, self._dark = self._may_go_off(due, now, last=True)
+        done["round"]["lamps"] = [*longer, *busy]
+        if busy and not self.waits("round"):
+            self.after("round", LOOK, self.async_review)
+
+    def _last(self, day: date, lamp: str) -> datetime:
+        """When this lamp goes off on the last look around."""
+        at, time = self._off_at(day), self._evening_of(day)
+        asked = self._chosen(time).get(lamp) if time else None
+        return max(at, dt_util.utc_from_timestamp(asked)) if asked else at
+
+    def _still_up(self, room: str, now: datetime) -> bool:
+        """Whether somebody is there, or has only just left."""
+        states = [self.things.state(sensor) for sensor in self.things.sensors(room, "motion", "presence")]
+        behind = cast("Motion", self.tars.features["motion"]).behind(room)
+        return any(state and (state.state == STATE_ON or now - state.last_changed < behind) for state in states)
+
+    @callback
+    def _all_off(self, lamps: list[str]) -> None:
+        for room in {self.things.room_of(lamp) for lamp in lamps}:
+            if room:
+                self.tars.hold.release_by_hand(room)
+        self.do(self.tars.automatic.async_switch(lamps, False, "night", {"transition": FADE_OFF}, urgent=True))
+        # the light takes a while to fade, and some lamps miss a message
+        self.after("check", FADE_OFF + CHECK, partial(self._check, lamps))
+
+    @callback
+    def _check(self, lamps: list[str]) -> None:
+        """Once more for those that have not heard it. Whoever has switched one on since keeps it."""
+        missed = [
+            lamp
+            for lamp in lamps
+            if (state := self.things.state(lamp))
+            and state.state == STATE_ON
+            and (why := self.tars.automatic.why(lamp))
+            and not why["on"]
+        ]
+        if missed:
+            self.do(self.tars.automatic.async_switch(missed, False, "night", {"transition": 0}, urgent=True))
+
+    def _may_go_off(self, lamps: list[str], now: datetime, last: bool = False) -> tuple[list[str], list[str]]:
+        """Those that have to wait, and those that are on and can go off now. `last`: see `_round`."""
         waiting: list[str] = []
         ready: list[str] = []
         for lamp in lamps:
@@ -438,7 +533,9 @@ class Evening(Feature):
                 # somebody is just using a lamp there: first see whether that holds the room
                 waiting.append(lamp)
                 self.after("look", SETTLE, self.async_review)
-            elif room and self.tars.hold.is_held(room):
+            elif room and self.tars.hold.is_held(room) and not (last and self.tars.hold.is_by_hand(room)):
+                waiting.append(lamp)
+            elif last and room and self._still_up(room, now):
                 waiting.append(lamp)
             elif (state := self.things.state(lamp)) is None:
                 if self._settling(now):

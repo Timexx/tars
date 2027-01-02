@@ -473,7 +473,7 @@ def test_the_reader_of_the_types_finds_what_is_wrong() -> None:
             Shape().fits(wrong, "HomeMessage", "HomeMessage")
 
 
-async def test_both_sides_know_the_same_home(busy: World, admin: User) -> None:
+async def test_both_sides_know_the_same_home(hass: HomeAssistant, busy: World, admin: User) -> None:
     shape = Shape()
     # what moved while the cameras are on
     busy.settings["features"]["camera"] = True
@@ -490,6 +490,25 @@ async def test_both_sides_know_the_same_home(busy: World, admin: User) -> None:
     # a room that is left alone while something is on, and a message of an automation
     busy.tars.hold.keep("test", {busy.settings["rooms"][0]["id"]: ("Television", None)})
     await busy.tars.messages.async_notify("quiet", "Bins", url="/tars", own=[{"id": "out", "title": "Is outside"}])
+    shape.fits(busy.of(admin), "Home", "Home")
+    # a scene that somebody has saved, across rooms, and others that are only among all of them
+    here = busy.settings["rooms"][0]["id"]
+    for lamp in ("light.reader", "light.desk"):
+        hass.states.async_set(lamp, "on", {"supported_color_modes": ["xy"], "color_mode": "xy", "brightness": 90})
+    others = [room["id"] for room in busy.settings["rooms"]]
+    assert await busy.tars.scenes.async_save(here, "Ours", others, lambda _: True)
+    saved = next(iter(busy.tars.scenes.saved))
+    er.async_get(hass).async_get_or_create("scene", "tars", f"scene/{saved}", suggested_object_id="ours")
+    hass.states.async_set("scene.ours", "unknown", {"friendly_name": "TARS Ours"})
+    corner = er.async_get(hass).async_get("scene.cosy").device_id
+    entry = er.async_get(hass).async_get_or_create("scene", "hue", "again", suggested_object_id="cosy_2")
+    er.async_get(hass).async_update_entity(entry.entity_id, device_id=corner)
+    hass.states.async_set("scene.cosy_2", "unknown", {"friendly_name": "Corner Cosy"})
+    tiles = home.scenes_of(hass, busy.settings, async_inventory(hass), busy.tars.scenes.saved)[here]
+    await busy.tars.scenes.async_sort(here, tiles, ["scene.pair"], ["scene.bright"])
+    shape.fits(busy.of(admin), "Home", "Home")
+    # the night has begun before its time
+    assert busy.tars.day.turn("night")
     shape.fits(busy.of(admin), "Home", "Home")
     # every field, also every one that may be missing, is there at least once
     assert shape.declared - shape.seen == set()
@@ -545,7 +564,9 @@ async def test_pages_hear_when_the_sky_changes(hass: HomeAssistant, clock: Clock
 async def test_every_scene_finds_its_room(world: World, admin: User) -> None:
     document = world.of(admin)
     assert scenes(document, "Lounge") == [
+        ("scene.across", "Across", None),  # as many lamps here as in the study, and this room comes first
         ("scene.bright", "Bright", None),  # a zone with every lamp of the room is the room
+        ("scene.mixed", "Mixed", None),
         ("scene.pair", "Pair", None),
         ("scene.cosy", "Cosy", "Corner"),
     ]
@@ -557,7 +578,10 @@ async def test_every_scene_finds_its_room(world: World, admin: User) -> None:
     ]
     assert scenes(document, "Porch") == [("scene.night", "Night", None), ("scene.welcome", "Welcome", None)]
     said = json.dumps(document)
-    for left_out in ("across", "mixed", "attic", "nowhere", "concealed", "disabled", "gone", "quiet"):
+    study = world.settings["rooms"][1]["id"]
+    also = {scene["id"]: scene.get("also") for scene in rooms(document)["Lounge"]["scenes"]}
+    assert also["scene.across"] == also["scene.mixed"] == [study] and also["scene.bright"] is None
+    for left_out in ("attic", "nowhere", "concealed", "disabled", "gone", "quiet"):
         assert f"scene.{left_out}" not in said, left_out
 
 
@@ -585,8 +609,10 @@ async def test_a_zone_covers_the_room_without_its_hidden_lamps(world: World, adm
 async def test_everybody_may_see_the_home(hass: HomeAssistant, busy: World, admin: User) -> None:
     for group in (GROUP_ID_USER, GROUP_ID_READ_ONLY):
         document = busy.of(await person(hass, group))
-        # the question about the start page is only for those who may answer it
-        assert document == busy.of(admin) | {"admin": False, "offer": None}
+        # the question about the start page is only for those who may answer it, and so is beginning the night
+        seen = busy.of(admin)
+        assert seen["day"].pop("may") == "night"
+        assert document == seen | {"admin": False, "offer": None}
 
 
 async def test_a_proposal_waits_for_administrators_only(hass: HomeAssistant, busy: World, admin: User) -> None:

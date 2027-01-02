@@ -34,3 +34,9 @@ def test_every_integration_that_is_used_is_named():
     assert {"camera", "ffmpeg", "reolink"} <= set(used())
     assert not {name: file for name, file in used().items() if name not in named | ALWAYS and file != f"{name}.py"}
     assert manifest["after_dependencies"] == sorted(manifest["after_dependencies"])
+
+
+def test_the_settings_of_this_version_are_kept_for_later_ones():
+    """Every later version has to be able to read them: tests/tars/test_published.py. `tools/release/keep.py` writes them."""
+    version = json.loads((SOURCE / "manifest.json").read_text(encoding="utf-8"))["version"]
+    assert (SOURCE.parents[1] / "tests" / "tars" / "published" / f"settings-{version}.json").is_file()

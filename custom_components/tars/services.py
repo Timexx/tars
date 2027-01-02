@@ -1,5 +1,5 @@
-"""Actions for your own automations: tars.hold, tars.release, tars.notify, tars.light, tars.home, tars.play and
-tars.record. What they promise is in docs/build.md."""
+"""Actions for your own automations: tars.hold, tars.release, tars.notify, tars.light, tars.home, tars.play, tars.day
+and tars.record. What they promise is in docs/build.md."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from .const import (
     DOMAIN,
     HOLDS,
     LEVELS,
+    SERVICE_DAY,
     SERVICE_HOLD,
     SERVICE_HOME,
     SERVICE_LIGHT,
@@ -26,7 +27,7 @@ from .const import (
 from .extras.outline import outline
 from .features.camera import Camera
 from .features.choreo import Choreo
-from .home import entities_of, home_of, lamps_in
+from .home import entities_of, home_of, lamps_in, may_turn_day
 from .rights import EVERYTHING, may, may_control
 from .runtime import Tars
 
@@ -96,6 +97,7 @@ PLAY = vol.All(
     ),
     cv.has_at_least_one_key("moment", "room"),
 )
+DAY = vol.Schema({vol.Required("to"): vol.In(("night", "up", "plan"))})
 RECORD = vol.Schema(
     {
         vol.Required("place"): vol.All(cv.string, vol.Length(min=1, max=100)),
@@ -283,6 +285,16 @@ def async_register(hass: HomeAssistant) -> None:
         by = call.context if user or tars.automatic.behind(call.context) == "hand" else None
         (_play_moment if "moment" in call.data else _play_rooms)(tars, call, user, by)
 
+    async def day(call: ServiceCall) -> None:
+        user = await _person(hass, call)
+        tars = _running(hass)
+        if user and not may_turn_day(hass, user):
+            raise Unauthorized(context=call.context, permission=POLICY_CONTROL)
+        if not tars.store.started:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_ready")
+        # nothing to do is fine: whoever says good night twice does not want to hear about it
+        tars.day.turn(call.data["to"])
+
     async def record(call: ServiceCall) -> None:
         user = await _person(hass, call)
         tars = _running(hass)
@@ -309,6 +321,7 @@ def async_register(hass: HomeAssistant) -> None:
 
     hass.services.async_register(DOMAIN, SERVICE_RECORD, record, RECORD)
     hass.services.async_register(DOMAIN, SERVICE_PLAY, play, PLAY)
+    hass.services.async_register(DOMAIN, SERVICE_DAY, day, DAY)
     hass.services.async_register(DOMAIN, SERVICE_LIGHT, light, LIGHT)
     hass.services.async_register(
         DOMAIN, SERVICE_HOME, home, vol.Schema({}), supports_response=SupportsResponse.ONLY

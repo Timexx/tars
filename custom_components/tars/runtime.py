@@ -25,6 +25,7 @@ from .features.motion import Motion
 from .features.simulation import Simulation
 from .features.things import Things
 from .features.timer import Timer
+from .features.up import Up
 from .features.wake import Wake
 from .hue import HueLink
 from .layers import Layer
@@ -34,6 +35,7 @@ from .layers.hold import HoldLayer
 from .layers.messages import MessagesLayer
 from .layers.mode import ModeLayer
 from .layers.status import StatusLayer
+from .scenes import Scenes
 from .sky import Sky
 from .start_page import StartPage
 from .store import Memory, SettingsStore
@@ -42,7 +44,7 @@ from .takeover.others import Others
 # by hand comes first: it has to know who used a lamp before anything else reacts to it. Then guests: which rooms
 # belong to a visit has to be known before anything switches. And then the modes of a room, which keep the others out.
 FEATURES: tuple[type[Feature], ...] = (
-    ByHand, Guests, RoomModes, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate, Camera,
+    ByHand, Guests, Up, RoomModes, Leaving, Simulation, Guard, Wake, Evening, Choreo, Motion, Follow, Timer, Climate, Camera,
 )  # fmt: skip
 # which of them does what an automation did, by the kind of `match`, see docs/features.md
 SERVES = {"motion": "motion", "wake": "wake", "phase": "evening", "curve": "follow"}
@@ -70,6 +72,7 @@ class Tars:
     start_page: StartPage = field(init=False)
     ai: Ai = field(init=False)
     extras: Shelf = field(init=False)
+    scenes: Scenes = field(init=False)
 
     @classmethod
     async def async_create(cls, hass: HomeAssistant) -> Tars:
@@ -92,6 +95,9 @@ class Tars:
         await tars.start_page.async_load()
         tars.ai = Ai(hass, store, memory)
         await tars.ai.async_load()
+        tars.scenes = Scenes(tars)
+        await tars.scenes.async_load()
+        tars.ai.scenes = tars.scenes
         tars.extras = Shelf(tars)
         await tars.extras.async_load()
         tars.features = {feature.key: feature(tars) for feature in FEATURES}

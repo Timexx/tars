@@ -213,19 +213,20 @@ Gerät.
   <img src="pictures/de/setup-rooms.webp" width="900" alt="Die Einrichtung auf einem Tablet zeigt die Räume, die TARS gefunden hat, nach Etagen">
 </p>
 
-Wenn du magst, [schlägt deine KI die Einstellungen vor](ai.md) (auf Englisch). Sie kann nur vorschlagen: Du siehst jede
-Änderung, lässt weg, was du nicht willst, und sagst Ja oder Nein.
+Sagst du lieber, was du willst, [kann deine KI alles einstellen](ai.md) (auf Englisch): Räume, euren Tag, jede Funktion,
+Szenen und Lichtmomente. Du sagst „In der Küche soll das Licht schneller ausgehen“, und der Vorschlag wartet auf eurer
+Übersicht. Du liest, was sich ändert, lässt weg, was du nicht willst, und sagst Ja oder Nein. Vorher passiert nichts.
 
 ## Euer Zuhause bleibt eures
 
 - TARS läuft in eurem Home Assistant. Es hat keine Cloud, kein Konto und verfolgt niemanden.
-- Aufnahmen bleiben auf der Festplatte eures Home Assistant. Deine KI kann sie nicht sehen und keine Kamera einschalten.
+- Aufnahmen bleiben auf der Festplatte eures Home Assistant. Deine KI sieht sie nie.
 - Meldungen nehmen den Weg, auf dem die App von Home Assistant sie schickt. Ein Foto darin lädt sie direkt aus eurem Home
   Assistant.
 - Deine KI erfährt nur etwas, wenn du sie um Hilfe bittest: die Namen von Räumen und Geräten und wie TARS eingestellt
-  ist. Wer zu Hause ist, wer eure Gäste sind und was in Meldungen steht, sagt TARS ihr nie. Verbindest du sie direkt,
-  meldest du dich dafür bei Home Assistant an. Mach das nur in einer App, der du vertraust, denn mit deiner Anmeldung
-  könnte sie mehr tun, als TARS erlaubt.
+  ist. Personen, Gäste und Kameras bleiben außen vor, solange du sie nicht erlaubst. Wer zu Hause ist, wer eure Gäste
+  sind und was in Meldungen steht, sagt TARS ihr nie. Verbindest du sie direkt, meldest du dich dafür bei Home Assistant
+  an. Mach das nur in einer App, der du vertraust, denn mit deiner Anmeldung könnte sie mehr tun, als TARS erlaubt.
 - Fremde finden keine Gäste-Seite. Während sich ein Gast verbindet, gibt es eine Seite, und sie nennt keinen Namen.
 
 ## Bei jeder Änderung geprüft

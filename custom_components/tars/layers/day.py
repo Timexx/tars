@@ -5,22 +5,25 @@ A TARS day begins at 03:00. Its morning follows the plan of the day itself, its 
 The phases of several days are laid out as one row of starting points in real time, and every answer is read from
 that row. So nothing happens at 03:00 by itself: the last phase of yesterday just goes on, its light included. And
 because real time only goes forward, a changing clock can't run a phase twice.
+
+Somebody can begin the night or the day before its time ("Night now", "We are up"). That is a plan of its own for this one
+TARS day, so whoever asks `plan_of` gets it without knowing of it.
 """
 
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Any, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 
 from homeassistant.const import EVENT_CORE_CONFIG_UPDATE
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.util import dt as dt_util
 
-from ..const import DAY_START, MORNING, PHASES
+from ..const import DAY_END, DAY_START, MORNING, PHASES
 from ..settings import Settings
 from ..store import Memory, SettingsStore
 from . import Layer
@@ -28,6 +31,9 @@ from .curve import DUSK, Glow, light_at
 from .mode import ModeLayer
 from .sun import sunset
 
+MEMORY: Final = "day"
+# the phases in which people sleep
+ASLEEP: Final = frozenset({"night", "early", "waking"})
 # Days looked at before and after today. In every week at least one day has phases, so a week and one is enough.
 REACH = 8
 
@@ -46,6 +52,17 @@ class EffectiveDay:
     def day_off(self, phase: str) -> bool:
         """Whether this phase comes from the plan of a day off."""
         return self.free_morning if phase in MORNING else self.free_evening
+
+
+class Turn(NamedTuple):
+    """The night, or the day, begins before its time. Only on this one TARS day."""
+
+    to: Literal["night", "up"]
+    day: date
+    minute: int
+    """Minutes after midnight of `day`."""
+    everybody: bool = True
+    """False: one of them is up, and others may still sleep."""
 
 
 class Start(NamedTuple):
@@ -86,7 +103,7 @@ def wall_time(day: date, minute: int) -> float:
     return (midnight + timedelta(minutes=minute)).timestamp()
 
 
-def effective_day(settings: Settings, holiday: bool, day: date) -> EffectiveDay:
+def effective_day(settings: Settings, holiday: bool, day: date, turn: Turn | None = None) -> EffectiveDay:
     house = settings["house"]
     free_morning, free_evening = (
         holiday or each.weekday() in house["freeDays"] for each in (day, day + timedelta(days=1))
@@ -103,7 +120,18 @@ def effective_day(settings: Settings, holiday: bool, day: date) -> EffectiveDay:
             # a late morning of one plan may reach past an early evening of the other
             latest = minute = max(latest, minute)
         plan[phase] = minute
+    if turn is not None and turn.day == day:
+        # what would have come before it gets no time any more
+        goal = "night" if turn.to == "night" else _up(skip)
+        for phase in PHASES[: PHASES.index(goal) + 1]:
+            plan[phase] = min(plan[phase], turn.minute)
+        skip.discard(goal)
     return EffectiveDay(day, plan, frozenset(skip), free_morning, free_evening)
+
+
+def _up(skip: Collection[str]) -> str:
+    """The phase that begins once people are up."""
+    return next((phase for phase in PHASES if phase not in ASLEEP and phase not in skip), "active")
 
 
 def day_of(settings: Settings, holiday: bool, now: datetime) -> EffectiveDay:
@@ -111,12 +139,12 @@ def day_of(settings: Settings, holiday: bool, now: datetime) -> EffectiveDay:
     return effective_day(settings, holiday, tars_date(now))
 
 
-def _row(settings: Settings, holiday: bool, today: date) -> list[Start]:
+def _row(settings: Settings, holiday: bool, today: date, turn: Turn | None = None) -> list[Start]:
     """Every start of a phase around today, in the order in which they happen."""
     row: list[Start] = []
     latest = float("-inf")
     for offset in range(-REACH, REACH + 1):
-        day = effective_day(settings, holiday, today + timedelta(days=offset))
+        day = effective_day(settings, holiday, today + timedelta(days=offset), turn)
         for phase in PHASES:
             if phase in day.skip:
                 continue
@@ -127,8 +155,8 @@ def _row(settings: Settings, holiday: bool, today: date) -> list[Start]:
     return row
 
 
-def moment_at(settings: Settings, holiday: bool, now: datetime) -> Moment:
-    row = _row(settings, holiday, tars_date(now))
+def moment_at(settings: Settings, holiday: bool, now: datetime, turn: Turn | None = None) -> Moment:
+    row = _row(settings, holiday, tars_date(now), turn)
     index = bisect_right(row, now.timestamp(), key=lambda start: start.at) - 1
     current = row[index]
     following = next((start for start in row[index + 1 :] if start.phase != current.phase), None)
@@ -170,8 +198,15 @@ class DayLayer(Layer):
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._timer: CALLBACK_TYPE | None = None
         self._told: tuple[Any, ...] | None = None
+        self._turn: Turn | None = None
+        # tells when the night or the day begins before its time, or after all with the plan
+        self.turns = Layer(hass, store, memory)
 
     async def async_start(self) -> None:
+        if (saved := self.memory.get(MEMORY)) and date.fromisoformat(saved["day"]) >= self._today() - timedelta(days=1):
+            self._turn = Turn(
+                saved["to"], date.fromisoformat(saved["day"]), saved["minute"], saved.get("everybody", True)
+            )
         self._unsubscribe = [
             self.store.async_listen(self._async_update),
             self.mode.async_listen(self._async_update),
@@ -214,7 +249,83 @@ class DayLayer(Layer):
     def _moment(self) -> Moment | None:
         if (settings := self.store.settings) is None:
             return None
-        return moment_at(settings, self.mode.is_on("holiday"), dt_util.utcnow())
+        return moment_at(settings, self.mode.is_on("holiday"), dt_util.utcnow(), self._turn)
+
+    # ------------------------------------------------------------------ the plan, and what comes before its time
+
+    def plan_of(self, day: date) -> EffectiveDay:
+        """The plan in force on this TARS day. Only while there are settings."""
+        assert self.store.settings is not None
+        return effective_day(self.store.settings, self.mode.is_on("holiday"), day, self._turn)
+
+    def planned(self, day: date) -> EffectiveDay:
+        """The same as it would be had nobody begun the night or the day early. For whoever still sleeps."""
+        assert self.store.settings is not None
+        return effective_day(self.store.settings, self.mode.is_on("holiday"), day)
+
+    def moment(self, now: datetime) -> Moment:
+        """Where in the row of phases this is. Only while there are settings."""
+        assert self.store.settings is not None
+        return moment_at(self.store.settings, self.mode.is_on("holiday"), now, self._turn)
+
+    def _today(self) -> date:
+        return tars_date(dt_util.utcnow())
+
+    def _planned(self, turn: Turn) -> float:
+        """When it would have begun by the plan."""
+        assert self.store.settings is not None
+        plan = effective_day(self.store.settings, self.mode.is_on("holiday"), turn.day)
+        if turn.to == "up":
+            return wall_time(turn.day, plan.plan[_up(plan.skip)])
+        # a day without a night ends with the next morning
+        return wall_time(turn.day, DAY_END if "night" in plan.skip else plan.plan["night"])
+
+    @property
+    def turned(self) -> Literal["night", "up"] | None:
+        """What has begun before its time, as long as it can be taken back."""
+        if (turn := self._turn) is None or self.store.settings is None or turn.day != self._today():
+            return None
+        return turn.to if dt_util.utcnow().timestamp() < self._planned(turn) else None
+
+    def is_early(self, day: date) -> bool:
+        """Whether the night of this day has begun before its time."""
+        return self._turn is not None and self._turn.to == "night" and self._turn.day == day
+
+    def is_up(self, day: date) -> bool:
+        """Whether everybody was up before their time on this day."""
+        turn = self._turn
+        return turn is not None and turn.to == "up" and turn.everybody and turn.day == day
+
+    def may_turn(self, to: Literal["night", "up"]) -> bool:
+        """Whether it is still to come today."""
+        if (moment := self._moment()) is None or (moment.phase == "night" if to == "night" else moment.phase not in ASLEEP):
+            return False
+        now = dt_util.utcnow().timestamp()
+        if now >= self._planned(Turn(to, self._today(), 0)):
+            return False
+        # whoever gets up during the evening of the day before only takes back "Night now"
+        return to == "night" or self._today() == dt_util.now().date()
+
+    @callback
+    def turn(self, to: Literal["night", "up", "plan"], everybody: bool = True) -> bool:
+        """Begin the night or the day now, or go on by the plan. False if there is nothing to do."""
+        if to == "plan" or (to == "up" and self.turned == "night"):
+            if self.turned is None:
+                return False
+            new = None
+        elif not self.may_turn(to):
+            return False
+        else:
+            today, clock = self._today(), dt_util.now()
+            new = Turn(to, today, (clock.date() - today).days * 1440 + clock.hour * 60 + clock.minute, everybody)
+        self._turn = new
+        saved = new._asdict() | {"day": new.day.isoformat()} if new else None
+        self.memory.async_set(MEMORY, saved)
+        self._async_update()
+        self.turns.async_tell()
+        # whether it can be taken back is shown as well, also when the phase stays the same
+        self.async_tell()
+        return True
 
     def _light(self, moment: Moment, at: float) -> Glow | None:
         assert self.store.settings is not None
@@ -226,7 +337,7 @@ class DayLayer(Layer):
         if settings is None or not settings["house"]["dusk"]:
             return None
         day = tars_date(dt_util.utc_from_timestamp(at))
-        if "evening" in effective_day(settings, self.mode.is_on("holiday"), day).skip:
+        if "evening" in self.plan_of(day).skip:
             return None  # there is no evening it could turn into
         return None if (at_sunset := sunset(self.hass, day)) is None else at_sunset.timestamp()
 

@@ -99,6 +99,8 @@ groups:
 scenes:
   - { id: cosy, group: hue_living, name: { en: Cosy, de: Gemütlich }, lights: { sofa_strip: { "on": true, bri: 40, xy: [0.55, 0.40] }, tv_strip: { "on": false }, reading_lamp: { "on": true, bri: 30, kelvin: 2200 }, arc_lamp: { "on": true, bri: 35, kelvin: 2200 }, living_spot_1: { "on": false }, living_spot_2: { "on": true, bri: 20, kelvin: 2300 } } }
   - { id: bright, group: hue_living, name: { en: Bright, de: Hell }, lights: { sofa_strip: { "on": true, bri: 90, kelvin: 3200 }, tv_strip: { "on": true, bri: 60, kelvin: 3200 }, reading_lamp: { "on": true, bri: 100, kelvin: 3200 }, arc_lamp: { "on": true, bri: 100, kelvin: 3200 }, living_spot_1: { "on": true, bri: 100, kelvin: 3200 }, living_spot_2: { "on": true, bri: 100, kelvin: 3200 } } }
+  # across three rooms: it belongs to the one with most of its lamps
+  - { id: evening, group: zone_open_space, name: { en: Evening, de: Abend }, lights: { sofa_strip: { "on": true, bri: 35, xy: [0.58, 0.38] }, tv_strip: { "on": true, bri: 20, kelvin: 2200 }, reading_lamp: { "on": false }, arc_lamp: { "on": true, bri: 30, kelvin: 2200 }, pendant_1: { "on": true, bri: 25, kelvin: 2200 }, pendant_2: { "on": true, bri: 25, kelvin: 2200 }, kitchen_spot_1: { "on": true, bri: 15, kelvin: 2200 }, kitchen_spot_2: { "on": false } } }
   - { id: dinner, group: hue_dining, name: { en: Dinner, de: Abendessen }, lights: { pendant_1: { "on": true, bri: 45, kelvin: 2300 }, pendant_2: { "on": true, bri: 45, kelvin: 2300 } } }
   - { id: night, group: hue_bedroom, name: { en: Night, de: Nacht }, lights: { bedside_left: { "on": true, bri: 5, xy: [0.60, 0.38] }, bedside_right: { "on": true, bri: 5, xy: [0.60, 0.38] }, bedroom_ceiling: { "on": false } } }
 

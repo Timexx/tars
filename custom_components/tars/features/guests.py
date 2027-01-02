@@ -137,6 +137,11 @@ class Guests(Feature):
         """The other rooms they may switch. A room with a visit of its own belongs to that guest."""
         return [room for room in self.access.shared_with(visit) if self.access.visit_in(room) is None]
 
+    @property
+    def resting(self) -> bool:
+        """Whether rooms next to guests rest for the night right now."""
+        return any(stay["rest"]["on"] for visit, stay in self.data["stays"].items() if self.live(visit))
+
     def live(self, visit: str) -> bool:
         return self.chosen and self.access.runs(visit)
 
