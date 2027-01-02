@@ -240,11 +240,11 @@ The network address of a phone is used for counting wrong codes, and to see whet
 
 ```mermaid
 %%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "fontSize": "15px", "lineColor": "#938b7f", "textColor": "#f2efe9", "titleColor": "#f2efe9", "primaryColor": "#3a3834", "primaryTextColor": "#f2efe9", "primaryBorderColor": "#6f695f", "edgeLabelBackground": "#1d1b18"}, "flowchart": {"rankSpacing": 40, "nodeSpacing": 28, "padding": 14, "wrappingWidth": 330, "subGraphTitleMargin": {"top": 8, "bottom": 14}}}}%%
-flowchart LR
+flowchart TB
   accTitle: How long a phone has rights
   accDescr: An unknown phone gets nothing. With a code and a name it is a guest. At 18:00 on the last day, or when you end the visit, it is only known. When you invite the person again it is a guest at once. Forgotten, or after 400 days, it is unknown again.
   subgraph home[" "]
-    direction LR
+    direction TB
     unknown["<b>Unknown</b><br>gets nothing"]:::no
     guest["<b>Guest</b><br>the light of their room"]:::outside
     known["<b>Known</b><br>no rights, only hears<br>that the visit is over"]:::step
