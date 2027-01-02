@@ -238,31 +238,11 @@ The network address of a phone is used for counting wrong codes, and to see whet
 
 ### How long a phone has rights
 
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Helvetica, Arial", "fontSize": "15px", "lineColor": "#938b7f", "textColor": "#f2efe9", "titleColor": "#f2efe9", "primaryColor": "#3a3834", "primaryTextColor": "#f2efe9", "primaryBorderColor": "#6f695f", "edgeLabelBackground": "#1d1b18"}, "flowchart": {"rankSpacing": 40, "nodeSpacing": 28, "padding": 14, "wrappingWidth": 330, "subGraphTitleMargin": {"top": 8, "bottom": 14}}}}%%
-flowchart TB
-  accTitle: How long a phone has rights
-  accDescr: An unknown phone gets nothing. With a code and a name it is a guest. At 18:00 on the last day, or when you end the visit, it is only known. When you invite the person again it is a guest at once. Forgotten, or after 400 days, it is unknown again.
-  subgraph home[" "]
-    direction TB
-    unknown["<b>Unknown</b><br>gets nothing"]:::no
-    guest["<b>Guest</b><br>the light of their room"]:::outside
-    known["<b>Known</b><br>no rights, only hears<br>that the visit is over"]:::step
-  end
-
-  unknown -- "code and name" --> guest
-  guest -- "18:00 on the last day,<br>or you end it" --> known
-  known -- "you invite them again" --> guest
-  guest -- "you remove the phone" --> unknown
-  known -- "you forget them,<br>or 400 days" --> unknown
-  class home field
-
-  classDef outside fill:#e9dcc8,stroke:#cdb993,color:#241a10,rx:12,ry:12
-  classDef step fill:#3a3834,stroke:#6f695f,color:#f2efe9,rx:12,ry:12
-  classDef person fill:#ffc58f,stroke:#ffc58f,color:#241a10,rx:12,ry:12
-  classDef no fill:#1d1b18,stroke:#938b7f,color:#f2efe9,stroke-dasharray:5 4,rx:12,ry:12
-  classDef field fill:#1d1b18,stroke:#4a463f,color:#f2efe9,rx:18,ry:18
-```
+| A phone is | It gets | Until |
+|---|---|---|
+| unknown | nothing | somebody scans a code with it and taps their name. Then it is a guest |
+| a guest | the light of its room | 18:00 on the last day, or you end the visit. Then it is known. Or you remove the phone: then it is unknown, at once |
+| known | no rights. It only hears that the visit is over | you invite the same person again: it is a guest at once, without a code. Or you forget them, or 400 days have passed: then it is unknown |
 
 Nothing has to run for a visit to end. Every request compares the clock, so it is over at 18:00 even if something else is stuck. What TARS keeps about a phone is under [The data](#the-data).
 
